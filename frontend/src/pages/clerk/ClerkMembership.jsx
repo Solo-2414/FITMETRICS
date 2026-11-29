@@ -27,7 +27,7 @@ function relativeExpiry(value) {
     const days = Math.round((target - new Date(`${dateValue()}T00:00:00+08:00`)) / 86400000);
     if (days < 0) return `expired ${Math.abs(days)} day${Math.abs(days) === 1 ? "" : "s"} ago`;
     if (days === 0) return "expires today";
-    return `in ${days} day${days === 1 ? "" : "s"}`;
+    return `expires in ${days} day${days === 1 ? "" : "s"}`;
 }
 
 function MemberAvatar({ name }) {
@@ -96,13 +96,13 @@ function MemberPicker({ member, search, results, quickPicks, searching, disabled
     </div>;
 }
 
-function RenewalSummary({ member, plan, coach, quote, quoteLoading, rule, disabled, method, onMethod, cashTendered, onCashTendered, total, change, shortBy, onSubmit, saving, onCancel, onSimulate, onGenerate, payment, clock, qrphEnabled, conflict, onResume, onCancelConflict }) {
+function RenewalSummary({ member, plan, coach, quote, quoteLoading, studentDiscount, rule, disabled, method, onMethod, cashTendered, onCashTendered, total, change, shortBy, onSubmit, saving, onCancel, onSimulate, onGenerate, payment, clock, qrphEnabled, conflict, onResume, onCancelConflict }) {
     const quickAmounts = [500, 1000, 2000].filter((amount) => amount >= total);
     if (payment) return <div className={`${styles.summaryCard} ${styles.paymentWaiting}`}><div className={styles.summaryHeader}><h3>Payment waiting</h3><span className={styles.lockNote}><i className="fa-solid fa-lock"></i> Selectors locked</span></div><QrPaymentPanel payment={payment} countdown={Math.max(0, Math.floor((new Date(payment.qr_expires_at).getTime() - clock) / 1000))} simulationEnabled={payment.simulation_enabled} onCancel={onCancel} onGenerate={onGenerate} onSimulate={onSimulate} /></div>;
     return <aside className={styles.summaryCard}>
         <div className={styles.summaryHeader}><div><h3>Summary & Payment</h3><p>Review the amount before confirming.</p></div><i className="fa-solid fa-receipt"></i></div>
-        <div className={styles.summaryMember}>{member ? <><MemberAvatar name={member.full_name} /><span><strong>{member.full_name}</strong><small>{member.status_label || "No plan"}</small></span></> : <span className={styles.placeholder}><i className="fa-regular fa-user"></i> No member selected</span>}</div>
-        <div className={styles.breakdown}><div><span>Plan</span><strong>{plan?.name || "—"} {quoteLoading && <i className="fa-solid fa-spinner fa-spin"></i>}</strong></div><div><span>Coach add-on</span><strong>{coach ? money(quote?.coachAddonAmount) : "—"}</strong></div><div><span>Student discount</span><strong>{quote?.discount ? `-${money(quote.discount)}` : "—"}</strong></div><div className={styles.totalLine}><span>Total</span><strong>{money(total)}</strong></div></div>
+        <div className={styles.summaryMember}>{member ? <><MemberAvatar name={member.full_name} /><span><strong className="text-white">{member.full_name}</strong><small>{member.status_label || "No plan"}</small></span></> : <span className={styles.placeholder}><i className="fa-regular fa-user"></i> No member selected</span>}</div>
+        <div className={styles.breakdown}><div><span>Plan</span><strong>{plan?.name || "—"} {quoteLoading && <i className="fa-solid fa-spinner fa-spin"></i>}</strong></div><div><span>Coach add-on</span><strong>{coach ? money(quote?.coachAddonAmount) : "—"}</strong></div><div><span>Student discount</span><strong>{studentDiscount ? `-${money(studentDiscount)}` : "—"}</strong></div><div className={styles.totalLine}><span>Total</span><strong>{money(total)}</strong></div></div>
         <div className={styles.ruleBox}><i className="fa-solid fa-circle-info"></i><span>{rule}</span><button type="button" title="Renewals start today when there is no active plan, or after the current plan ends."><i className="fa-regular fa-circle-question"></i><span className="visually-hidden">How renewals work</span></button></div>
         <div className={styles.paymentMethods}><label className={method === "cash" ? styles.methodSelected : ""}><input type="radio" name="payment-method" checked={method === "cash"} onChange={() => onMethod("cash")} disabled={disabled} /><i className="fa-solid fa-money-bill-wave"></i> Cash</label><label className={`${method === "qrph" ? styles.methodSelected : ""} ${!qrphEnabled ? styles.methodUnavailable : ""}`} title={!qrphEnabled ? "QR Ph is turned off in Settings" : undefined}><input type="radio" name="payment-method" checked={method === "qrph"} onChange={() => onMethod("qrph")} disabled={disabled || !qrphEnabled} /><i className="fa-solid fa-qrcode"></i> QR Ph</label></div>
         {!qrphEnabled && <small className={styles.paymentMethodError}>QR Ph is turned off in Settings.</small>}
@@ -162,22 +162,22 @@ export default function ClerkMembership() {
     const [highlightedId, setHighlightedId] = useState("");
     const showToast = useCallback((next) => globalToast[next.type](next.error ? getFriendlyError(next.error) : next.message), [globalToast]);
 
-    const loadTable = async (filters = tableFilters) => {
+    const loadTable = useCallback(async (filters = tableFilters) => {
         const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== ""));
         const result = await api(`/clerk/members?${query}`);
         setTableRows(result.rows || []);
         setCounts(result.counts || {});
         setTotalMembers(Number(result.total || 0));
         setTableError("");
-    };
-    const loadQuickPicks = async () => {
+    }, [tableFilters]);
+    const loadQuickPicks = useCallback(async () => {
         const [expired, expiring] = await Promise.all([
             api("/clerk/members?status=expired&page=1&limit=5"),
             api("/clerk/members?status=expiring&page=1&limit=5"),
         ]);
         const merged = [...(expired.rows || []), ...(expiring.rows || [])];
         setQuickPicks(merged.filter((row, index, rows) => rows.findIndex((item) => item.id === row.id) === index).slice(0, 5));
-    };
+    }, []);
     useEffect(() => {
         Promise.all([api("/clerk/plans"), api("/clerk/coaches"), api("/clerk/settings"), loadTable({ ...tableFilters, page: 1 }), loadQuickPicks()])
             .then(([planRows, coachRows, settings]) => {
@@ -194,6 +194,13 @@ export default function ClerkMembership() {
             .finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
+    useEffect(() => {
+        const timer = window.setInterval(() => {
+            if (document.visibilityState !== "visible" || !navigator.onLine) return;
+            Promise.all([loadTable(), loadQuickPicks()]).catch((err) => setTableError(err.message));
+        }, 15000);
+        return () => window.clearInterval(timer);
+    }, [loadQuickPicks, loadTable]);
     useEffect(() => {
         if (!memberSearch.trim() || member?.full_name === memberSearch) return undefined;
         const timer = setTimeout(() => {
@@ -235,6 +242,9 @@ export default function ClerkMembership() {
     const selectedCoach = coaches.find((coach) => coach.id === coachId);
     const qrphEnabled = paymentModes?.includes("qrph") === true;
     const total = Number(quote?.total || 0);
+    const studentDiscount = selectedPlan && isStudent && selectedPlan.student_price != null
+        ? Math.max(0, Number(selectedPlan.price) - Number(selectedPlan.student_price))
+        : 0;
     const change = Math.max(0, Number(cashTendered || 0) - total);
     const shortBy = Math.max(0, total - Number(cashTendered || 0));
     const currentStatus = member?.membership?.derived_status || member?.membership?.status_label || "No plan";
@@ -327,7 +337,7 @@ export default function ClerkMembership() {
                     <div className={styles.coachGrid}><CoachCard selected={!coachId} onSelect={() => setCoachId("")} disabled={Boolean(payment)} />{coaches.map((coach) => <CoachCard key={coach.id} coach={coach} selected={coach.id === coachId} onSelect={setCoachId} disabled={Boolean(payment)} />)}</div>
                 </StepCard>
             </div>
-            <RenewalSummary member={member} plan={selectedPlan} coach={selectedCoach} quote={quote} quoteLoading={quoteLoading} rule={rule} disabled={Boolean(payment)} method={method} onMethod={setMethod} cashTendered={cashTendered} onCashTendered={setCashTendered} total={total} change={change} shortBy={shortBy} onSubmit={submit} saving={saving} onCancel={cancelPayment} onGenerate={() => setPayment(null)} onSimulate={() => api(`/clerk/payments/${payment?.payment_id}/simulate-paid`, { method: "POST" }).catch((err) => showToast({ type: "error", message: err.message }))} payment={payment} clock={clock} qrphEnabled={qrphEnabled} conflict={pendingConflict} onResume={resumePendingPayment} onCancelConflict={cancelPendingConflict} />
+            <RenewalSummary member={member} plan={selectedPlan} coach={selectedCoach} quote={quote} quoteLoading={quoteLoading} studentDiscount={studentDiscount} rule={rule} disabled={Boolean(payment)} method={method} onMethod={setMethod} cashTendered={cashTendered} onCashTendered={setCashTendered} total={total} change={change} shortBy={shortBy} onSubmit={submit} saving={saving} onCancel={cancelPayment} onGenerate={() => setPayment(null)} onSimulate={() => api(`/clerk/payments/${payment?.payment_id}/simulate-paid`, { method: "POST" }).catch((err) => showToast({ type: "error", message: err.message }))} payment={payment} clock={clock} qrphEnabled={qrphEnabled} conflict={pendingConflict} onResume={resumePendingPayment} onCancelConflict={cancelPendingConflict} />
         </div>
         <section className={styles.tableSection}>
             <div className={styles.tableToolbar}><div className={styles.tableSearch}><i className={`fa-solid ${tableFilters.search ? "fa-spinner fa-spin" : "fa-magnifying-glass"}`}></i><input value={tableFilters.search} onChange={(event) => updateFilters({ ...tableFilters, search: event.target.value, page: 1 })} placeholder="Search members" aria-label="Search members" />{tableFilters.search && <button type="button" onClick={() => updateFilters({ ...tableFilters, search: "", page: 1 })} aria-label="Clear search">×</button>}</div><select className={styles.tableSelect} value={tableFilters.plan} onChange={(event) => updateFilters({ ...tableFilters, plan: event.target.value, page: 1 })}><option value="">All plans</option>{filteredPlans.map((plan) => <option value={plan.id} key={plan.id}>{plan.name}</option>)}</select><select className={styles.tableSelect} value={`${tableFilters.sort}:${tableFilters.order}`} onChange={(event) => { const [sort, order] = event.target.value.split(":"); updateFilters({ ...tableFilters, sort, order, page: 1 }); }}><option value="status:asc">Needs attention first</option><option value="name:asc">Name A-Z</option><option value="expiry:asc">Expiry soonest</option><option value="joined:desc">Newest joined</option></select></div>

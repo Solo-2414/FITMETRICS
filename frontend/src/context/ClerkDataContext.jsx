@@ -43,8 +43,8 @@ function usePoller(loader, interval = 30000) {
 export function ClerkDataProvider({ children }) {
     const preferencesState = useTerminalPreferences();
     const { preferences } = preferencesState;
-    const dashboardPoller = usePoller(useCallback(() => api("/clerk/dashboard"), []));
-    const notificationPoller = usePoller(useCallback(() => api("/clerk/notifications/summary?limit=5"), []));
+    const dashboardPoller = usePoller(useCallback(() => api("/clerk/dashboard"), []), 15000);
+    const notificationPoller = usePoller(useCallback(() => api("/clerk/notifications/summary?limit=5"), []), 15000);
     const cashDrawerPoller = usePoller(useCallback(() => api("/clerk/cash-drawer/today"), []));
     const reloadNotifications = notificationPoller.reload;
     const previousUnread = useRef(0);

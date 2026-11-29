@@ -1,5 +1,5 @@
 import { Bar, Line } from "react-chartjs-2";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import InlineError from "../../components/ui/InlineError";
 import { useApiData } from "../../hooks/useApiData";
@@ -8,34 +8,53 @@ import { useToast, toastError } from "../../components/ui/toast/useToast";
 import { useConfirm } from "../../components/ui/toast/useConfirm";
 import { SkeletonChart, SkeletonKpiCards, SkeletonList, SkeletonTable } from "../../components/ui/Skeleton";
 import { buildBarOptions } from "../../lib/chartDefaults";
+import useManilaClock from "../../hooks/useManilaClock";
 import styles from "./AdminDashboard.module.css";
 
+const formatOperationalTime = (value) => {
+    if (!value) return "...";
+    const [hourPart, minutePart = "00"] = value.split(":");
+    const hour = Number(hourPart);
+    if (!Number.isInteger(hour) || hour < 0 || hour > 23) return value;
+    return `${hour % 12 || 12}:${minutePart.slice(0, 2).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`;
+};
+const formatManilaDate = (value) => new Intl.DateTimeFormat("en-PH", {
+    timeZone: "Asia/Manila",
+    dateStyle: "medium",
+}).format(new Date(`${value}T12:00:00+08:00`));
+const manilaToday = () => {
+    const value = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Manila",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+    }).format(new Date());
+    return new Date(`${value}T00:00:00Z`);
+};
+const daysUntilManilaDate = (value) => Math.round(
+    (new Date(`${value}T00:00:00Z`).getTime() - manilaToday().getTime()) / 86400000,
+);
+
 export default function AdminDashboard() {
-    const { data: dashboard, error, showSkeleton, reload } = useApiData("/admin/dashboard");
+    const { data: dashboard, error, showSkeleton, reload } = useApiData("/admin/dashboard", { refreshMs: 15000 });
+    const now = useManilaClock();
     const toast = useToast();
     const confirm = useConfirm();
     const [sendingReminders, setSendingReminders] = useState(false);
     const [settings, setSettings] = useState(null);
     const [revenuePeriod, setRevenuePeriod] = useState("today");
-    const [selectedDate, setSelectedDate] = useState(() => new Date());
-    const [pendingApprovals, setPendingApprovals] = useState([
-        { id: "approval-1", name: "Mika Santos", type: "New membership", plan: "Monthly", amount: 1499 },
-        { id: "approval-2", name: "Carl Dela Cruz", type: "Walk-in registration", plan: "Day Pass", amount: 199 },
-    ]);
-    const [renewals, setRenewals] = useState([
-        { id: "renewal-1", name: "Angela Ramos", plan: "12-Month", due: "Today" },
-        { id: "renewal-2", name: "Luis Mendoza", plan: "Monthly", due: "Tomorrow" },
-    ]);
-    const [notifications, setNotifications] = useState([
-        { id: "n-1", event: "Payment request submitted", category: "Payment", time: "8:42 AM", status: "Pending" },
-        { id: "n-2", event: "Membership expires in 2 days", category: "Membership", time: "8:18 AM", status: "Needs action" },
-        { id: "n-3", event: "Floor capacity reached 80%", category: "Capacity", time: "7:55 AM", status: "Watch" },
-    ]);
-    const [activities, setActivities] = useState([
-        { id: "a-1", who: "Ana Cruz", action: "Approved membership", entity: "Mika Santos", time: "8:35 AM", status: "Completed" },
-        { id: "a-2", who: "Gym Desk", action: "Recorded check-in", entity: "Luis Mendoza", time: "8:21 AM", status: "Completed" },
-        { id: "a-3", who: "Admin", action: "Queued expiry reminder", entity: "Angela Ramos", time: "7:48 AM", status: "Queued" },
-    ]);
+    const [selectedDate, setSelectedDate] = useState(manilaToday);
+    const [notificationSummary, setNotificationSummary] = useState(null);
+    const [notificationError, setNotificationError] = useState("");
+    const loadNotifications = useCallback(async () => {
+        try {
+            setNotificationSummary(await api("/admin/notifications/summary"));
+            setNotificationError("");
+        } catch (requestError) {
+            setNotificationError(requestError.message);
+        }
+    }, []);
+    const notifications = notificationSummary?.latest || [];
     useEffect(() => {
         let timer;
         const refresh = () => {
@@ -46,8 +65,27 @@ export default function AdminDashboard() {
         timer = window.setInterval(refresh, 60000);
         return () => window.clearInterval(timer);
     }, [toast]);
+    useEffect(() => {
+        const initialLoad = window.setTimeout(loadNotifications, 0);
+        const timer = window.setInterval(() => {
+            if (document.visibilityState === "visible" && navigator.onLine) loadNotifications();
+        }, 15000);
+        return () => {
+            window.clearTimeout(initialLoad);
+            window.clearInterval(timer);
+        };
+    }, [loadNotifications]);
     const kpis = dashboard?.kpis || {};
     const peak = dashboard?.today?.hourlyVisits;
+    const manilaTime = new Intl.DateTimeFormat("en-PH", {
+        timeZone: "Asia/Manila",
+        hour: "numeric",
+        minute: "2-digit",
+    }).format(now);
+    const weekday = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", weekday: "short" }).format(now);
+    const operationalHours = weekday === "Sun"
+        ? [settings?.sunday_open, settings?.sunday_close]
+        : [settings?.monday_saturday_open, settings?.monday_saturday_close];
     const recentCheckIns = dashboard?.recentCheckIns || [];
     const expiringSoon = dashboard?.expiringSoon || [];
     const planDistribution = dashboard?.planDistribution || [];
@@ -71,13 +109,20 @@ export default function AdminDashboard() {
             },
         };
     }, []);
-    const revenueData = useMemo(() => revenuePeriod === "today" ? ({
-        labels: ["6 AM", "8 AM", "10 AM", "12 PM", "2 PM", "4 PM", "6 PM", "8 PM"],
-        values: [1200, 2800, 1900, 3600, 4200, 5100, 6400, 4800],
-    }) : ({
-        labels: ["Week 1", "Week 2", "Week 3", "Week 4"],
-        values: [38500, 42750, 40120, 48800],
-    }), [revenuePeriod]);
+    const revenueData = useMemo(() => {
+        if (revenuePeriod === "today") {
+            const hourlySales = dashboard?.today?.hourlySales || [];
+            return {
+                labels: hourlySales.map(({ hour }) => `${hour % 12 || 12} ${hour < 12 ? "AM" : "PM"}`),
+                values: hourlySales.map(({ amount }) => Number(amount || 0)),
+            };
+        }
+        const monthlyRevenue = dashboard?.sales?.monthlyRevenue || [];
+        return {
+            labels: monthlyRevenue.map(({ date }) => formatManilaDate(date)),
+            values: monthlyRevenue.map(({ amount }) => Number(amount || 0)),
+        };
+    }, [dashboard, revenuePeriod]);
     const revenueChartData = useMemo(() => ({
         labels: revenueData.labels,
         datasets: [{
@@ -105,24 +150,13 @@ export default function AdminDashboard() {
             },
         },
     }), [revenueData.labels.length]);
-    const scheduleData = useMemo(() => ({
-        labels: ["6 AM", "8 AM", "10 AM", "12 PM", "2 PM", "4 PM", "6 PM", "8 PM"],
-        datasets: [{
-            label: "Booked slots",
-            data: [8, 14, 18, 12, 16, 24, 28, 20],
-            backgroundColor: "#10b981",
-            borderRadius: 5,
-            barPercentage: 0.65,
-        }],
-    }), []);
-    const scheduleOptions = useMemo(() => buildBarOptions({ count: 8, yTicks: (value) => `${value}%` }), []);
     const calendarDays = useMemo(() => {
         const start = new Date(selectedDate);
-        start.setHours(12, 0, 0, 0);
-        start.setDate(start.getDate() - 3);
+        start.setUTCHours(0, 0, 0, 0);
+        start.setUTCDate(start.getUTCDate() - 3);
         return Array.from({ length: 7 }, (_, index) => {
             const day = new Date(start);
-            day.setDate(start.getDate() + index);
+            day.setUTCDate(start.getUTCDate() + index);
             return day;
         });
     }, [selectedDate]);
@@ -142,29 +176,18 @@ export default function AdminDashboard() {
             toast.success(`Reminder queued for ${name}.`);
         } catch (err) { toast.error(toastError(err)); }
     };
-    const approveRequest = (request) => {
-        setPendingApprovals((current) => current.filter((item) => item.id !== request.id));
-        setActivities((current) => [{
-            id: `activity-${Date.now()}`,
-            who: "Admin",
-            action: "Approved membership",
-            entity: request.name,
-            time: new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" }).format(new Date()),
-            status: "Completed",
-        }, ...current].slice(0, 6));
-        toast.success(`${request.name}'s request approved.`);
-    };
-    const renewMembership = (request) => {
-        setRenewals((current) => current.filter((item) => item.id !== request.id));
-        setActivities((current) => [{
-            id: `activity-${Date.now()}`,
-            who: "Admin",
-            action: "Renewed membership",
-            entity: request.name,
-            time: new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" }).format(new Date()),
-            status: "Completed",
-        }, ...current].slice(0, 6));
-        toast.success(`${request.name}'s membership renewed.`);
+    const markNotificationRead = async (notification) => {
+        if (notification.read_at) return;
+        try {
+            const readAt = new Date().toISOString();
+            await api(`/admin/notifications/${notification.id}`, { method: "PATCH" });
+            setNotificationSummary((current) => current && ({
+                unread: Math.max(0, current.unread - 1),
+                latest: current.latest.map((item) => item.id === notification.id ? { ...item, read_at: readAt } : item),
+            }));
+        } catch (err) {
+            toast.error(toastError(err));
+        }
     };
 
     return (
@@ -179,8 +202,8 @@ export default function AdminDashboard() {
                 {error && <InlineError error={error} onRetry={reload} />}
                 <div className={styles.timeBadge}>
                     <i className="fa-regular fa-calendar"></i>{" "}
-                    {new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", dateStyle: "full" }).format(new Date())}{" "}
-                    <span className={styles.shiftText}>{new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" }).format(new Date())}</span>
+                    {new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", dateStyle: "full" }).format(now)}{" "}
+                    <span className={styles.shiftText}>{manilaTime}</span>
                 </div>
             </div>
 
@@ -212,7 +235,7 @@ export default function AdminDashboard() {
                                 <i className="fa-solid fa-users"></i>
                             </div>
                         </div>
-                        <h3 className={styles.kpiValue}>{kpis.active_members ?? "..."} Members</h3>
+                        <h3 className={styles.kpiValue}>{dashboard?.activeMembers ?? "..."} Members</h3>
                         <div className="d-flex justify-content-between align-items-center mt-2">
                             <span className={styles.kpiSub}>
                                 Membership mix available in plan distribution
@@ -254,7 +277,7 @@ export default function AdminDashboard() {
                         </div>
                         <h3 className={styles.kpiValue}>{dashboard ? (dashboard.today?.expiringCount ?? 0) : "..."} Members</h3>
                         <div className="d-flex justify-content-between align-items-center mt-2">
-                            <span className={styles.kpiSub}>Next {settings?.expiry_reminder_days ?? "..."} days</span>
+                            <span className={styles.kpiSub}>Within the next 3 days</span>
                             <span className={styles.kpiWarning}>
                                 <i className="fa-solid fa-triangle-exclamation"></i>{" "}
                                 Needs action
@@ -278,21 +301,14 @@ export default function AdminDashboard() {
                     <div className={`${styles.panelCard} ${styles.operationalCard}`}>
                         <div className={styles.sectionHeading}>
                             <h4 className={styles.panelTitle}>Alerts</h4>
-                            <span className={styles.warningBadge}>{expiringSoon.length + 2} items</span>
+                            <span className={styles.warningBadge}>{expiringSoon.length} items</span>
                         </div>
                         <div className={styles.alertList}>
-                            <div className={styles.alertItem}>
+                            {expiringSoon.length > 0 && <div className={styles.alertItem}>
                                 <i className="fa-solid fa-envelope"></i>
-                                <div><strong>{expiringSoon.length || 4} memberships expire soon</strong><span>Renewals need attention</span></div>
-                            </div>
-                            <div className={styles.alertItem}>
-                                <i className="fa-solid fa-wallet"></i>
-                                <div><strong>{pendingApprovals.length} approval requests pending</strong><span>New registrations and payments</span></div>
-                            </div>
-                            <div className={styles.alertItem}>
-                                <i className="fa-solid fa-temperature-half"></i>
-                                <div><strong>Peak hours are approaching</strong><span>Prepare desk capacity</span></div>
-                            </div>
+                                <div><strong>{expiringSoon.length} memberships expire soon</strong><span>Renewals need attention</span></div>
+                            </div>}
+                            {dashboard && expiringSoon.length === 0 && <div className="text-secondary">No urgent alerts.</div>}
                         </div>
                     </div>
                 </div>
@@ -300,22 +316,18 @@ export default function AdminDashboard() {
                     <div className={`${styles.panelCard} ${styles.operationalCard}`}>
                         <div className={styles.sectionHeading}>
                             <h4 className={styles.panelTitle}>Quick Actions</h4>
-                            <span className={styles.sectionCount}>{pendingApprovals.length + renewals.length} actions</span>
+                            <span className={styles.sectionCount}>{expiringSoon.length} actions</span>
                         </div>
                         <div className={styles.actionList}>
-                            {pendingApprovals.slice(0, 2).map((request) => (
-                                <div className={styles.quickAction} key={request.id}>
-                                    <div><strong>{request.name}</strong><span>{request.type} · {request.plan}</span></div>
-                                    <button type="button" className={styles.quickApprove} onClick={() => approveRequest(request)}>Approve</button>
+                            {expiringSoon.slice(0, 2).map((membership) => (
+                                <div className={styles.quickAction} key={membership.id}>
+                                    <div><strong>{membership.member?.full_name || "Member"}</strong><span>{membership.membership_plans?.name || "Membership"} · Expires {formatManilaDate(membership.end_date)}</span></div>
                                 </div>
                             ))}
-                            {renewals.slice(0, 2).map((request) => (
-                                <div className={styles.quickAction} key={request.id}>
-                                    <div><strong>{request.name}</strong><span>{request.plan} · Due {request.due}</span></div>
-                                    <button type="button" className={styles.quickRenew} onClick={() => renewMembership(request)}>Renew</button>
-                                </div>
-                            ))}
-                            {!pendingApprovals.length && !renewals.length && <div className="text-secondary">No immediate actions.</div>}
+                            {dashboard && !expiringSoon.length && <div className="text-secondary">No immediate actions.</div>}
+                            {expiringSoon.length > 0 && <button type="button" className={styles.quickRenew} onClick={sendAllReminders} disabled={sendingReminders}>
+                                {sendingReminders ? "Sending reminders..." : "Send expiry reminders"}
+                            </button>}
                         </div>
                     </div>
                 </div>
@@ -332,7 +344,9 @@ export default function AdminDashboard() {
                             </div>
                         </div>
                         <div className={styles.chartWrapper}>
-                            {showSkeleton ? <SkeletonChart height={250} /> : <Line data={revenueChartData} options={revenueChartOptions} />}
+                            {showSkeleton ? <SkeletonChart height={250} /> : revenueData.labels.length
+                                ? <Line data={revenueChartData} options={revenueChartOptions} />
+                                : <div className="text-secondary text-center py-5">No revenue data for this period.</div>}
                         </div>
                     </div>
                 </div>
@@ -342,9 +356,9 @@ export default function AdminDashboard() {
                             <div><h4 className={styles.panelTitle}>Plan & Status</h4><p className={styles.panelDesc}>Membership health</p></div>
                         </div>
                         <div className={styles.statusList}>
-                            <div><span><i className={styles.statusActiveDot}></i> Active</span><strong>{kpis.active_members ?? planDistribution.reduce((sum, plan) => sum + Number(plan.count || 0), 0)}</strong></div>
+                            <div><span><i className={styles.statusActiveDot}></i> Active</span><strong>{dashboard?.activeMembers ?? "..."}</strong></div>
                             <div><span><i className={styles.statusExpiringDot}></i> Expiring Soon</span><strong>{expiringSoon.length}</strong></div>
-                            <div><span><i className={styles.statusExpiredDot}></i> Expired</span><strong>{dashboard?.today?.expiredCount ?? 18}</strong></div>
+                            <div><span><i className={styles.statusExpiredDot}></i> Expired</span><strong>{kpis.expired_members ?? "..."}</strong></div>
                         </div>
                         <div className={styles.planSummary}>
                             {planDistribution.slice(0, 4).map((plan) => (
@@ -361,35 +375,34 @@ export default function AdminDashboard() {
                     <div className={styles.panelCard}>
                         <div className="d-flex justify-content-between align-items-start mb-3">
                             <div><h4 className={styles.panelTitle}>Gym Schedule Capacity</h4><p className={styles.panelDesc}>Booked time slots for today</p></div>
-                            <span className={styles.kpiHighlight}>Peak 6 PM</span>
+                            <span className={styles.kpiHighlight}>Schedule data unavailable</span>
                         </div>
                         <div className={styles.chartWrapper}>
-                            {showSkeleton ? <SkeletonChart height={250} /> : <Bar data={scheduleData} options={scheduleOptions} />}
+                            <div className="text-secondary text-center py-5">Schedule booking data is not available.</div>
                         </div>
                     </div>
                 </div>
                 <div className="col-12 col-xl-5">
                     <div className={styles.panelCard}>
                         <div className="d-flex justify-content-between align-items-start mb-3">
-                            <div><h4 className={styles.panelTitle}>Calendar</h4><p className={styles.panelDesc}>{new Intl.DateTimeFormat("en-PH", { month: "long", year: "numeric" }).format(selectedDate)}</p></div>
-                            <button type="button" className={styles.btnLink} onClick={() => setSelectedDate(new Date())}>Today</button>
+                            <div><h4 className={styles.panelTitle}>Calendar</h4><p className={styles.panelDesc}>{new Intl.DateTimeFormat("en-PH", { timeZone: "UTC", month: "long", year: "numeric" }).format(selectedDate)}</p></div>
+                            <button type="button" className={styles.btnLink} onClick={() => setSelectedDate(manilaToday())}>Today</button>
                         </div>
                         <div className={styles.calendarStrip}>
                             {calendarDays.map((day) => (
                                 <button
                                     type="button"
                                     key={day.toISOString()}
-                                    className={day.toDateString() === selectedDate.toDateString() ? styles.calendarDayActive : styles.calendarDay}
+                                    className={day.getTime() === selectedDate.getTime() ? styles.calendarDayActive : styles.calendarDay}
                                     onClick={() => setSelectedDate(day)}
                                 >
-                                    <span>{new Intl.DateTimeFormat("en-PH", { weekday: "short" }).format(day)}</span>
-                                    <strong>{day.getDate()}</strong>
+                                    <span>{new Intl.DateTimeFormat("en-PH", { timeZone: "UTC", weekday: "short" }).format(day)}</span>
+                                    <strong>{day.getUTCDate()}</strong>
                                 </button>
                             ))}
                         </div>
                         <div className={styles.calendarEvents}>
-                            <div><span className={styles.dotPrimary}></span><strong>Team briefing</strong><small>9:00 AM</small></div>
-                            <div><span className={styles.dotWarning}></span><strong>Peak-hour staff coverage</strong><small>5:30 PM</small></div>
+                            <div className="text-secondary">No scheduled events available for this date.</div>
                         </div>
                     </div>
                 </div>
@@ -401,19 +414,21 @@ export default function AdminDashboard() {
                         <div className="d-flex justify-content-between align-items-center mb-3">
                             <div><h4 className={styles.panelTitle}>Notifications</h4><p className={styles.panelDesc}>Operational events requiring review</p></div>
                         </div>
+                        {notificationError && <InlineError error={notificationError} onRetry={loadNotifications} />}
                         <div className="table-responsive">
                             <table className={`table ${styles.customTable}`}>
                                 <thead><tr><th>NOTIFICATION / EVENT</th><th>CATEGORY</th><th>TIME</th><th>STATUS / ACTION</th></tr></thead>
                                 <tbody>
                                     {notifications.map((item) => (
                                         <tr key={item.id}>
-                                            <td><strong className="text-white">{item.event}</strong></td>
-                                            <td>{item.category}</td>
-                                            <td>{item.time}</td>
-                                            <td><button type="button" className={styles.tableAction} onClick={() => setNotifications((current) => current.filter((row) => row.id !== item.id))}>{item.status}</button></td>
+                                            <td><strong className="text-white">{item.title}</strong></td>
+                                            <td>{item.type}</td>
+                                            <td>{new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", dateStyle: "short", timeStyle: "short" }).format(new Date(item.created_at))}</td>
+                                            <td><button type="button" className={styles.tableAction} onClick={() => markNotificationRead(item)} disabled={Boolean(item.read_at)}>{item.read_at ? "Read" : "Mark read"}</button></td>
                                         </tr>
                                     ))}
-                                    {!notifications.length && <tr><td colSpan="4" className="text-center text-secondary py-4">No unread operational notifications.</td></tr>}
+                                    {notificationSummary && !notifications.length && <tr><td colSpan="4" className="text-center text-secondary py-4">No recent notifications.</td></tr>}
+                                    {!notificationSummary && !notificationError && <tr><td colSpan="4" className="text-center text-secondary py-4">Loading notifications...</td></tr>}
                                 </tbody>
                             </table>
                         </div>
@@ -431,15 +446,16 @@ export default function AdminDashboard() {
                             <table className={`table ${styles.customTable}`}>
                                 <thead><tr><th>WHO</th><th>ACTION</th><th>ENTITY</th><th>WHEN</th><th>STATUS</th></tr></thead>
                                 <tbody>
-                                    {activities.map((item) => (
+                                    {(dashboard?.recentActivity || []).map((item) => (
                                         <tr key={item.id}>
-                                            <td><strong className="text-white">{item.who}</strong></td>
-                                            <td>{item.action}</td>
-                                            <td>{item.entity}</td>
-                                            <td>{item.time}</td>
-                                            <td><span className={styles.statusCompleted}>{item.status}</span></td>
+                                            <td><strong className="text-white">{item.actorName}</strong></td>
+                                            <td>{item.action.replaceAll("_", " ")}</td>
+                                            <td>{item.entity_type}{item.entity_id ? ` · ${item.entity_id.slice(0, 8)}` : ""}</td>
+                                            <td>{new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", dateStyle: "short", timeStyle: "short" }).format(new Date(item.created_at))}</td>
+                                            <td><span className={styles.statusCompleted}>Recorded</span></td>
                                         </tr>
                                     ))}
+                                    {!dashboard?.recentActivity?.length && <tr><td colSpan="5" className="text-center text-secondary py-4">No recent activity recorded.</td></tr>}
                                 </tbody>
                             </table>
                         </div>
@@ -456,8 +472,7 @@ export default function AdminDashboard() {
                                     Today's Hourly Visit Flow
                                 </h4>
                                 <p className={styles.panelDesc}>
-                                    Real-time check-in density across
-                                    operational hours ({settings?.monday_saturday_open || "..."} – {settings?.monday_saturday_close || "..."})
+                                    Real-time check-in density across operational hours ({formatOperationalTime(operationalHours[0])} to {formatOperationalTime(operationalHours[1])})
                                 </p>
                             </div>
                             <div className="d-flex align-items-center gap-3">
@@ -473,7 +488,7 @@ export default function AdminDashboard() {
                             <span>
                                 {settings?.floor_capacity && dashboard?.today?.openVisits >= settings.floor_capacity ? "Gym capacity is full" : "Gym capacity comfortable"}{" "}
                                 <strong>({dashboard?.today?.openVisits ?? 0}/{settings?.floor_capacity ?? "..."} active)</strong> ·
-                                Live attendance flow from today's recorded check-ins
+                                {dashboard?.today?.openVisits ?? 0} on floor / {dashboard?.activeMembers ?? "..."} active gym members · Live attendance flow from today's recorded check-ins
                             </span>
                         </div>
 
@@ -504,12 +519,12 @@ export default function AdminDashboard() {
                         <div className="d-flex justify-content-between align-items-end mb-4 flex-wrap gap-3">
                             <div>
                                 <h4 className={styles.panelTitle}>
-                                    Recent Gym Check-Ins
+                                    Gym Check-Ins
                                 </h4>
                                 <div className="d-flex align-items-center gap-2 mt-1">
                                     <span className={styles.liveBadge}>
                                         <span className={styles.liveDot}></span>{" "}
-                                        Live desk log · {dashboard?.updatedAt ? new Date(dashboard.updatedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "..."}
+                                        Live desk log · {manilaTime}
                                     </span>
                                     <span className={styles.panelDesc}>
                                         Real-time counter entries logged by
@@ -533,7 +548,7 @@ export default function AdminDashboard() {
                                         <th>RECORDED BY</th>
                                     </tr>
                                 </thead>
-                                <tbody>{recentCheckIns.map((row) => <tr key={row.id}><td><strong className="d-block text-white mb-1">{row.member?.full_name || "Walk-in"}</strong><span className={styles.memberId}>{row.member?.member_details?.member_code || row.member_id}</span></td><td><span className={styles.planBadgeOutline}>{row.member?.membership_plan || "Active membership"}</span></td><td className="text-white">{new Date(row.check_in_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</td><td>{row.recordedByName}</td></tr>)}{dashboard && !recentCheckIns.length && <tr><td colSpan="4" className="text-center text-secondary py-4">No check-ins recorded today.</td></tr>}</tbody>
+                                <tbody>{recentCheckIns.map((row) => <tr key={row.id}><td><strong className="d-block text-white mb-1">{row.member?.full_name || "Walk-in"}</strong><span className={styles.memberId}>{row.member?.member_details?.member_code || row.member_id}</span></td><td><span className={styles.planBadgeOutline}>{row.member?.membership_plan || "Active membership"}</span></td><td className="text-white">{new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" }).format(new Date(row.check_in_at))}</td><td>{row.recordedByName}</td></tr>)}{dashboard && !recentCheckIns.length && <tr><td colSpan="4" className="text-center text-secondary py-4">No check-ins recorded today.</td></tr>}</tbody>
                             </table>
                         </div>}
                     </div>
@@ -560,7 +575,7 @@ export default function AdminDashboard() {
                         </p>
 
                         {/* field-error: membership expiry status styling */}
-                        {showSkeleton ? <SkeletonList rows={3} /> : <div className="d-flex flex-column gap-3 mb-4 fm-fade-in">{expiringSoon.slice(0, 3).map((membership) => { const days = Math.max(0, Math.ceil((new Date(membership.end_date) - new Date()) / 86400000)); return <div className={styles.expiringCard} key={membership.id}><div><h6 className="text-white mb-1">{membership.member?.full_name || "Member"}</h6><div className={days <= 1 ? "text-danger" : "text-warning"} style={{ fontSize: "0.75rem", fontWeight: "600", marginBottom: "4px" }}><i className="fa-regular fa-clock"></i>{" "}Expires {days === 0 ? "today" : `in ${days} day${days === 1 ? "" : "s"}`}</div><span className="text-secondary" style={{ fontSize: "0.75rem" }}>{membership.membership_plans?.name || "Membership"}</span></div><button className={styles.btnActionOutline} disabled={!membership.member?.email} onClick={() => sendReminder(membership.member_id, membership.member?.full_name || "member")}><i className="fa-regular fa-envelope"></i>{" "}{membership.member?.email ? "Send Email" : "No email"}</button></div>; })}{dashboard && !expiringSoon.length && <div className="text-secondary py-3">No memberships expire within the next {settings?.expiry_reminder_days ?? "..."} days.</div>}</div>}
+                        {showSkeleton ? <SkeletonList rows={3} /> : <div className="d-flex flex-column gap-3 mb-4 fm-fade-in">{expiringSoon.slice(0, 3).map((membership) => { const days = Math.max(0, daysUntilManilaDate(membership.end_date)); return <div className={styles.expiringCard} key={membership.id}><div><h6 className="text-white mb-1">{membership.member?.full_name || "Member"}</h6><div className={days <= 1 ? "text-danger" : "text-warning"} style={{ fontSize: "0.75rem", fontWeight: "600", marginBottom: "4px" }}><i className="fa-regular fa-clock"></i>{" "}Expires {days === 0 ? "today" : `in ${days} day${days === 1 ? "" : "s"}`}</div><span className="text-secondary" style={{ fontSize: "0.75rem" }}>{membership.membership_plans?.name || "Membership"}</span></div><button className={styles.btnActionOutline} disabled={!membership.member?.email} onClick={() => sendReminder(membership.member_id, membership.member?.full_name || "member")}><i className="fa-regular fa-envelope"></i>{" "}{membership.member?.email ? "Send Email" : "No email"}</button></div>; })}{dashboard && !expiringSoon.length && <div className="text-secondary py-3">No memberships expire within the next 3 days.</div>}</div>}
 
                         <button className={styles.btnPrimaryFull} onClick={sendAllReminders} disabled={sendingReminders}>
                             <i className="fa-solid fa-paper-plane"></i> Send

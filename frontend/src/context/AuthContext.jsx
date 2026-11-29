@@ -1,7 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { api, getFriendlyError } from "../lib/api";
-import { setSessionPersistence, isSessionPersisted } from "../lib/supabase";
 
 const AuthContext = createContext(null);
 
@@ -25,14 +24,11 @@ export function AuthProvider({ children }) {
 
     // 1. Restore the saved session and listen for login / logout / token refresh
     useEffect(() => {
-        supabase.auth.getSession().then(({ data }) => {
-            setSession(data.session);
-            setInitializing(false);
-        });
         const {
             data: { subscription },
         } = supabase.auth.onAuthStateChange((_event, newSession) => {
             setSession(newSession); // keep this callback synchronous
+            setInitializing(false);
         });
         return () => subscription.unsubscribe();
     }, []);
@@ -58,14 +54,6 @@ export function AuthProvider({ children }) {
     useEffect(() => {
         if (!loading && session && (!profile || profile.status !== "active")) {
             supabase.auth.signOut();
-        } else if (
-            !loading &&
-            session &&
-            profile &&
-            profile.role !== "member" &&
-            isSessionPersisted()
-        ) {
-            supabase.auth.signOut();
         }
     }, [loading, session, profile]);
 
@@ -75,13 +63,13 @@ export function AuthProvider({ children }) {
                 method: "POST",
                 body: { identifier: identifier.trim(), password },
             });
-            setSessionPersistence(result.profile.role === "member");
-            const { error } = await supabase.auth.setSession(result.session);
+            const { data, error } = await supabase.auth.setSession(result.session);
             if (error) {
                 return {
                     error: "Unable to establish a session. Please try again.",
                 };
             }
+            setSession(data.session);
             setProfileResult({ id: result.user.id, data: result.profile });
             return { profile: result.profile };
         } catch (error) {

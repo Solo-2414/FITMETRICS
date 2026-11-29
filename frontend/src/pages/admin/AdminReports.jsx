@@ -6,26 +6,12 @@ import { api, downloadApi } from "../../lib/api";
 import { SkeletonKpiCards, SkeletonTable } from "../../components/ui/Skeleton";
 import { buildBarOptions, CHART_COLORS } from "../../lib/chartDefaults";
 import { toastError, useToast } from "../../components/ui/toast/useToast";
+import { today } from "../../lib/dates";
 
-const REPORT_MOCK_ROWS = [
-    { id: "r-1", date: "2026-11-28", category: "Sales & Revenue", report: "November Sales Summary", plan: "Premium 12 Months", status: "Available", amount: 125400, count: 86, format: "PDF" },
-    { id: "r-2", date: "2026-11-27", category: "Sales & Revenue", report: "Cash & GCash Collections", plan: "Monthly Unlimited", status: "Generated", amount: 43800, count: 42, format: "XLSX" },
-    { id: "r-3", date: "2026-11-26", category: "Membership & Plans", report: "Active & Expiring Members", plan: "Student 6 Months", status: "Available", amount: 31200, count: 64, format: "PDF" },
-    { id: "r-4", date: "2026-11-25", category: "Membership & Plans", report: "New Member Enrollment", plan: "Premium 12 Months", status: "Generated", amount: 29600, count: 18, format: "XLSX" },
-    { id: "r-5", date: "2026-11-24", category: "Attendance & Check-Ins", report: "Weekly Attendance Traffic", plan: "All Plans", status: "Available", amount: 0, count: 538, format: "PDF" },
-    { id: "r-6", date: "2026-11-23", category: "Attendance & Check-Ins", report: "Peak Hours Analysis", plan: "All Plans", status: "Generated", amount: 0, count: 214, format: "XLSX" },
-    { id: "r-7", date: "2026-11-22", category: "Churn & Retention Summary", report: "Inactive Member Win-back", plan: "Monthly Unlimited", status: "Available", amount: 18400, count: 29, format: "PDF" },
-    { id: "r-8", date: "2026-11-21", category: "Churn & Retention Summary", report: "Did Not Renew Report", plan: "Student 6 Months", status: "Generated", amount: 12600, count: 16, format: "XLSX" },
-];
-
-const PERIOD_TRENDS = [
-    { label: "Jun", revenue: 118000, attendance: 420, members: 31 },
-    { label: "Jul", revenue: 126400, attendance: 448, members: 38 },
-    { label: "Aug", revenue: 133800, attendance: 471, members: 43 },
-    { label: "Sep", revenue: 129200, attendance: 462, members: 39 },
-    { label: "Oct", revenue: 142600, attendance: 510, members: 46 },
-    { label: "Nov", revenue: 156800, attendance: 538, members: 51 },
-];
+const formatReportDate = (value) => new Intl.DateTimeFormat("en-PH", {
+    timeZone: "Asia/Manila",
+    dateStyle: "medium",
+}).format(new Date(`${value}T12:00:00+08:00`));
 
 export default function AdminReports() {
     const [downloads, setDownloads] = useState([]);
@@ -33,7 +19,7 @@ export default function AdminReports() {
     const [error, setError] = useState("");
     const [generating, setGenerating] = useState(false);
     const [summary, setSummary] = useState(null);
-    const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
+    const [month, setMonth] = useState(() => today().slice(0, 7));
     const [plan, setPlan] = useState("all");
     const [shift, setShift] = useState("all");
     const [loadedAt, setLoadedAt] = useState(null);
@@ -43,8 +29,8 @@ export default function AdminReports() {
     const [searchQuery, setSearchQuery] = useState("");
     const [sortKey, setSortKey] = useState("date");
     const [sortDirection, setSortDirection] = useState("desc");
-    const [customStart, setCustomStart] = useState("2026-10-01");
-    const [customEnd, setCustomEnd] = useState("2026-11-30");
+    const [customStart, setCustomStart] = useState(() => `${today().slice(0, 7)}-01`);
+    const [customEnd, setCustomEnd] = useState(() => today());
     const [showSelectiveExport, setShowSelectiveExport] = useState(false);
     const [selectedSections, setSelectedSections] = useState({
         sales: true,
@@ -57,12 +43,15 @@ export default function AdminReports() {
     const [auditPage, setAuditPage] = useState(1);
     const [auditPageSize, setAuditPageSize] = useState(10);
     const toast = useToast();
-    const months = useMemo(() => Array.from({ length: 12 }, (_, index) => {
-        const date = new Date();
-        date.setDate(1);
-        date.setMonth(date.getMonth() - index);
-        return { value: date.toISOString().slice(0, 7), label: date.toLocaleDateString("en-US", { month: "long", year: "numeric" }) };
-    }), []);
+    const months = useMemo(() => {
+        const [year, monthNumber] = today().slice(0, 7).split("-").map(Number);
+        const formatter = new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", month: "long", year: "numeric" });
+        return Array.from({ length: 12 }, (_, index) => {
+            const date = new Date(Date.UTC(year, monthNumber - 1 - index, 1));
+            const value = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+            return { value, label: formatter.format(date) };
+        });
+    }, []);
     const period = useMemo(() => {
         const [year, monthNumber] = month.split("-").map(Number);
         const end = new Date(Date.UTC(year, monthNumber, 0)).toISOString().slice(0, 10);
@@ -77,12 +66,25 @@ export default function AdminReports() {
         ]);
     }, [period.end, period.start, plan, shift]);
     useEffect(() => {
-        fetchData().then(([reportData, summaryData, planData]) => {
+        let active = true;
+        const synchronize = () => fetchData().then(([reportData, summaryData, planData]) => {
+            if (!active) return;
             setDownloads(reportData.downloads || []);
             setSummary(summaryData);
             setLoadedAt(summaryData.loadedAt);
             setPlans(planData || []);
-        }).catch((err) => setError(err.message));
+            setError("");
+        }).catch((err) => {
+            if (active) setError(err.message);
+        });
+        synchronize();
+        const timer = window.setInterval(() => {
+            if (document.visibilityState === "visible" && navigator.onLine) synchronize();
+        }, 60000);
+        return () => {
+            active = false;
+            window.clearInterval(timer);
+        };
     }, [fetchData]);
     const generate = async (type) => {
         setGenerating(true);
@@ -131,7 +133,32 @@ export default function AdminReports() {
 
     const reportRows = useMemo(() => {
         const query = searchQuery.trim().toLowerCase();
-        const rows = REPORT_MOCK_ROWS
+        const categoryByType = {
+            sales: "Sales & Revenue",
+            collections: "Sales & Revenue",
+            attendance: "Attendance & Check-Ins",
+            members: "Membership & Plans",
+        };
+        const reportNames = {
+            sales: "Sales Summary",
+            collections: "Collections Log",
+            attendance: "Attendance Summary",
+            members: "Member Status List",
+        };
+        const rows = downloads.map((download) => {
+            const planId = download.filters?.plan;
+            return {
+                id: download.id,
+                date: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(new Date(download.created_at)),
+                category: categoryByType[download.report_type] || "Other",
+                report: reportNames[download.report_type] || String(download.report_type || "Report"),
+                plan: plans.find((item) => item.id === planId)?.name || (planId === "walk-ins" ? "Walk-ins" : "All Plans"),
+                status: "Generated",
+                amount: null,
+                count: null,
+                format: String(download.format || "").toUpperCase(),
+            };
+        })
             .filter((row) => category === "All Categories" || row.category === category)
             .filter((row) => statusFilter === "All Statuses" || row.status === statusFilter)
             .filter((row) => plan === "all" || row.plan === plans.find((item) => item.id === plan)?.name)
@@ -144,7 +171,7 @@ export default function AdminReports() {
                 : String(aValue).localeCompare(String(bValue));
             return sortDirection === "asc" ? result : -result;
         });
-    }, [category, statusFilter, plan, plans, searchQuery, sortKey, sortDirection]);
+    }, [downloads, category, statusFilter, plan, plans, searchQuery, sortKey, sortDirection]);
 
     const filteredDownloads = useMemo(() => {
         const query = auditSearch.trim().toLowerCase();
@@ -168,20 +195,20 @@ export default function AdminReports() {
     const auditRangeEnd = Math.min(safeAuditPage * auditPageSize, filteredDownloads.length);
 
     const trendData = useMemo(() => ({
-        labels: PERIOD_TRENDS.map((item) => item.label),
+        labels: ["Previous period", "Selected period"],
         datasets: [{
             label: "Revenue",
-            data: PERIOD_TRENDS.map((item) => item.revenue),
+            data: [Number(revenue.previousTotal || 0), Number(revenue.total || 0)],
             borderColor: CHART_COLORS.primary,
             backgroundColor: "rgba(56, 189, 248, 0.12)",
             fill: true,
             tension: 0.35,
             pointRadius: 3,
         }],
-    }), []);
+    }), [revenue.previousTotal, revenue.total]);
 
     const trendOptions = useMemo(() => ({
-        ...buildBarOptions({ count: 6 }),
+        ...buildBarOptions({ count: 2 }),
         plugins: {
             legend: { display: false },
             tooltip: {
@@ -201,15 +228,28 @@ export default function AdminReports() {
         },
     }), []);
 
-    const categoryChartData = useMemo(() => ({
-        labels: ["Sales", "Membership", "Attendance", "Churn"],
-        datasets: [{
-            data: [34, 26, 23, 17],
-            backgroundColor: [CHART_COLORS.primary, CHART_COLORS.green, "#a78bfa", CHART_COLORS.danger],
-            borderWidth: 0,
-            hoverOffset: 4,
-        }],
-    }), []);
+    const categoryChartData = useMemo(() => {
+        const categories = new Map();
+        const labelByType = {
+            sales: "Sales & Revenue",
+            collections: "Sales & Revenue",
+            attendance: "Attendance & Check-Ins",
+            members: "Membership & Plans",
+        };
+        for (const download of downloads) {
+            const label = labelByType[download.report_type] || "Other";
+            categories.set(label, (categories.get(label) || 0) + 1);
+        }
+        return {
+            labels: [...categories.keys()],
+            datasets: [{
+                data: [...categories.values()],
+                backgroundColor: [CHART_COLORS.primary, CHART_COLORS.green, "#a78bfa", CHART_COLORS.danger],
+                borderWidth: 0,
+                hoverOffset: 4,
+            }],
+        };
+    }, [downloads]);
 
     const doughnutOptions = useMemo(() => ({
         responsive: true,
@@ -383,7 +423,7 @@ export default function AdminReports() {
             {error && <InlineError error={error} />}
             <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-start mb-4 gap-3" data-aos="fade-down">
                 <div><h1 className={styles.pageTitle}>Reports</h1><p className={styles.pageDesc}>Download simple daily, weekly, and monthly gym sales and attendance summaries</p></div>
-                <div className={styles.syncBadge}><i className="fa-regular fa-clock"></i> Last synchronized: {loadedAt ? new Date(loadedAt).toLocaleString() : "..."}</div>
+                <div className={styles.syncBadge}><i className="fa-regular fa-clock"></i> Last synchronized: {loadedAt ? new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(loadedAt)) : "..."}</div>
             </div>
             <div className={styles.reportWorkspace} data-aos="fade-up">
                 <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-end mb-3">
@@ -394,7 +434,7 @@ export default function AdminReports() {
                     <div className="col-12 col-xl-8">
                         <div className={styles.chartPanel}>
                             <h4 className={styles.panelTitle}>Periodic Revenue Trend</h4>
-                            <p className={styles.panelDesc}>Revenue movement across the selected reporting history</p>
+                            <p className={styles.panelDesc}>Selected period compared with the previous reporting period</p>
                             <div className={styles.reportChart}>
                                 <Line data={trendData} options={trendOptions} />
                             </div>
@@ -405,7 +445,9 @@ export default function AdminReports() {
                             <h4 className={styles.panelTitle}>Report Category Breakdown</h4>
                             <p className={styles.panelDesc}>Available report sections by category</p>
                             <div className={styles.doughnutChart}>
-                                <Doughnut data={categoryChartData} options={doughnutOptions} />
+                                {categoryChartData.labels.length
+                                    ? <Doughnut data={categoryChartData} options={doughnutOptions} />
+                                    : <div className="text-secondary text-center py-5">No report downloads yet.</div>}
                             </div>
                         </div>
                     </div>
@@ -430,7 +472,6 @@ export default function AdminReports() {
                         </select>
                         <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
                             <option>All Statuses</option>
-                            <option>Available</option>
                             <option>Generated</option>
                         </select>
                     </div>
@@ -448,15 +489,15 @@ export default function AdminReports() {
                                 </tr>
                             </thead>
                             <tbody>
-                                {!reportRows.length && <tr><td colSpan="7" className="text-center text-secondary py-4">No matching report records.</td></tr>}
+                                {!reportRows.length && <tr><td colSpan="7" className="text-center text-secondary py-4">No report downloads match the selected filters.</td></tr>}
                                 {reportRows.map((row) => (
                                     <tr key={row.id}>
-                                        <td>{new Date(`${row.date}T00:00:00`).toLocaleDateString()}</td>
+                                        <td>{formatReportDate(row.date)}</td>
                                         <td><span className={styles.categoryBadge}>{row.category}</span></td>
                                         <td><strong className="text-white">{row.report}</strong></td>
                                         <td><span className={styles.planText}>{row.plan}</span><small className={styles.statusText}>{row.status}</small></td>
                                         <td>{row.amount ? `₱${row.amount.toLocaleString("en-PH")}` : "—"}</td>
-                                        <td>{row.count.toLocaleString()}</td>
+                                        <td>{row.count == null ? "—" : row.count.toLocaleString("en-PH")}</td>
                                         <td><span className={row.format === "PDF" ? styles.formatBadgePrimary : styles.formatBadgeSuccess}>.{row.format}</span></td>
                                     </tr>
                                 ))}

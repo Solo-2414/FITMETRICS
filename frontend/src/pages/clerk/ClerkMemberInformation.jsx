@@ -30,7 +30,7 @@ function useMemberList(filters, setFilters, params, setParams) {
     const hasRowsRef = useRef(false);
     const syncedQueryRef = useRef(params.toString());
     useEffect(() => {
-        const timer = setTimeout(() => {
+        const load = () => {
             const requestId = ++requestRef.current;
             const queryString = queryFrom(filters);
             syncedQueryRef.current = queryString;
@@ -40,8 +40,15 @@ function useMemberList(filters, setFilters, params, setParams) {
                 if (requestId === requestRef.current) { setResult(nextResult); hasRowsRef.current = nextResult.rows.length > 0; setError(""); }
             }).catch((err) => { if (requestId === requestRef.current) setError(err.message); })
                 .finally(() => { if (requestId === requestRef.current) { setLoading(false); setRefreshing(false); } });
-        }, filters.search ? 300 : 0);
-        return () => clearTimeout(timer);
+        };
+        const timer = window.setTimeout(load, filters.search ? 300 : 0);
+        const refreshTimer = window.setInterval(() => {
+            if (document.visibilityState === "visible" && navigator.onLine) load();
+        }, 15000);
+        return () => {
+            window.clearTimeout(timer);
+            window.clearInterval(refreshTimer);
+        };
     }, [filters, setParams]);
     useEffect(() => {
         const next = filtersFrom(params);
@@ -93,10 +100,10 @@ function ActiveChips({ filters, plans, coaches, onChange, onClear }) {
 }
 
 function StatusBadge({ status }) { return <span className={`${styles.statusBadge} ${styles[`badge${status.replace(/\s/g, "")}`] || ""}`}><span className={styles.statusDot}></span>{status}</span>; }
-function Expiry({ value, status }) { if (!value) return <span className={styles.muted}>—</span>; const days = Math.round((new Date(`${value}T00:00:00+08:00`) - new Date(`${dateValue()}T00:00:00+08:00`)) / 86400000); const relative = days < 0 ? `expired ${Math.abs(days)} days ago` : days === 0 ? "today" : `in ${days} days`; return <span className={status === "Expired" ? styles.expiryExpired : status === "Expiring" ? styles.expirySoon : ""} title={value}>{formatDate(value)}<small>{relative}</small></span>; }
+function Expiry({ value, status }) { if (!value) return <span className={styles.muted}>—</span>; const days = Math.round((new Date(`${value}T00:00:00+08:00`) - new Date(`${dateValue()}T00:00:00+08:00`)) / 86400000); const relative = days < 0 ? `expired ${Math.abs(days)} day${Math.abs(days) === 1 ? "" : "s"} ago` : days === 0 ? "today" : `in ${days} day${days === 1 ? "" : "s"}`; return <span className={status === "Expired" ? styles.expiryExpired : status === "Expiring" ? styles.expirySoon : ""} title={value}>{formatDate(value)} <small>({relative})</small></span>; }
 function MemberContent({ member, onSend, sending, onRenew }) {
     const name = member.full_name || "Unnamed member"; const plan = member.membership?.membership_plans?.name; const coach = member.membership?.coaches?.display_name;
-    return <><div className={styles.memberCell}><span className={`${styles.avatar} ${styles[`avatar${name.charCodeAt(0) % 4}`]}`}>{getInitials(name)}</span><span><strong>{name}</strong><small className={!member.email ? styles.warningText : ""}>{member.email || "No email"}</small></span></div><div className={styles.contactCell}><span>{formatPhone(member.phone)}</span>{member.member_details?.member_code && <small>{member.member_details.member_code}</small>}</div><div><strong>{plan || <span className={styles.mutedPill}>No plan</span>}</strong>{coach ? <small className={styles.coach}><i className="fa-solid fa-user"></i>{coach}</small> : <small className={styles.muted}>No coach</small>}</div><div title={member.joined_date || ""}>{formatDate(member.joined_date)}</div><div><Expiry value={member.membership?.end_date} status={member.status_label} /></div><div><StatusBadge status={member.status_label} /></div><div className={styles.actions}><button type="button" title={member.email ? "Send info email" : "No email on file"} aria-label={member.email ? "Send info email" : "No email on file"} disabled={!member.email || sending === member.id} onClick={() => onSend(member)}><i className={`fa-solid ${sending === member.id ? "fa-spinner fa-spin" : "fa-envelope"}`}></i></button><button type="button" title="Renew membership" aria-label="Renew membership" onClick={() => onRenew(member)}><i className="fa-solid fa-arrows-rotate"></i></button></div></>;
+    return <><div className={styles.memberCell}><span className={`${styles.avatar} ${styles[`avatar${name.charCodeAt(0) % 4}`]}`}>{getInitials(name)}</span><span><strong>{name}</strong><small className={!member.email ? styles.warningText : ""}>{member.email || "No email"}</small></span></div><div className={styles.contactCell}><span>{formatPhone(member.phone)}</span>{member.member_details?.member_code && <small>{member.member_details.member_code}</small>}</div><div className={styles.planCoachCell}><strong>{plan || <span className={styles.mutedPill}>No plan</span>}</strong><small className={coach ? styles.coach : styles.muted}>{coach ? <><i className="fa-solid fa-user"></i> {coach}</> : "No coach"}</small></div><div title={member.joined_date || ""}>{formatDate(member.joined_date)}</div><div><Expiry value={member.membership?.end_date} status={member.status_label} /></div><div><StatusBadge status={member.status_label} /></div><div className={styles.actions}><button type="button" title={member.email ? "Send info email" : "No email on file"} aria-label={member.email ? "Send info email" : "No email on file"} disabled={!member.email || sending === member.id} onClick={() => onSend(member)}><i className={`fa-solid ${sending === member.id ? "fa-spinner fa-spin" : "fa-envelope"}`}></i></button><button type="button" title="Renew membership" aria-label="Renew membership" onClick={() => onRenew(member)}><i className="fa-solid fa-arrows-rotate"></i></button></div></>;
 }
 function MembersTable({ rows, onSend, sending, onRenew }) { return <><div className={styles.desktopTable}><div className={styles.tableHeader}>{["Member", "Contact", "Plan & coach", "Joined", "Expiration", "Status", "Actions"].map((heading) => <span key={heading}>{heading}</span>)}</div>{rows.map((member) => <div className={styles.tableRow} key={member.id}><MemberContent member={member} onSend={onSend} sending={sending} onRenew={onRenew} /></div>)}</div><div className={styles.mobileCards}>{rows.map((member) => <article key={member.id}><div className={styles.cardTop}><MemberContent member={member} onSend={onSend} sending={sending} onRenew={onRenew} /></div></article>)}</div></>; }
 function MembersLoading() {

@@ -1,7 +1,10 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
-import { api } from "../../lib/api";
+import { api, getFriendlyError } from "../../lib/api";
+import useManilaClock from "../../hooks/useManilaClock";
+import InlineError from "../ui/InlineError";
+import { useToast } from "../ui/toast/useToast";
 import { Skeleton } from "../ui/Skeleton";
 import styles from "./AdminLayout.module.css";
 
@@ -9,6 +12,8 @@ export default function AdminLayout({ children }) {
     const location = useLocation();
     const navigate = useNavigate();
     const { signOut, profile } = useAuth();
+    const toast = useToast();
+    const notificationRef = useRef(null);
 
     const handleLogout = async (e) => {
         e.preventDefault();
@@ -17,34 +22,108 @@ export default function AdminLayout({ children }) {
     };
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
     const [isChatOpen, setIsChatOpen] = useState(false);
-    const [now, setNow] = useState(() => new Date());
+    const [notificationOpen, setNotificationOpen] = useState(false);
+    const now = useManilaClock();
     const [settings, setSettings] = useState(null);
+    const [settingsError, setSettingsError] = useState(false);
     const [liveCount, setLiveCount] = useState(null);
     const [liveError, setLiveError] = useState(false);
-    const [notifications, setNotifications] = useState({ unread: 0, latest: [] });
+    const [notifications, setNotifications] = useState(null);
+    const [notificationError, setNotificationError] = useState("");
 
     const closeSidebar = () => setIsSidebarOpen(false);
 
+    const refreshLiveCount = useCallback(async () => {
+        try {
+            setLiveCount(await api("/admin/live-count"));
+            setLiveError(false);
+        } catch {
+            setLiveError(true);
+        }
+    }, []);
+    const refreshNotifications = useCallback(async () => {
+        try {
+            setNotifications(await api("/admin/notifications/summary"));
+            setNotificationError("");
+        } catch (error) {
+            setNotificationError(getFriendlyError(error));
+        }
+    }, []);
+
     useEffect(() => {
-        const timer = window.setInterval(() => setNow(new Date()), 60000);
-        Promise.all([api("/admin/settings"), api("/admin/live-count"), api("/admin/notifications/summary")])
-            .then(([gymSettings, count, summary]) => {
-                setSettings(gymSettings);
-                setLiveCount(count);
-                setNotifications(summary);
-            })
-            .catch(() => setLiveError(true));
-        return () => window.clearInterval(timer);
+        let active = true;
+        const loadSettings = () => api("/admin/settings").then((value) => {
+            if (active) {
+                setSettings(value);
+                setSettingsError(false);
+            }
+        }).catch(() => {
+            if (active) setSettingsError(true);
+        });
+        const initialLoad = window.setTimeout(() => {
+            loadSettings();
+            refreshLiveCount();
+            refreshNotifications();
+        }, 0);
+        const timer = window.setInterval(() => {
+            if (document.visibilityState !== "visible" || !navigator.onLine) return;
+            refreshLiveCount();
+            refreshNotifications();
+            loadSettings();
+        }, 15000);
+        return () => {
+            active = false;
+            window.clearTimeout(initialLoad);
+            window.clearInterval(timer);
+        };
+    }, [refreshLiveCount, refreshNotifications]);
+    useEffect(() => {
+        const close = (event) => {
+            if (!notificationRef.current?.contains(event.target)) setNotificationOpen(false);
+        };
+        const escape = (event) => {
+            if (event.key === "Escape") setNotificationOpen(false);
+        };
+        document.addEventListener("mousedown", close);
+        document.addEventListener("keydown", escape);
+        return () => {
+            document.removeEventListener("mousedown", close);
+            document.removeEventListener("keydown", escape);
+        };
     }, []);
     const manilaTime = new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" }).format(now);
-    const manilaDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(now);
-    const weekday = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", weekday: "short" }).format(now);
-    const open = weekday === "Sun" ? [settings?.sunday_open, settings?.sunday_close] : [settings?.monday_saturday_open, settings?.monday_saturday_close];
-    const manilaMinutes = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Manila", hour: "2-digit", minute: "2-digit", hour12: false }).format(now).replace(":", ""));
-    const openingMinutes = Number(String(open[0] || "00:00").replace(":", ""));
-    const closingMinutes = Number(String(open[1] || "00:00").replace(":", ""));
-    const isGymOpen = manilaMinutes >= openingMinutes && manilaMinutes < closingMinutes;
+    const manilaDate = new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(now);
     const assistantEnabled = import.meta.env.VITE_ENABLE_ASSISTANT === "true";
+    const openNotification = async (item) => {
+        try {
+            if (!item.read_at) {
+                const readAt = new Date().toISOString();
+                await api(`/admin/notifications/${item.id}`, { method: "PATCH" });
+                setNotifications((current) => current && ({
+                    unread: Math.max(0, current.unread - 1),
+                    latest: current.latest.map((notification) =>
+                        notification.id === item.id ? { ...notification, read_at: readAt } : notification,
+                    ),
+                }));
+            }
+            setNotificationOpen(false);
+            navigate(item.link || "/admin/dashboard");
+        } catch (error) {
+            toast.error(getFriendlyError(error));
+        }
+    };
+    const markAllNotificationsRead = async () => {
+        try {
+            await api("/admin/notifications", { method: "PATCH" });
+            const readAt = new Date().toISOString();
+            setNotifications((current) => current && ({
+                unread: 0,
+                latest: current.latest.map((item) => ({ ...item, read_at: item.read_at || readAt })),
+            }));
+        } catch (error) {
+            toast.error(getFriendlyError(error));
+        }
+    };
     const navSections = [
         {
             label: "Analytics",
@@ -140,19 +219,45 @@ export default function AdminLayout({ children }) {
                         </button>
                         <div className="d-none d-md-flex align-items-center gap-3">
                             <div className={styles.gymStatus}>
-                                <span className={styles.statusDot}></span> Gym
-                                {isGymOpen ? "Open" : "Closed"} - {liveError ? "Unavailable" : `${liveCount?.active ?? "..."} Active Members`}
+                                <span className={styles.statusDot}></span>
+                                Floor: {liveError ? "Unavailable" : `${liveCount?.active ?? "..."} Gym Members`}
                             </div>
                             <span className={styles.branchInfo}>
-                                {settings?.gym_name || "Analyn's Fitness Gym"} · {manilaDate}, {manilaTime}
+                                {settings?.gym_name || (settingsError ? "Gym settings unavailable" : "Analyn's Fitness Gym")} · {manilaDate}, {manilaTime}
                             </span>
                         </div>
                     </div>
                     <div className="d-flex align-items-center gap-3">
-                        <button className={styles.btnNotification} aria-label={`Notifications${notifications.unread ? `, ${notifications.unread} unread` : ""}`}>
-                            <i className="fa-regular fa-bell"></i>
-                            {notifications.unread > 0 && <span className={styles.notificationDot}></span>}
-                        </button>
+                        <div className={styles.notificationWrapper} ref={notificationRef}>
+                            <button
+                                className={styles.btnNotification}
+                                aria-label={`Notifications${notifications?.unread ? `, ${notifications.unread} unread` : ""}`}
+                                aria-expanded={notificationOpen}
+                                onClick={() => setNotificationOpen((open) => !open)}
+                            >
+                                <i className="fa-regular fa-bell"></i>
+                                {notifications?.unread > 0 && <span className={styles.notificationBadge}>{notifications.unread > 99 ? "99+" : notifications.unread}</span>}
+                            </button>
+                            {notificationOpen && <div className={styles.notificationPanel} role="dialog" aria-label="Notifications">
+                                <div className={styles.notificationPanelHeader}>
+                                    <strong>Notifications</strong>
+                                    <span>{notifications?.unread ?? 0} unread</span>
+                                </div>
+                                {!notifications && !notificationError && <div className={styles.notificationMessage}>Loading notifications...</div>}
+                                {notificationError && <InlineError error={notificationError} onRetry={refreshNotifications} />}
+                                {notifications?.latest?.map((item) => <button
+                                    className={styles.notificationItem}
+                                    key={item.id}
+                                    onClick={() => openNotification(item)}
+                                >
+                                    <i className={`fa-solid ${item.type === "payment" ? "fa-money-bill" : item.type === "announcement" ? "fa-bullhorn" : "fa-bell"}`}></i>
+                                    <span><strong>{item.title}</strong><small>{item.message}</small></span>
+                                    {!item.read_at && <b aria-label="Unread"></b>}
+                                </button>)}
+                                {notifications?.latest?.length === 0 && <div className={styles.notificationMessage}>You're all caught up</div>}
+                                <button className={styles.markAllButton} onClick={markAllNotificationsRead}>Mark all as read</button>
+                            </div>}
+                        </div>
                         <div className={styles.userInfo}>
                             <img
                                 src={profile?.avatar_url || "/placeholder.png"}

@@ -1019,12 +1019,13 @@ router.post('/clerk/attendance', async (req, res, next) => {
       try {
         const { data, error } = await supabaseAdmin.from('attendance')
           .select('id, member_id, walk_in_visit_id, check_in_at, method, flagged, profiles:member_id(full_name, member_details(member_code)), memberships(membership_plans(name)), walk_in_visits(guest_name, membership_plans(name))')
-          .eq('status', 'open').is('check_out_at', null).gte('check_in_at', dayStart()).order('check_in_at', { ascending: true });
+          .eq('status', 'open').is('check_out_at', null).gte('check_in_at', dayStart()).lt('check_in_at', nextDayStart()).order('check_in_at', { ascending: true });
         if (error) return next(error);
-        const settings = await supabaseAdmin.from('gym_settings').select('floor_capacity').eq('id', true).maybeSingle();
-        if (settings.error) return next(settings.error);
+        const activeMembers = await supabaseAdmin.from('profiles').select('id', { count: 'exact', head: true })
+          .eq('role', 'member').eq('status', 'active');
+        if (activeMembers.error) return next(activeMembers.error);
         return res.json({
-          capacity: Number(settings.data?.floor_capacity || 50),
+          activeMembers: activeMembers.count || 0,
           people: (data || []).map((row) => ({
             id: row.id, name: row.profiles?.full_name || row.walk_in_visits?.guest_name || 'Walk-in Guest',
             code: row.profiles?.member_details?.member_code || null, plan: row.memberships?.membership_plans?.name || row.walk_in_visits?.membership_plans?.name || 'Day pass',

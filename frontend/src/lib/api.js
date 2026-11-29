@@ -8,7 +8,7 @@ export function getFriendlyError(error) {
     if (!status || error?.name === "TypeError" || error?.message === "Failed to fetch") {
         return "Can't reach the server. Check your connection and try again.";
     }
-    if (status === 401) return "Your session expired. Please sign in again.";
+    if (status === 401) return error.message || "Your session expired. Please sign in again.";
     if (status === 403) return "You don't have permission to do that.";
     if (status === 404) return "We couldn't find that record.";
     if (status === 409) return error.message || "That request conflicts with existing data.";

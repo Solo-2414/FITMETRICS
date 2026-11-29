@@ -14,7 +14,8 @@ const today = () =>
     );
 const time = (value) =>
     value
-        ? new Date(value).toLocaleTimeString([], {
+        ? new Date(value).toLocaleTimeString("en-PH", {
+              timeZone: "Asia/Manila",
               hour: "numeric",
               minute: "2-digit",
           })
@@ -27,7 +28,7 @@ export default function ClerkAttendance() {
     const [search, setSearch] = useState("");
     const [matches, setMatches] = useState([]);
     const [selected, setSelected] = useState(null);
-    const [live, setLive] = useState({ people: [], capacity: 100 });
+    const [live, setLive] = useState({ people: [], activeMembers: null });
     const [stats, setStats] = useState(null);
     const [log, setLog] = useState({ rows: [], total: 0 });
     const [qrCodes, setQrCodes] = useState([]);
@@ -243,7 +244,7 @@ export default function ClerkAttendance() {
                 {[
                     [
                         "On floor now",
-                        `${stats?.on_floor || live.people.length}/${live.capacity}`,
+                        `${live.people.length}/${live.activeMembers ?? "..."}`,
                         "fa-users",
                     ],
                     ["Check-ins today", stats?.check_ins || 0, "fa-chart-line"],

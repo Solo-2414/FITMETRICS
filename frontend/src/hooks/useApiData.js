@@ -39,7 +39,7 @@ export function useMinimumLoading(active, minMs = 300) {
  * - refreshing:     re-fetch with data on screen  -> keep the data, dim it (class "fm-refreshing")
  * Pass `enabled: false` to wait, and change `path` (for example when a filter changes) to refetch.
  */
-export function useApiData(path, { enabled = true, minMs = 300 } = {}) {
+export function useApiData(path, { enabled = true, minMs = 300, refreshMs = 0 } = {}) {
     const [reloadKey, setReloadKey] = useState(0);
     const requestKey = `${path}|${reloadKey}`;
     const [result, setResult] = useState({ key: null, data: null, error: "" });
@@ -61,6 +61,16 @@ export function useApiData(path, { enabled = true, minMs = 300 } = {}) {
             cancelled = true;
         };
     }, [path, enabled, requestKey]);
+
+    useEffect(() => {
+        if (!enabled || !path || refreshMs <= 0) return undefined;
+        const timer = window.setInterval(() => {
+            if (document.visibilityState === "visible" && navigator.onLine) {
+                setReloadKey((key) => key + 1);
+            }
+        }, refreshMs);
+        return () => window.clearInterval(timer);
+    }, [enabled, path, refreshMs]);
 
     const loading = enabled && result.key !== requestKey;
     const data = result.key === requestKey ? result.data : lastGood; // keep the old data while refetching
