@@ -27,7 +27,7 @@ function relativeExpiry(value) {
     const days = Math.round((target - new Date(`${dateValue()}T00:00:00+08:00`)) / 86400000);
     if (days < 0) return `expired ${Math.abs(days)} day${Math.abs(days) === 1 ? "" : "s"} ago`;
     if (days === 0) return "expires today";
-    return `in ${days} day${days === 1 ? "" : "s"}`;
+    return `expires in ${days} day${days === 1 ? "" : "s"}`;
 }
 
 function MemberAvatar({ name }) {
@@ -101,8 +101,8 @@ function RenewalSummary({ member, plan, coach, quote, quoteLoading, rule, disabl
     if (payment) return <div className={`${styles.summaryCard} ${styles.paymentWaiting}`}><div className={styles.summaryHeader}><h3>Payment waiting</h3><span className={styles.lockNote}><i className="fa-solid fa-lock"></i> Selectors locked</span></div><QrPaymentPanel payment={payment} countdown={Math.max(0, Math.floor((new Date(payment.qr_expires_at).getTime() - clock) / 1000))} simulationEnabled={payment.simulation_enabled} onCancel={onCancel} onGenerate={onGenerate} onSimulate={onSimulate} /></div>;
     return <aside className={styles.summaryCard}>
         <div className={styles.summaryHeader}><div><h3>Summary & Payment</h3><p>Review the amount before confirming.</p></div><i className="fa-solid fa-receipt"></i></div>
-        <div className={styles.summaryMember}>{member ? <><MemberAvatar name={member.full_name} /><span><strong>{member.full_name}</strong><small>{member.status_label || "No plan"}</small></span></> : <span className={styles.placeholder}><i className="fa-regular fa-user"></i> No member selected</span>}</div>
-        <div className={styles.breakdown}><div><span>Plan</span><strong>{plan?.name || "—"} {quoteLoading && <i className="fa-solid fa-spinner fa-spin"></i>}</strong></div><div><span>Coach add-on</span><strong>{coach ? money(quote?.coachAddonAmount) : "—"}</strong></div><div><span>Student discount</span><strong>{quote?.discount ? `-${money(quote.discount)}` : "—"}</strong></div><div className={styles.totalLine}><span>Total</span><strong>{money(total)}</strong></div></div>
+        <div className={styles.summaryMember}>{member ? <><MemberAvatar name={member.full_name} /><span><strong className="text-white">{member.full_name}</strong><small>{member.status_label || "No plan"}</small></span></> : <span className={styles.placeholder}><i className="fa-regular fa-user"></i> No member selected</span>}</div>
+        <div className={styles.breakdown}><div><span>Plan</span><strong>{plan?.name || "—"} {quoteLoading && <i className="fa-solid fa-spinner fa-spin"></i>}</strong></div><div><span>Coach add-on</span><strong>{coach ? money(quote?.coachAddonAmount) : "—"}</strong></div><div><span>Student discount</span><strong>{quote?.studentDiscount ? `-${money(quote.studentDiscount)}` : "—"}</strong></div><div className={styles.totalLine}><span>Total</span><strong>{money(total)}</strong></div></div>
         <div className={styles.ruleBox}><i className="fa-solid fa-circle-info"></i><span>{rule}</span><button type="button" title="Renewals start today when there is no active plan, or after the current plan ends."><i className="fa-regular fa-circle-question"></i><span className="visually-hidden">How renewals work</span></button></div>
         <div className={styles.paymentMethods}><label className={method === "cash" ? styles.methodSelected : ""}><input type="radio" name="payment-method" checked={method === "cash"} onChange={() => onMethod("cash")} disabled={disabled} /><i className="fa-solid fa-money-bill-wave"></i> Cash</label><label className={`${method === "qrph" ? styles.methodSelected : ""} ${!qrphEnabled ? styles.methodUnavailable : ""}`} title={!qrphEnabled ? "QR Ph is turned off in Settings" : undefined}><input type="radio" name="payment-method" checked={method === "qrph"} onChange={() => onMethod("qrph")} disabled={disabled || !qrphEnabled} /><i className="fa-solid fa-qrcode"></i> QR Ph</label></div>
         {!qrphEnabled && <small className={styles.paymentMethodError}>QR Ph is turned off in Settings.</small>}
@@ -117,12 +117,12 @@ function MembershipRow({ row, onRenew, onRemind, highlighted, locked, reminding 
     const noActivePlan = !["Active", "Expiring"].includes(status);
     const reminderDisabled = noEmail || noActivePlan;
     const reason = noEmail ? "No email on file" : "No active plan to remind about";
-    return <tr className={highlighted ? styles.rowHighlighted : ""}><td><div className={styles.memberCell}><MemberAvatar name={row.full_name} /><div><strong title={row.full_name}>{row.full_name}</strong><small title={row.email || "No email"}>{row.email || "No email"}</small></div></div></td><td><strong>{row.membership?.membership_plans?.name || "No plan"}</strong>{row.membership?.queued && <small className={styles.nextPlan}>Next: {row.membership.membership_plans?.name} from {formatDate(row.membership.start_date)}</small>}</td><td>{row.membership?.coaches?.display_name ? <span className={styles.coachChip}>{row.membership.coaches.display_name}</span> : <span className="text-secondary">No coach</span>}</td><td><span className={row.status_label === "Expired" ? styles.expiryDanger : row.status_label === "Expiring" ? styles.expiryWarning : ""} title={isoDate(row.membership?.end_date)}>{formatDate(row.membership?.end_date)}</span><small className={styles.relativeExpiry}>{relativeExpiry(row.membership?.end_date)}</small></td><td><StatusBadge status={status} /></td><td><div className={styles.rowActions}><button type="button" className={styles.renewButton} disabled={locked} onClick={() => onRenew(row)}><i className="fa-solid fa-rotate"></i> Renew</button><button type="button" className={styles.remindButton} disabled={reminderDisabled || reminding} title={reminderDisabled ? reason : "Send expiry reminder"} onClick={() => onRemind(row)}><i className="fa-regular fa-bell"></i> {reminding ? "Sending..." : "Remind"}</button></div></td></tr>;
+    return <tr className={highlighted ? styles.rowHighlighted : ""}><td><div className={styles.memberCell}><MemberAvatar name={row.full_name} /><div><strong title={row.full_name}>{row.full_name}</strong><small title={row.email || "No email"}>{row.email || "No email"}</small></div></div></td><td><strong>{row.membership?.membership_plans?.name || "No plan"}</strong>{row.next_membership && <small className={styles.nextPlan}>Next: {row.next_membership.membership_plans?.name} from {formatDate(row.next_membership.start_date)}</small>}</td><td>{row.membership?.coaches?.display_name ? <span className={styles.coachChip}>{row.membership.coaches.display_name}</span> : <span className="text-secondary">No coach</span>}</td><td><span className={row.status_label === "Expired" ? styles.expiryDanger : row.status_label === "Expiring" ? styles.expiryWarning : ""} title={isoDate(row.membership?.end_date)}>{formatDate(row.membership?.end_date)}</span><small className={styles.relativeExpiry}>{relativeExpiry(row.membership?.end_date)}</small></td><td><StatusBadge status={status} /></td><td><div className={styles.rowActions}><button type="button" className={styles.renewButton} disabled={locked} onClick={() => onRenew(row)}><i className="fa-solid fa-rotate"></i> Renew</button><button type="button" className={styles.remindButton} disabled={reminderDisabled || reminding} title={reminderDisabled ? reason : "Send expiry reminder"} onClick={() => onRemind(row)}><i className="fa-regular fa-bell"></i> {reminding ? "Sending..." : "Remind"}</button></div></td></tr>;
 }
 
 function MembershipCard({ row, onRenew, onRemind, locked, reminding }) {
     const status = row.status_label || "No plan";
-    return <article className={styles.mobileMemberCard}><div className={styles.memberCell}><MemberAvatar name={row.full_name} /><div><strong>{row.full_name}</strong><small>{row.email || "No email"}</small></div><StatusBadge status={status} /></div><div className={styles.mobileDetails}><span>Plan <strong>{row.membership?.membership_plans?.name || "No plan"}</strong></span><span>Expiry <strong>{formatDate(row.membership?.end_date)}</strong><small>{relativeExpiry(row.membership?.end_date)}</small></span><span>Coach <strong>{row.membership?.coaches?.display_name || "No coach"}</strong></span></div><div className={styles.rowActions}><button type="button" className={styles.renewButton} disabled={locked} onClick={() => onRenew(row)}><i className="fa-solid fa-rotate"></i> Renew</button><button type="button" className={styles.remindButton} disabled={!row.email || reminding} onClick={() => onRemind(row)}><i className="fa-regular fa-bell"></i> {reminding ? "Sending..." : "Remind"}</button></div></article>;
+    return <article className={styles.mobileMemberCard}><div className={styles.memberCell}><MemberAvatar name={row.full_name} /><div><strong>{row.full_name}</strong><small>{row.email || "No email"}</small></div><StatusBadge status={status} /></div><div className={styles.mobileDetails}><span>Plan <strong>{row.membership?.membership_plans?.name || "No plan"}</strong>{row.next_membership && <small className={styles.nextPlan}>Next: {row.next_membership.membership_plans?.name} from {formatDate(row.next_membership.start_date)}</small>}</span><span>Expiry <strong>{formatDate(row.membership?.end_date)}</strong><small>{relativeExpiry(row.membership?.end_date)}</small></span><span>Coach <strong>{row.membership?.coaches?.display_name || "No coach"}</strong></span></div><div className={styles.rowActions}><button type="button" className={styles.renewButton} disabled={locked} onClick={() => onRenew(row)}><i className="fa-solid fa-rotate"></i> Renew</button><button type="button" className={styles.remindButton} disabled={!row.email || reminding} onClick={() => onRemind(row)}><i className="fa-regular fa-bell"></i> {reminding ? "Sending..." : "Remind"}</button></div></article>;
 }
 
 export default function ClerkMembership() {
@@ -162,22 +162,22 @@ export default function ClerkMembership() {
     const [highlightedId, setHighlightedId] = useState("");
     const showToast = useCallback((next) => globalToast[next.type](next.error ? getFriendlyError(next.error) : next.message), [globalToast]);
 
-    const loadTable = async (filters = tableFilters) => {
+    const loadTable = useCallback(async (filters = tableFilters) => {
         const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== ""));
         const result = await api(`/clerk/members?${query}`);
         setTableRows(result.rows || []);
         setCounts(result.counts || {});
         setTotalMembers(Number(result.total || 0));
         setTableError("");
-    };
-    const loadQuickPicks = async () => {
+    }, [tableFilters]);
+    const loadQuickPicks = useCallback(async () => {
         const [expired, expiring] = await Promise.all([
             api("/clerk/members?status=expired&page=1&limit=5"),
             api("/clerk/members?status=expiring&page=1&limit=5"),
         ]);
         const merged = [...(expired.rows || []), ...(expiring.rows || [])];
         setQuickPicks(merged.filter((row, index, rows) => rows.findIndex((item) => item.id === row.id) === index).slice(0, 5));
-    };
+    }, []);
     useEffect(() => {
         Promise.all([api("/clerk/plans"), api("/clerk/coaches"), api("/clerk/settings"), loadTable({ ...tableFilters, page: 1 }), loadQuickPicks()])
             .then(([planRows, coachRows, settings]) => {
@@ -194,6 +194,19 @@ export default function ClerkMembership() {
             .finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
+    useEffect(() => {
+        const refresh = () => {
+            if (document.visibilityState !== "visible") return;
+            Promise.all([loadTable(tableFilters), loadQuickPicks()])
+                .catch((err) => setTableError(err.message));
+        };
+        const timer = window.setInterval(refresh, 15000);
+        window.addEventListener("fitmetrics:membership-changed", refresh);
+        return () => {
+            window.clearInterval(timer);
+            window.removeEventListener("fitmetrics:membership-changed", refresh);
+        };
+    }, [loadQuickPicks, loadTable, tableFilters]);
     useEffect(() => {
         if (!memberSearch.trim() || member?.full_name === memberSearch) return undefined;
         const timer = setTimeout(() => {
@@ -220,6 +233,7 @@ export default function ClerkMembership() {
             if (result.status === "paid") {
                 const renewedId = member?.id;
                 setPayment(null); showToast({ type: "success", message: `Renewal paid. Receipt ${result.receipt_number || ""}`.trim() });
+                window.dispatchEvent(new Event("fitmetrics:membership-changed"));
                 setPlanCode(""); setCoachId(""); setCashTendered(""); setQuote(null); setMember(null); setMemberSearch("");
                 loadTable(); loadQuickPicks(); setHighlightedId(renewedId || ""); window.setTimeout(() => setHighlightedId(""), 3000);
             } else if (result.error_message) {
@@ -271,6 +285,7 @@ export default function ClerkMembership() {
             else {
                 const renewedId = member.id;
                 showToast({ type: "success", message: `Cash renewal recorded for ${member.full_name}.` });
+                window.dispatchEvent(new Event("fitmetrics:membership-changed"));
                 resetWorkspace(); await loadTable(); await loadQuickPicks(); setHighlightedId(renewedId); window.setTimeout(() => setHighlightedId(""), 3000);
             }
         } catch (err) {

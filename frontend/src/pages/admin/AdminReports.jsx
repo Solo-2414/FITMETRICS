@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import styles from "./AdminReports.module.css";
 import InlineError from "../../components/ui/InlineError";
 import { api, downloadApi } from "../../lib/api";
+import { dateValue } from "../../lib/dates";
 import { SkeletonKpiCards, SkeletonTable } from "../../components/ui/Skeleton";
 
 export default function AdminReports() {
@@ -10,15 +11,16 @@ export default function AdminReports() {
     const [error, setError] = useState("");
     const [generating, setGenerating] = useState(false);
     const [summary, setSummary] = useState(null);
-    const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
+    const [month, setMonth] = useState(() => dateValue().slice(0, 7));
     const [plan, setPlan] = useState("all");
     const [shift, setShift] = useState("all");
     const [loadedAt, setLoadedAt] = useState(null);
     const months = useMemo(() => Array.from({ length: 12 }, (_, index) => {
-        const date = new Date();
-        date.setDate(1);
-        date.setMonth(date.getMonth() - index);
-        return { value: date.toISOString().slice(0, 7), label: date.toLocaleDateString("en-US", { month: "long", year: "numeric" }) };
+        const [year, monthNumber] = dateValue().split("-").map(Number);
+        const date = new Date(Date.UTC(year, monthNumber - 1 - index, 1));
+        const value = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+        const label = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(date);
+        return { value, label };
     }), []);
     const period = useMemo(() => {
         const [year, monthNumber] = month.split("-").map(Number);
@@ -34,12 +36,28 @@ export default function AdminReports() {
         ]);
     }, [period.end, period.start, plan, shift]);
     useEffect(() => {
-        fetchData().then(([reportData, summaryData, planData]) => {
-            setDownloads(reportData.downloads || []);
-            setSummary(summaryData);
-            setLoadedAt(summaryData.loadedAt);
-            setPlans(planData || []);
-        }).catch((err) => setError(err.message));
+        let cancelled = false;
+        const synchronize = async () => {
+            try {
+                const [reportData, summaryData, planData] = await fetchData();
+                if (cancelled) return;
+                setDownloads(reportData.downloads || []);
+                setSummary(summaryData);
+                setLoadedAt(summaryData.loadedAt);
+                setPlans(planData || []);
+                setError("");
+            } catch (err) {
+                if (!cancelled) setError(err.message);
+            }
+        };
+        synchronize();
+        const timer = window.setInterval(() => {
+            if (document.visibilityState === "visible") synchronize();
+        }, 30000);
+        return () => {
+            cancelled = true;
+            window.clearInterval(timer);
+        };
     }, [fetchData]);
     const generate = async (type) => {
         setGenerating(true);
@@ -72,6 +90,9 @@ export default function AdminReports() {
     const attendance = summary?.attendance || {};
     const members = summary?.members || {};
     const money = (value) => Number(value || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const synchronizedAt = loadedAt
+        ? new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(loadedAt))
+        : "...";
     return (
         <>
             {error && <InlineError error={error} />}
@@ -87,8 +108,7 @@ export default function AdminReports() {
                     </p>
                 </div>
                 <div className={styles.syncBadge}>
-                    <i className="fa-regular fa-clock"></i> Last synchronized:
-                    {loadedAt ? new Date(loadedAt).toLocaleString() : "..."}
+                    <i className="fa-regular fa-clock"></i> Last synchronized: {synchronizedAt}
                 </div>
             </div>
 

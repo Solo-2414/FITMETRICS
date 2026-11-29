@@ -1,6 +1,17 @@
 import { supabaseAdmin } from '../config/supabase.js';
-import { today } from '../utils/time.js';
+import { dayStart, today } from '../utils/time.js';
 import { notifyStaff } from './notify.js';
+
+export const getOpenMemberAttendanceCount = async () => {
+  const { count, error } = await supabaseAdmin.from('attendance')
+    .select('id', { count: 'exact', head: true })
+    .not('member_id', 'is', null)
+    .eq('status', 'open')
+    .is('check_out_at', null)
+    .gte('check_in_at', dayStart());
+  if (error) throw error;
+  return count ?? 0;
+};
 
 export const checkInMember = async ({
   memberId, method, recordedBy = null, deviceId = null, ipHash = null, userAgent = null, sourceQrId = null,

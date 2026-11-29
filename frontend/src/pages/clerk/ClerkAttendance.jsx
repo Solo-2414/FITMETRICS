@@ -14,11 +14,22 @@ const today = () =>
     );
 const time = (value) =>
     value
-        ? new Date(value).toLocaleTimeString([], {
+        ? new Intl.DateTimeFormat("en-PH", {
+              timeZone: "Asia/Manila",
               hour: "numeric",
               minute: "2-digit",
-          })
+          }).format(new Date(value))
         : "-";
+const formatDuration = (minutes) => {
+    const totalMinutes = Number(minutes);
+    if (!Number.isFinite(totalMinutes) || totalMinutes < 0) return "—";
+    const hours = Math.floor(totalMinutes / 60);
+    const remainingMinutes = totalMinutes % 60;
+    if (!hours) return `${remainingMinutes} min`;
+    return remainingMinutes
+        ? `${hours} hr and ${remainingMinutes} min`
+        : `${hours} hr`;
+};
 
 export default function ClerkAttendance() {
     const toast = useToast();
@@ -27,7 +38,7 @@ export default function ClerkAttendance() {
     const [search, setSearch] = useState("");
     const [matches, setMatches] = useState([]);
     const [selected, setSelected] = useState(null);
-    const [live, setLive] = useState({ people: [], capacity: 100 });
+    const [live, setLive] = useState({ people: [], capacity: null, onFloorCount: null });
     const [stats, setStats] = useState(null);
     const [log, setLog] = useState({ rows: [], total: 0 });
     const [qrCodes, setQrCodes] = useState([]);
@@ -105,6 +116,7 @@ export default function ClerkAttendance() {
                 method: "POST",
                 body: { member_id: selected.id, method: "manual" },
             });
+            window.dispatchEvent(new Event("fitmetrics:attendance-changed"));
             toast.success(`${selected.full_name} checked in.`);
             setSearch("");
             setMatches([]);
@@ -120,6 +132,7 @@ export default function ClerkAttendance() {
     const checkout = async (id) => {
         try {
             await api(`/clerk/attendance/${id}/check-out`, { method: "POST" });
+            window.dispatchEvent(new Event("fitmetrics:attendance-changed"));
             toast.success("Member checked out.");
             await load();
         } catch (requestError) {
@@ -139,6 +152,7 @@ export default function ClerkAttendance() {
             const result = await api("/clerk/attendance/check-out-all", {
                 method: "POST",
             });
+            window.dispatchEvent(new Event("fitmetrics:attendance-changed"));
             toast.success(
                 `${result.count} attendance record${result.count === 1 ? "" : "s"} closed.`,
             );
@@ -243,7 +257,7 @@ export default function ClerkAttendance() {
                 {[
                     [
                         "On floor now",
-                        `${stats?.on_floor || live.people.length}/${live.capacity}`,
+                        live.onFloorCount === null ? "-" : live.onFloorCount,
                         "fa-users",
                     ],
                     ["Check-ins today", stats?.check_ins || 0, "fa-chart-line"],
@@ -597,7 +611,7 @@ export default function ClerkAttendance() {
                                             <td>
                                                 {row.duration_minutes == null
                                                     ? "—"
-                                                    : `${row.duration_minutes} min`}
+                                                    : formatDuration(row.duration_minutes)}
                                             </td>
                                         </tr>
                                     ))}

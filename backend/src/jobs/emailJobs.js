@@ -41,7 +41,7 @@ const queueExpiryReminders = async () => {
   }
 };
 
-export const runDailyEmailJobs = async () => {
+const checkoutPreviousDayAttendance = async () => {
   const cutoff = dayStart();
   const { data: staleAttendance, error: attendanceError } = await supabaseAdmin.from('attendance')
     .update({ check_out_at: cutoff, status: 'completed', checked_out_via: 'system' })
@@ -59,6 +59,10 @@ export const runDailyEmailJobs = async () => {
     });
     if (auditError) throw auditError;
   }
+};
+
+export const runDailyEmailJobs = async () => {
+  await checkoutPreviousDayAttendance();
   const { error } = await supabaseAdmin.rpc('expire_memberships');
   if (error) throw error;
   const { error: walkInError } = await supabaseAdmin.from('walk_in_visits')
@@ -74,10 +78,12 @@ export const runDailyEmailJobs = async () => {
 };
 
 export const startEmailJobs = () => {
+  checkoutPreviousDayAttendance().catch((error) => console.error(`Stale attendance checkout failed: ${error.message}`));
   cron.schedule('*/1 * * * *', () => processEmailQueue().catch((error) => console.error(`Email queue worker failed: ${error.message}`)));
   cron.schedule('* * * * *', () => publishDueAnnouncements().catch((error) => console.error(`Announcement scheduler failed: ${error.message}`)));
   cron.schedule('* * * * *', () => expireRegistrationIntents().catch((error) => console.error(`Registration intent expiry failed: ${error.message}`)))
   cron.schedule('* * * * *', () => expirePendingQrPayments().catch((error) => console.error(`QR payment expiry failed: ${error.message}`)));
+  cron.schedule('* * * * *', () => checkoutPreviousDayAttendance().catch((error) => console.error(`Stale attendance checkout failed: ${error.message}`)), { timezone: 'Asia/Manila' });
   cron.schedule('5 0 * * *', () => runDailyEmailJobs().catch((error) => console.error(`Daily membership job failed: ${error.message}`)), { timezone: process.env.CRON_TIMEZONE || 'Asia/Manila' });
   cron.schedule('*/15 * * * *', () => runIdentityImageRetention().catch((error) => console.error(`Identity image retention failed: ${error.message}`)), { timezone: 'Asia/Manila' });
 };

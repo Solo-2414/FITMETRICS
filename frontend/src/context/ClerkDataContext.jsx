@@ -5,7 +5,7 @@ import { playTerminalAlert, useTerminalPreferences } from "../hooks/useTerminalP
 
 const ClerkDataContext = createContext(null);
 
-function usePoller(loader, interval = 30000) {
+function usePoller(loader, interval = 15000) {
     const [value, setValue] = useState(null);
     const [error, setError] = useState("");
     const [refreshing, setRefreshing] = useState(false);
@@ -43,10 +43,11 @@ function usePoller(loader, interval = 30000) {
 export function ClerkDataProvider({ children }) {
     const preferencesState = useTerminalPreferences();
     const { preferences } = preferencesState;
-    const dashboardPoller = usePoller(useCallback(() => api("/clerk/dashboard"), []));
+    const dashboardPoller = usePoller(useCallback(() => api("/clerk/dashboard"), []), 10000);
     const notificationPoller = usePoller(useCallback(() => api("/clerk/notifications/summary?limit=5"), []));
     const cashDrawerPoller = usePoller(useCallback(() => api("/clerk/cash-drawer/today"), []));
     const reloadNotifications = notificationPoller.reload;
+    const reloadDashboard = dashboardPoller.reload;
     const previousUnread = useRef(0);
     const loadedNotifications = useRef(false);
 
@@ -61,14 +62,21 @@ export function ClerkDataProvider({ children }) {
     }, [notificationPoller.value, preferences.audioAlerts]);
 
     useEffect(() => {
-        const handleChanged = () => reloadNotifications(true).catch(() => {});
-        window.addEventListener("fitmetrics:notifications-changed", handleChanged);
-        window.addEventListener("fitmetrics:attendance-changed", handleChanged);
-        return () => {
-            window.removeEventListener("fitmetrics:notifications-changed", handleChanged);
-            window.removeEventListener("fitmetrics:attendance-changed", handleChanged);
+        const handleChanged = () => {
+            reloadDashboard(true).catch(() => {});
+            reloadNotifications(true).catch(() => {});
         };
-    }, [reloadNotifications]);
+        const events = [
+            "fitmetrics:notifications-changed",
+            "fitmetrics:attendance-changed",
+            "fitmetrics:membership-changed",
+            "fitmetrics:payment-changed",
+        ];
+        events.forEach((event) => window.addEventListener(event, handleChanged));
+        return () => {
+            events.forEach((event) => window.removeEventListener(event, handleChanged));
+        };
+    }, [reloadDashboard, reloadNotifications]);
 
     const value = useMemo(() => ({
         preferences: preferencesState,

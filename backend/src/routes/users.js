@@ -4,11 +4,13 @@ import { supabaseAdmin } from '../config/supabase.js';
 import { supabaseAuth } from '../config/supabase.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { getGymSettings } from '../services/maintenance.js';
-import { getMembershipState } from '../services/membershipState.js';
+import { getActiveMemberCount, getMembershipState } from '../services/membershipState.js';
+import { today } from '../utils/time.js';
 
 const router = Router();
 const ROLES = ['admin', 'clerk', 'member'];
 const STATUSES = ['active', 'inactive', 'suspended'];
+const DISPLAY_STATUSES = [...STATUSES, 'expired', 'upcoming', 'no_membership', 'frozen', 'cancelled'];
 // Same rule as your Forgot Password screen: 8+ chars and a number or symbol
 const emailOk = (e) => typeof e === 'string' && /^\S+@\S+\.\S+$/.test(e);
 const usernameOk = (u) => typeof u === 'string' && /^[a-z0-9][a-z0-9._-]{2,31}$/.test(u.trim().toLowerCase());
@@ -23,6 +25,18 @@ const requireAdmin = (req, res, next) => {
     return res.status(403).json({ error: `Manage Users requires an admin account. Current account role: ${req.profile.role}.` });
   }
   next();
+};
+const memberDisplayStatus = (profile, memberships, currentDate) => {
+  if (profile.role !== 'member') return profile.status;
+  const activeMemberships = memberships.filter((membership) => membership.status === 'active');
+  if (activeMemberships.some((membership) => membership.start_date <= currentDate && membership.end_date >= currentDate)) return 'active';
+  if (activeMemberships.some((membership) => membership.start_date > currentDate)) return 'upcoming';
+  const latest = [...memberships].sort((a, b) => (
+    String(b.created_at || b.start_date || '').localeCompare(String(a.created_at || a.start_date || ''))
+  ))[0];
+  if (!latest) return 'no_membership';
+  if (latest.status === 'expired' || (latest.status === 'active' && latest.end_date < currentDate)) return 'expired';
+  return latest.status;
 };
 
 // GET /api/me  -> the logged-in user's profile
@@ -103,26 +117,54 @@ router.get('/users', requireAuth, requireAdmin, async (req, res) => {
   const { role, status, search } = req.query;
   let q = supabaseAdmin.from('profiles').select('*').order('created_at', { ascending: false });
   if (ROLES.includes(role)) q = q.eq('role', role);
-  if (STATUSES.includes(status)) q = q.eq('status', status);
   if (search) {
     const s = String(search).replace(/[%,()]/g, '');
     q = q.or(`full_name.ilike.%${s}%,email.ilike.%${s}%,username.ilike.%${s}%`);
   }
   const { data, error } = await q;
   if (error) return res.status(500).json({ error: error.message });
-  res.json(data);
+  const profiles = data || [];
+  const memberIds = profiles.filter((profile) => profile.role === 'member').map((profile) => profile.id);
+  const membershipsResult = memberIds.length
+    ? await supabaseAdmin.from('memberships')
+      .select('member_id, status, start_date, end_date, created_at')
+      .in('member_id', memberIds)
+    : { data: [], error: null };
+  if (membershipsResult.error) return res.status(500).json({ error: membershipsResult.error.message });
+  const membershipsByMember = new Map(memberIds.map((id) => [id, []]));
+  for (const membership of membershipsResult.data || []) {
+    membershipsByMember.get(membership.member_id)?.push(membership);
+  }
+  const currentDate = today();
+  const users = profiles.map((profile) => ({
+    ...profile,
+    display_status: memberDisplayStatus(profile, membershipsByMember.get(profile.id) || [], currentDate),
+  }));
+  const filteredUsers = !DISPLAY_STATUSES.includes(status)
+    ? users
+    : status === 'inactive' || status === 'suspended'
+      ? users.filter((user) => user.status === status)
+      : status === 'active'
+        ? users.filter((user) => user.status === 'active' && user.display_status === 'active')
+        : users.filter((user) => user.display_status === status);
+  res.json(filteredUsers);
 });
 
-router.get('/users/summary', requireAuth, requireAdmin, async (_req, res) => {
-  const { data, error } = await supabaseAdmin.from('profiles').select('role, status');
-  if (error) return res.status(500).json({ error: error.message });
-  const rows = data || [];
-  res.json({
-    admins: rows.filter((row) => row.role === 'admin').length,
-    clerks: rows.filter((row) => row.role === 'clerk').length,
-    members: rows.filter((row) => row.role === 'member').length,
-    active_members: rows.filter((row) => row.role === 'member' && row.status === 'active').length,
-  });
+router.get('/users/summary', requireAuth, requireAdmin, async (_req, res, next) => {
+  try {
+    const [{ data, error }, activeMembers] = await Promise.all([
+      supabaseAdmin.from('profiles').select('role'),
+      getActiveMemberCount(),
+    ]);
+    if (error) return next(error);
+    const rows = data || [];
+    res.json({
+      admins: rows.filter((row) => row.role === 'admin').length,
+      clerks: rows.filter((row) => row.role === 'clerk').length,
+      members: rows.filter((row) => row.role === 'member').length,
+      active_members: activeMembers,
+    });
+  } catch (error) { next(error); }
 });
 
 router.get('/users/:id/details', requireAuth, requireAdmin, async (req, res) => {

@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { checkinQrExpiry, createCheckinToken } from '../lib/checkinQr.js';
 import { qrPaymentResponse } from '../lib/qrPayment.js';
 import { paymentMethodError } from '../lib/paymentModes.js';
+import { addDays } from '../lib/time.js';
 import { supabaseAdmin } from '../config/supabase.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { createMembershipAndPayment, expirePendingQrPayments, nextReceiptNumber, queueReceiptEmail, startClerkPayment } from '../services/membership.js';
@@ -15,8 +16,8 @@ import {
   finalizeIntent,
 } from '../services/registration.js';
 import { getGymSettings } from '../services/maintenance.js';
-import { checkInMember } from '../services/attendance.js';
-import { getMembershipState } from '../services/membershipState.js';
+import { checkInMember, getOpenMemberAttendanceCount } from '../services/attendance.js';
+import { getMembershipState, getQueuedMemberIds } from '../services/membershipState.js';
 import { renderEmail } from '../services/mailer.js';
 import { validateWalkInCustomer, walkInValidationResponse } from '../lib/walkInValidation.js';
 
@@ -270,7 +271,10 @@ router.post('/clerk/payments/quote', async (req, res, next) => {
     const promo = await getPromo(promo_code, plan.id);
     const pricing = priceFor(plan, Boolean(is_student), promo);
     const coachAddonAmount = Number(coach?.addon_amount || coach?.monthly_price || 0);
-    res.json({ ...pricing, coachAddonAmount, total: pricing.amount + coachAddonAmount });
+    const studentDiscount = Boolean(is_student) && plan.student_price !== null
+      ? Math.max(0, Number(plan.price) - Number(plan.student_price))
+      : 0;
+    res.json({ ...pricing, studentDiscount, coachAddonAmount, total: pricing.amount + coachAddonAmount });
   } catch (error) { next(error); }
 });
 
@@ -619,12 +623,13 @@ router.post('/clerk/payments', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-const memberStatus = (member, membership, reminderDays) => {
+const memberStatus = (member, membership, reminderDays, hasQueuedRenewal = false) => {
   const accountStatus = String(member.status || '').toLowerCase();
   if (accountStatus === 'suspended') return 'Suspended';
   if (accountStatus === 'inactive') return 'Inactive';
   if (!membership) return 'No plan';
   if (membership.queued) return 'Upcoming';
+  if (hasQueuedRenewal) return 'Active';
   if (membership.end_date < today()) return 'Expired';
   const expiry = new Date(`${membership.end_date}T00:00:00+08:00`);
   const target = new Date(`${today()}T00:00:00+08:00`);
@@ -651,7 +656,7 @@ const memberRoster = async (req) => {
   return (members || []).map((member) => {
     const state = states.get(member.id) || { current: null, queued: [], last_expired: null };
     const membership = state.current || state.queued[0] || state.last_expired || null;
-    const status = memberStatus(member, membership, reminderDays);
+    const status = memberStatus(member, membership, reminderDays, Boolean(state.current && state.queued.length));
     return {
       ...member,
       membership: membership ? { ...membership, queued: membership === state.queued[0], derived_status: status } : null,
@@ -947,8 +952,8 @@ router.post('/clerk/memberships', async (req, res, next) => {
       }
     }
     const result = await startClerkPayment({
-      memberId: member_id, plan, promo, coach,       method: payment_method, actorId: req.user.id, cashTendered: cash_tendered,
-      cashTendered: Number(cash_tendered),
+      memberId: member_id, plan, isStudent: Boolean(req.body?.is_student), promo, coach,
+      method: payment_method, actorId: req.user.id, cashTendered: Number(cash_tendered),
       createCheckout: ({ payment, amount, method }) => createPaymongoCheckout({ payment, plan, amount, method, returnPath: '/clerk/membership' }),
     });
     await auditPayment(req.user.id, 'payment_created', result.payment.id, { method: payment_method, renewal: true });
@@ -1017,15 +1022,19 @@ router.post('/clerk/attendance', async (req, res, next) => {
 
     router.get('/clerk/attendance/live', async (_req, res, next) => {
       try {
-        const { data, error } = await supabaseAdmin.from('attendance')
+        const [attendance, onFloorCount, settings] = await Promise.all([
+          supabaseAdmin.from('attendance')
           .select('id, member_id, walk_in_visit_id, check_in_at, method, flagged, profiles:member_id(full_name, member_details(member_code)), memberships(membership_plans(name)), walk_in_visits(guest_name, membership_plans(name))')
-          .eq('status', 'open').is('check_out_at', null).gte('check_in_at', dayStart()).order('check_in_at', { ascending: true });
-        if (error) return next(error);
-        const settings = await supabaseAdmin.from('gym_settings').select('floor_capacity').eq('id', true).maybeSingle();
+          .eq('status', 'open').is('check_out_at', null).gte('check_in_at', dayStart()).order('check_in_at', { ascending: true }),
+          getOpenMemberAttendanceCount(),
+          supabaseAdmin.from('gym_settings').select('floor_capacity').eq('id', true).maybeSingle(),
+        ]);
+        if (attendance.error) return next(attendance.error);
         if (settings.error) return next(settings.error);
         return res.json({
           capacity: Number(settings.data?.floor_capacity || 50),
-          people: (data || []).map((row) => ({
+          onFloorCount,
+          people: (attendance.data || []).map((row) => ({
             id: row.id, name: row.profiles?.full_name || row.walk_in_visits?.guest_name || 'Walk-in Guest',
             code: row.profiles?.member_details?.member_code || null, plan: row.memberships?.membership_plans?.name || row.walk_in_visits?.membership_plans?.name || 'Day pass',
             method: row.method, check_in_at: row.check_in_at, flagged: Boolean(row.flagged),
@@ -1061,8 +1070,11 @@ router.post('/clerk/attendance', async (req, res, next) => {
     router.get('/clerk/attendance/stats', async (req, res, next) => {
       try {
         const value = String(req.query.date || today());
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return res.status(400).json({ error: 'Invalid attendance date.' });
+        const end = new Date(`${value}T00:00:00+08:00`);
+        end.setUTCDate(end.getUTCDate() + 1);
         const { data, error } = await supabaseAdmin.from('attendance').select('check_in_at, check_out_at, method, flagged, status')
-          .gte('check_in_at', `${value}T00:00:00+08:00`).lt('check_in_at', `${value}T23:59:59+08:00`);
+          .gte('check_in_at', `${value}T00:00:00+08:00`).lt('check_in_at', end.toISOString());
         if (error) return next(error);
         const rows = (data || []).filter((row) => row.status === 'open' || row.check_out_at);
         const open = rows.filter((row) => row.status === 'open' && !row.check_out_at);
@@ -1223,11 +1235,12 @@ router.post('/clerk/cash-drawer/close', async (req, res, next) => {
 
 router.get('/clerk/dashboard', async (_req, res, next) => {
   try {
-    const [attendance, payments, registrations, settings] = await Promise.all([
+    const [attendance, payments, registrations, settings, activeOnFloor] = await Promise.all([
       supabaseAdmin.from('attendance').select('id, member_id, check_in_at, check_out_at, status').eq('status', 'open').is('check_out_at', null).gte('check_in_at', dayStart()).lt('check_in_at', nextDayStart()),
       supabaseAdmin.from('payments').select('amount, method').eq('status', 'paid').gte('paid_at', dayStart()).lt('paid_at', nextDayStart()),
       supabaseAdmin.from('profiles').select('id').eq('role', 'member').gte('created_at', dayStart()).lt('created_at', nextDayStart()),
       supabaseAdmin.from('gym_settings').select('floor_capacity').eq('id', true).maybeSingle(),
+      getOpenMemberAttendanceCount(),
     ]);
     const failure = [attendance, payments, registrations, settings].find((result) => result.error);
     if (failure) return next(failure.error);
@@ -1270,20 +1283,21 @@ router.get('/clerk/dashboard', async (_req, res, next) => {
     const settingResult = await supabaseAdmin.from('gym_settings').select('expiry_reminder_days').eq('id', true).maybeSingle();
     if (settingResult.error) return next(settingResult.error);
     const reminderDays = Number(settingResult.data?.expiry_reminder_days ?? 3);
-    const endDate = new Date(`${today()}T00:00:00+08:00`);
-    endDate.setUTCDate(endDate.getUTCDate() + reminderDays);
+    const currentDate = today();
+    const endDate = addDays(currentDate, reminderDays);
     const expiringResult = await supabaseAdmin.from('memberships')
       .select('id, member_id, end_date, membership_plans(name, price), profiles!memberships_member_id_fkey(full_name, email)')
-      .eq('status', 'active').gte('end_date', today()).lte('end_date', endDate.toISOString().slice(0, 10)).order('end_date');
+      .eq('status', 'active').lte('start_date', currentDate).gte('end_date', currentDate).lte('end_date', endDate).order('end_date');
     if (expiringResult.error) return next(expiringResult.error);
-    const expiringSoon = (expiringResult.data || []).map((membership) => ({
+    const queuedMemberIds = await getQueuedMemberIds(currentDate);
+    const expiringSoon = (expiringResult.data || []).filter((membership) => !queuedMemberIds.has(membership.member_id)).map((membership) => ({
       ...membership,
       member_name: membership.profiles?.full_name || 'Member',
       member_email: membership.profiles?.email || null,
-      days_left: Math.max(0, Math.ceil((new Date(`${membership.end_date}T00:00:00+08:00`) - new Date()) / 86400000)),
+      days_left: Math.max(0, Math.round((new Date(`${membership.end_date}T00:00:00+08:00`) - new Date(`${currentDate}T00:00:00+08:00`)) / 86400000)),
     }));
     const qrph = payments.data.filter((payment) => payment.method === 'qrph').reduce((sum, payment) => sum + Number(payment.amount), 0);
-    res.json({ checkIns: attendance.data.length, activeOnFloor: attendance.data.length, openSessions: attendance.data.length, registrations: registrations.data.length, capacity: Number(settings.data?.floor_capacity || 50), totalCollected: total, cashCollected: cash, gcashCollected: gcash, mayaCollected: maya, qrphCollected: qrph, eWalletCollected: gcash + maya + qrph, cashTransactions: payments.data.filter((payment) => payment.method === 'cash').length, eWalletTransactions: payments.data.filter((payment) => ['gcash', 'maya', 'qrph'].includes(payment.method)).length, transactionCount: payments.data.length, recentPayments, recentAttendance, expiringSoon, updatedAt: new Date().toISOString() });
+    res.json({ checkIns: attendance.data.length, activeOnFloor, openSessions: activeOnFloor, registrations: registrations.data.length, capacity: Number(settings.data?.floor_capacity || 50), totalCollected: total, cashCollected: cash, gcashCollected: gcash, mayaCollected: maya, qrphCollected: qrph, eWalletCollected: gcash + maya + qrph, cashTransactions: payments.data.filter((payment) => payment.method === 'cash').length, eWalletTransactions: payments.data.filter((payment) => ['gcash', 'maya', 'qrph'].includes(payment.method)).length, transactionCount: payments.data.length, recentPayments, recentAttendance, expiringSoon, updatedAt: new Date().toISOString() });
   } catch (error) { next(error); }
 });
 

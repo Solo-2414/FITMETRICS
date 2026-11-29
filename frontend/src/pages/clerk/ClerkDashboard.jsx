@@ -7,6 +7,7 @@ import { attendanceMethodLabel } from "../../lib/attendanceMethod";
 import styles from "./ClerkDashboard.module.css";
 import InlineError from "../../components/ui/InlineError";
 import { useClerkData } from "../../context/ClerkDataContext";
+import { useManilaClock } from "../../hooks/useManilaClock";
 
 export default function ClerkDashboard() {
     const [stats, setStats] = useState(null);
@@ -19,6 +20,7 @@ export default function ClerkDashboard() {
     const [reminderState, setReminderState] = useState({});
     const navigate = useNavigate();
     const { preferences, dashboard, dashboardError, dashboardRefreshing, reloadDashboard, cashDrawer, reloadCashDrawer } = useClerkData();
+    const now = useManilaClock(stats?.updatedAt);
     useEffect(() => {
         setStats(dashboard);
         setError(dashboardError);
@@ -57,8 +59,8 @@ export default function ClerkDashboard() {
                 </div>
                 <div className={styles.timeBadge}>
                     <i className="fa-regular fa-clock text-secondary"></i>{" "}
-                    Today{" "}
-                    <span className={styles.shiftText}>{stats?.updatedAt ? `Updated ${new Date(stats.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}</span>
+                    {new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", dateStyle: "full" }).format(now)}{" "}
+                    <span className={styles.shiftText}>{new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" }).format(now)}</span>
                 </div>
             </div>
 
@@ -249,7 +251,7 @@ export default function ClerkDashboard() {
                                     {(stats?.recentAttendance || []).map((record) => (
                                         <tr key={record.id}>
                                             <td><div className="d-flex align-items-center gap-3"><div className={styles.avatar}>{(record.display_name || "Member").split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase()}</div><div><strong className="d-block text-white mb-1">{record.display_name || "Member"}</strong><span className={styles.subText}>Live attendance record</span></div></div></td>
-                                            <td><strong className="d-block text-white mb-1">{new Date(record.check_in_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</strong><span className={styles.subText}>Today</span></td>
+                                            <td><strong className="d-block text-white mb-1">{new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", hour: "2-digit", minute: "2-digit" }).format(new Date(record.check_in_at))}</strong><span className={styles.subText}>Today</span></td>
                                             <td><span className={styles.planBadgeOutline}>{record.plan_name}</span></td>
                                             <td>{(() => { const method = attendanceMethodLabel(record.method); return <span className={styles.subText}><i className={`fa-solid ${method.icon}`}></i> {method.label}</span>; })()}</td>
                                         </tr>
@@ -270,7 +272,7 @@ export default function ClerkDashboard() {
                                 <i className="fa-solid fa-circle-info mt-1"></i>
                                 Showing {stats?.recentAttendance?.length || 0} recent check-ins today.
                             </span>
-                            <button className={styles.btnLink}>
+                            <button className={styles.btnLink} onClick={() => navigate("/clerk/attendance")}>
                                 View full attendance sheet
                             </button>
                         </div>
