@@ -60,3 +60,62 @@
     margin: 0 0 10px;
 }
 @media (max-width: 576px) { .toolbar { flex-direction:column; } .panel { padding:12px; } }
+
+/* added for walk-in customer table and details modal */
+.table th,
+.table td {
+    vertical-align: middle;
+}
+
+.viewButton {
+    background: var(--card-bg-dark);
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 6px;
+    color: var(--primary-color);
+    cursor: pointer;
+    font-size: 0.8rem;
+    font-weight: 600;
+    padding: 6px 14px;
+    transition: all 0.2s;
+}
+
+.viewButton:hover {
+    background: var(--primary-color);
+    border-color: var(--primary-color);
+    color: #051424;
+}
+
+.viewButton:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+}
+
+.detailsBackdrop {
+    position: fixed;
+    inset: 0;
+    background: #0008;
+    z-index: 19;
+}
+
+.detailsModal {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    width: min(560px, calc(100vw - 32px));
+    max-height: calc(100vh - 40px);
+    overflow-y: auto;
+    padding: 24px;
+    transform: translate(-50%, -50%);
+    background: var(--secondary-background-color);
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 12px;
+    box-shadow: 0 12px 36px #0006;
+    color: var(--text-color);
+    z-index: 20;
+}
+
+@media (max-width: 576px) {
+    .detailsModal {
+        padding: 18px;
+    }
+}

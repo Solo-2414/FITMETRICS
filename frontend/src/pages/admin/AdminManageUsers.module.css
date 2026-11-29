@@ -668,3 +668,66 @@
     font-size: 0.95rem;
     font-weight: 600;
 }
+
+/* added for manageable users table pagination and actions */
+.btnView {
+    background: rgba(56, 189, 248, 0.12);
+    border-color: rgba(56, 189, 248, 0.3);
+    color: var(--primary-color);
+}
+
+.btnView:hover {
+    background: var(--primary-color);
+    border-color: var(--primary-color);
+    color: #051424;
+}
+
+.btnEdit {
+    background: rgba(16, 185, 129, 0.12);
+    border-color: rgba(16, 185, 129, 0.3);
+    color: var(--green-color);
+}
+
+.btnEdit:hover {
+    background: var(--green-color);
+    border-color: var(--green-color);
+    color: #051424;
+}
+
+.pagination {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 16px 4px;
+    color: var(--text-color);
+    font-size: 0.82rem;
+}
+
+.pageSizeLabel,
+.paginationControls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.pageSizeSelect {
+    min-width: 72px;
+    background: var(--card-bg-dark);
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 6px;
+    color: var(--header-text-color);
+    padding: 6px 8px;
+}
+
+@media (max-width: 575.98px) {
+    .pagination {
+        justify-content: center;
+    }
+
+    .paginationRange {
+        flex-basis: 100%;
+        text-align: center;
+    }
+}

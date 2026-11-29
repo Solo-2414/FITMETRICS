@@ -6,7 +6,12 @@ import { useApiData } from "../../hooks/useApiData";
 import { api } from "../../lib/api";
 import { useToast, toastError } from "../../components/ui/toast/useToast";
 import { useConfirm } from "../../components/ui/toast/useConfirm";
-import { SkeletonChart, SkeletonKpiCards, SkeletonList, SkeletonTable } from "../../components/ui/Skeleton";
+import {
+    SkeletonChart,
+    SkeletonKpiCards,
+    SkeletonList,
+    SkeletonTable,
+} from "../../components/ui/Skeleton";
 import { buildBarOptions } from "../../lib/chartDefaults";
 import useManilaClock from "../../hooks/useManilaClock";
 import styles from "./AdminDashboard.module.css";
@@ -43,7 +48,6 @@ export default function AdminDashboard() {
     const [sendingReminders, setSendingReminders] = useState(false);
     const [settings, setSettings] = useState(null);
     const [revenuePeriod, setRevenuePeriod] = useState("today");
-    const [selectedDate, setSelectedDate] = useState(manilaToday);
     const [notificationSummary, setNotificationSummary] = useState(null);
     const [notificationError, setNotificationError] = useState("");
     const loadNotifications = useCallback(async () => {
@@ -59,7 +63,9 @@ export default function AdminDashboard() {
         let timer;
         const refresh = () => {
             if (document.visibilityState !== "visible") return;
-            api("/admin/settings").then(setSettings).catch((err) => toast.error(toastError(err)));
+            api("/admin/settings")
+                .then(setSettings)
+                .catch((err) => toast.error(toastError(err)));
         };
         refresh();
         timer = window.setInterval(refresh, 60000);
@@ -89,22 +95,31 @@ export default function AdminDashboard() {
     const recentCheckIns = dashboard?.recentCheckIns || [];
     const expiringSoon = dashboard?.expiringSoon || [];
     const planDistribution = dashboard?.planDistribution || [];
-    const chartData = useMemo(() => ({
-        labels: (peak || []).map((row) => `${row.hour}:00`),
-        datasets: [{
-            label: "Visits",
-            data: (peak || []).map((row) => Number(row.visits)),
-            backgroundColor: (context) => (context.raw >= 20 ? "#f59e0b" : "#38bdf8"),
-            borderRadius: 4,
-        }],
-    }), [peak]);
+    const chartData = useMemo(
+        () => ({
+            labels: (peak || []).map((row) => `${row.hour}:00`),
+            datasets: [
+                {
+                    label: "Visits",
+                    data: (peak || []).map((row) => Number(row.visits)),
+                    backgroundColor: (context) =>
+                        context.raw >= 20 ? "#f59e0b" : "#38bdf8",
+                    borderRadius: 4,
+                },
+            ],
+        }),
+        [peak],
+    );
     const chartOptions = useMemo(() => {
         const options = buildBarOptions({ count: 24 });
         return {
             ...options,
             scales: {
                 ...options.scales,
-                x: { ...options.scales.x, ticks: { ...options.scales.x.ticks, font: { size: 10 } } },
+                x: {
+                    ...options.scales.x,
+                    ticks: { ...options.scales.x.ticks, font: { size: 10 } },
+                },
                 y: { ...options.scales.y, display: false },
             },
         };
@@ -150,31 +165,35 @@ export default function AdminDashboard() {
             },
         },
     }), [revenueData.labels.length]);
-    const calendarDays = useMemo(() => {
-        const start = new Date(selectedDate);
-        start.setUTCHours(0, 0, 0, 0);
-        start.setUTCDate(start.getUTCDate() - 3);
-        return Array.from({ length: 7 }, (_, index) => {
-            const day = new Date(start);
-            day.setUTCDate(start.getUTCDate() + index);
-            return day;
-        });
-    }, [selectedDate]);
     const sendAllReminders = async () => {
-        if (!await confirm({ title: "Send expiry reminders?", message: `Send expiry reminders to ${expiringSoon.length} members?` })) return;
+        if (
+            !(await confirm({
+                title: "Send expiry reminders?",
+                message: `Send expiry reminders to ${expiringSoon.length} members?`,
+            }))
+        )
+            return;
         setSendingReminders(true);
         try {
-            const result = await api("/admin/expiry-reminders/send-all", { method: "POST" });
-            toast.success(`Sent ${result.sent}, skipped ${result.skipped}, no email ${result.noEmail}.`);
+            const result = await api("/admin/expiry-reminders/send-all", {
+                method: "POST",
+            });
+            toast.success(
+                `Sent ${result.sent}, skipped ${result.skipped}, no email ${result.noEmail}.`,
+            );
         } catch (err) {
             toast.error(toastError(err));
-        } finally { setSendingReminders(false); }
+        } finally {
+            setSendingReminders(false);
+        }
     };
     const sendReminder = async (memberId, name) => {
         try {
             await api(`/admin/churn/${memberId}/reminder`, { method: "POST" });
             toast.success(`Reminder queued for ${name}.`);
-        } catch (err) { toast.error(toastError(err)); }
+        } catch (err) {
+            toast.error(toastError(err));
+        }
     };
     const markNotificationRead = async (notification) => {
         if (notification.read_at) return;
@@ -207,98 +226,149 @@ export default function AdminDashboard() {
                 </div>
             </div>
 
-            {showSkeleton ? <SkeletonKpiCards labels={["Today's Sales", "Active Members", "Today's Check-ins", "Expiring Memberships"]} icons={["fa-money-bill", "fa-users", "fa-person-walking-arrow-right", "fa-calendar-xmark"]} /> : <div className="row g-3 mb-4 fm-fade-in">
-                <div className="col-12 col-sm-6 col-xl-3">
-                    <div className={styles.kpiCard}>
-                        <div className={styles.kpiHeader}>
-                            <span>Today's Sales</span>
-                            <div className={styles.iconBoxPrimary}>
-                                <i className="fa-solid fa-money-bill"></i>
+            {showSkeleton ? (
+                <SkeletonKpiCards
+                    labels={[
+                        "Today's Sales",
+                        "Active Members",
+                        "Today's Check-ins",
+                        "Expiring Memberships",
+                    ]}
+                    icons={[
+                        "fa-money-bill",
+                        "fa-users",
+                        "fa-person-walking-arrow-right",
+                        "fa-calendar-xmark",
+                    ]}
+                />
+            ) : (
+                <div className="row g-3 mb-4 fm-fade-in">
+                    <div className="col-12 col-sm-6 col-xl-3">
+                        <div className={styles.kpiCard}>
+                            <div className={styles.kpiHeader}>
+                                <span>Today's Sales</span>
+                                <div className={styles.iconBoxPrimary}>
+                                    <i className="fa-solid fa-money-bill"></i>
+                                </div>
+                            </div>
+                            <h3 className={styles.kpiValue}>
+                                ₱
+                                {dashboard
+                                    ? Number(
+                                          dashboard.today?.sales || 0,
+                                      ).toLocaleString()
+                                    : "..."}
+                            </h3>
+                            <div className="d-flex justify-content-between align-items-center mt-2">
+                                <span className={styles.kpiSub}>
+                                    Paid transactions today
+                                </span>
+                                <span className={styles.kpiPositive}>
+                                    <i className="fa-solid fa-chart-line"></i>{" "}
+                                    Live today
+                                </span>
                             </div>
                         </div>
-                        <h3 className={styles.kpiValue}>₱{dashboard ? Number(dashboard.today?.sales || 0).toLocaleString() : "..."}</h3>
-                        <div className="d-flex justify-content-between align-items-center mt-2">
-                            <span className={styles.kpiSub}>Paid transactions today</span>
-                            <span className={styles.kpiPositive}>
-                                <i className="fa-solid fa-chart-line"></i>{" "}
-                                Live today
-                            </span>
-                        </div>
                     </div>
-                </div>
 
-                <div className="col-12 col-sm-6 col-xl-3">
-                    <div className={styles.kpiCard}>
-                        <div className={styles.kpiHeader}>
-                            <span>Active Members</span>
-                            <div className={styles.iconBoxSuccess}>
-                                <i className="fa-solid fa-users"></i>
+                    <div className="col-12 col-sm-6 col-xl-3">
+                        <div className={styles.kpiCard}>
+                            <div className={styles.kpiHeader}>
+                                <span>Active Members</span>
+                                <div className={styles.iconBoxSuccess}>
+                                    <i className="fa-solid fa-users"></i>
+                                </div>
+                            </div>
+                            <h3 className={styles.kpiValue}>
+                                {kpis.active_members ?? "..."} Members
+                            </h3>
+                            <div className="d-flex justify-content-between align-items-center mt-2">
+                                <span className={styles.kpiSub}>
+                                    Membership mix available in plan
+                                    distribution
+                                </span>
+                                <span className={styles.kpiPositive}>
+                                    Current active member total
+                                </span>
                             </div>
                         </div>
-                        <h3 className={styles.kpiValue}>{dashboard?.activeMembers ?? "..."} Members</h3>
-                        <div className="d-flex justify-content-between align-items-center mt-2">
-                            <span className={styles.kpiSub}>
-                                Membership mix available in plan distribution
-                            </span>
-                            <span className={styles.kpiPositive}>
-                                Current active member total
-                            </span>
-                        </div>
                     </div>
-                </div>
 
-                <div className="col-12 col-sm-6 col-xl-3">
-                    <div className={styles.kpiCard}>
-                        <div className={styles.kpiHeader}>
-                            <span>Today's Check-ins</span>
-                            <div className={styles.iconBoxPrimary}>
-                                <i className="fa-solid fa-person-walking-arrow-right"></i>
+                    <div className="col-12 col-sm-6 col-xl-3">
+                        <div className={styles.kpiCard}>
+                            <div className={styles.kpiHeader}>
+                                <span>Today's Check-ins</span>
+                                <div className={styles.iconBoxPrimary}>
+                                    <i className="fa-solid fa-person-walking-arrow-right"></i>
+                                </div>
+                            </div>
+                            <h3 className={styles.kpiValue}>
+                                {dashboard
+                                    ? (dashboard.today?.checkIns ?? 0)
+                                    : "..."}{" "}
+                                Visits
+                            </h3>
+                            <div className="d-flex justify-content-between align-items-center mt-2">
+                                <span className={styles.kpiSub}>
+                                    Recorded visits for selected day
+                                </span>
+                                <span className={styles.kpiHighlight}>
+                                    Duration data available in attendance logs
+                                </span>
                             </div>
                         </div>
-                        <h3 className={styles.kpiValue}>{dashboard ? (dashboard.today?.checkIns ?? 0) : "..."} Visits</h3>
-                        <div className="d-flex justify-content-between align-items-center mt-2">
-                            <span className={styles.kpiSub}>
-                                Recorded visits for selected day
-                            </span>
-                            <span className={styles.kpiHighlight}>
-                                Duration data available in attendance logs
-                            </span>
-                        </div>
                     </div>
-                </div>
 
-                <div className="col-12 col-sm-6 col-xl-3">
-                    <div className={styles.kpiCard}>
-                        <div className={styles.kpiHeader}>
-                            <span>Expiring Memberships</span>
-                            <div className={styles.iconBoxWarning}>
-                                <i className="fa-regular fa-calendar-xmark"></i>
+                    <div className="col-12 col-sm-6 col-xl-3">
+                        <div className={styles.kpiCard}>
+                            <div className={styles.kpiHeader}>
+                                <span>Expiring Memberships</span>
+                                <div className={styles.iconBoxWarning}>
+                                    <i className="fa-regular fa-calendar-xmark"></i>
+                                </div>
                             </div>
-                        </div>
-                        <h3 className={styles.kpiValue}>{dashboard ? (dashboard.today?.expiringCount ?? 0) : "..."} Members</h3>
-                        <div className="d-flex justify-content-between align-items-center mt-2">
-                            <span className={styles.kpiSub}>Within the next 3 days</span>
-                            <span className={styles.kpiWarning}>
-                                <i className="fa-solid fa-triangle-exclamation"></i>{" "}
-                                Needs action
-                            </span>
+                            <h3 className={styles.kpiValue}>
+                                {dashboard
+                                    ? (dashboard.today?.expiringCount ?? 0)
+                                    : "..."}{" "}
+                                Members
+                            </h3>
+                            <div className="d-flex justify-content-between align-items-center mt-2">
+                                <span className={styles.kpiSub}>
+                                    Next{" "}
+                                    {settings?.expiry_reminder_days ?? "..."}{" "}
+                                    days
+                                </span>
+                                <span className={styles.kpiWarning}>
+                                    <i className="fa-solid fa-triangle-exclamation"></i>{" "}
+                                    Needs action
+                                </span>
+                            </div>
                         </div>
                     </div>
                 </div>
-            </div>
-            }
+            )}
             <div className="row g-4 mb-4">
                 <div className="col-12">
                     <div className={styles.operationalHeader}>
                         <div>
-                            <h2 className={styles.panelTitle}>What's happening now</h2>
-                            <p className={styles.panelDesc}>Real-time operations and the next actions for the front desk</p>
+                            <h2 className={styles.panelTitle}>
+                                What's happening now
+                            </h2>
+                            <p className={styles.panelDesc}>
+                                Real-time operations and the next actions for
+                                the front desk
+                            </p>
                         </div>
-                        <span className={styles.liveBadge}><span className={styles.liveDot}></span> Live</span>
+                        <span className={styles.liveBadge}>
+                            <span className={styles.liveDot}></span> Live
+                        </span>
                     </div>
                 </div>
                 <div className="col-12 col-md-6 col-xl-6">
-                    <div className={`${styles.panelCard} ${styles.operationalCard}`}>
+                    <div
+                        className={`${styles.panelCard} ${styles.operationalCard}`}
+                    >
                         <div className={styles.sectionHeading}>
                             <h4 className={styles.panelTitle}>Alerts</h4>
                             <span className={styles.warningBadge}>{expiringSoon.length} items</span>
@@ -313,22 +383,34 @@ export default function AdminDashboard() {
                     </div>
                 </div>
                 <div className="col-12 col-md-6 col-xl-6">
-                    <div className={`${styles.panelCard} ${styles.operationalCard}`}>
-                        <div className={styles.sectionHeading}>
-                            <h4 className={styles.panelTitle}>Quick Actions</h4>
-                            <span className={styles.sectionCount}>{expiringSoon.length} actions</span>
+                    <div
+                        className={`${styles.panelCard} ${styles.operationalCard}`}
+                    >
+                        <div className="d-flex align-items-center gap-2 mb-2">
+                            <i className="fa-regular fa-bell-slash text-warning fs-5"></i>
+                            <h4 className={styles.panelTitle}>Expiring Soon</h4>
+                            <span className={styles.warningBadge}>
+                                {expiringSoon.length} in{" "}
+                                {settings?.expiry_reminder_days ?? "..."} Days
+                            </span>
                         </div>
-                        <div className={styles.actionList}>
-                            {expiringSoon.slice(0, 2).map((membership) => (
-                                <div className={styles.quickAction} key={membership.id}>
-                                    <div><strong>{membership.member?.full_name || "Member"}</strong><span>{membership.membership_plans?.name || "Membership"} · Expires {formatManilaDate(membership.end_date)}</span></div>
-                                </div>
-                            ))}
-                            {dashboard && !expiringSoon.length && <div className="text-secondary">No immediate actions.</div>}
-                            {expiringSoon.length > 0 && <button type="button" className={styles.quickRenew} onClick={sendAllReminders} disabled={sendingReminders}>
-                                {sendingReminders ? "Sending reminders..." : "Send expiry reminders"}
-                            </button>}
-                        </div>
+                        <p
+                            className={styles.panelDesc}
+                            style={{ marginBottom: "24px" }}
+                        >
+                            Polite email notifications ready to send to members
+                        </p>
+                        {showSkeleton ? <SkeletonList rows={3} /> : <div className="d-flex flex-column gap-3 mb-4 fm-fade-in">{expiringSoon.slice(0, 3).map((membership) => { const days = Math.max(0, daysUntilManilaDate(membership.end_date)); return <div className={styles.expiringCard} key={membership.id}><div><h6 className="text-white mb-1">{membership.member?.full_name || "Member"}</h6><div className={days <= 1 ? "text-danger" : "text-warning"} style={{ fontSize: "0.75rem", fontWeight: "600", marginBottom: "4px" }}><i className="fa-regular fa-clock"></i>{" "}Expires {days === 0 ? "today" : `in ${days} day${days === 1 ? "" : "s"}`}</div><span className="text-secondary" style={{ fontSize: "0.75rem" }}>{membership.membership_plans?.name || "Membership"}</span></div><button className={styles.btnActionOutline} disabled={!membership.member?.email} onClick={() => sendReminder(membership.member_id, membership.member?.full_name || "member")}><i className="fa-regular fa-envelope"></i>{" "}{membership.member?.email ? "Send Email" : "No email"}</button></div>; })}{dashboard && !expiringSoon.length && <div className="text-secondary py-3">No memberships expire within the next 3 days.</div>}</div>}
+                        <button
+                            className={styles.btnPrimaryFull}
+                            onClick={sendAllReminders}
+                            disabled={sendingReminders}
+                        >
+                            <i className="fa-solid fa-paper-plane"></i> Send
+                            {sendingReminders
+                                ? "ing..."
+                                : ` Email Reminder to All ${expiringSoon.length} Members`}
+                        </button>
                     </div>
                 </div>
             </div>
@@ -337,10 +419,40 @@ export default function AdminDashboard() {
                 <div className="col-12 col-xl-8">
                     <div className={styles.panelCard}>
                         <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-start mb-4 gap-3">
-                            <div><h4 className={styles.panelTitle}>Sales Analysis</h4><p className={styles.panelDesc}>Revenue comparison for today and this month</p></div>
-                            <div className={styles.periodToggle} aria-label="Revenue period">
-                                <button type="button" className={revenuePeriod === "today" ? styles.periodActive : ""} onClick={() => setRevenuePeriod("today")}>Today</button>
-                                <button type="button" className={revenuePeriod === "month" ? styles.periodActive : ""} onClick={() => setRevenuePeriod("month")}>This Month</button>
+                            <div>
+                                <h4 className={styles.panelTitle}>
+                                    Sales Analysis
+                                </h4>
+                                <p className={styles.panelDesc}>
+                                    Revenue comparison for today and this month
+                                </p>
+                            </div>
+                            <div
+                                className={styles.periodToggle}
+                                aria-label="Revenue period"
+                            >
+                                <button
+                                    type="button"
+                                    className={
+                                        revenuePeriod === "today"
+                                            ? styles.periodActive
+                                            : ""
+                                    }
+                                    onClick={() => setRevenuePeriod("today")}
+                                >
+                                    Today
+                                </button>
+                                <button
+                                    type="button"
+                                    className={
+                                        revenuePeriod === "month"
+                                            ? styles.periodActive
+                                            : ""
+                                    }
+                                    onClick={() => setRevenuePeriod("month")}
+                                >
+                                    This Month
+                                </button>
                             </div>
                         </div>
                         <div className={styles.chartWrapper}>
@@ -348,12 +460,27 @@ export default function AdminDashboard() {
                                 ? <Line data={revenueChartData} options={revenueChartOptions} />
                                 : <div className="text-secondary text-center py-5">No revenue data for this period.</div>}
                         </div>
+                        <div className="d-flex justify-content-end mt-3">
+                            <Link
+                                to="/admin/reports"
+                                className={`${styles.btnLink} ${styles.reportsLink}`}
+                            >
+                                View reports
+                            </Link>
+                        </div>
                     </div>
                 </div>
                 <div className="col-12 col-xl-4">
                     <div className={styles.panelCard}>
                         <div className="d-flex justify-content-between align-items-start mb-3">
-                            <div><h4 className={styles.panelTitle}>Plan & Status</h4><p className={styles.panelDesc}>Membership health</p></div>
+                            <div>
+                                <h4 className={styles.panelTitle}>
+                                    Plan & Status
+                                </h4>
+                                <p className={styles.panelDesc}>
+                                    Membership health
+                                </p>
+                            </div>
                         </div>
                         <div className={styles.statusList}>
                             <div><span><i className={styles.statusActiveDot}></i> Active</span><strong>{dashboard?.activeMembers ?? "..."}</strong></div>
@@ -362,47 +489,16 @@ export default function AdminDashboard() {
                         </div>
                         <div className={styles.planSummary}>
                             {planDistribution.slice(0, 4).map((plan) => (
-                                <div key={plan.id}><span>{plan.name}</span><strong>{plan.count}</strong></div>
+                                <div key={plan.id}>
+                                    <span>{plan.name}</span>
+                                    <strong>{plan.count}</strong>
+                                </div>
                             ))}
-                            {!planDistribution.length && <span className="text-secondary">Plan distribution available after data sync.</span>}
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div className="row g-4 mb-4">
-                <div className="col-12 col-xl-7">
-                    <div className={styles.panelCard}>
-                        <div className="d-flex justify-content-between align-items-start mb-3">
-                            <div><h4 className={styles.panelTitle}>Gym Schedule Capacity</h4><p className={styles.panelDesc}>Booked time slots for today</p></div>
-                            <span className={styles.kpiHighlight}>Schedule data unavailable</span>
-                        </div>
-                        <div className={styles.chartWrapper}>
-                            <div className="text-secondary text-center py-5">Schedule booking data is not available.</div>
-                        </div>
-                    </div>
-                </div>
-                <div className="col-12 col-xl-5">
-                    <div className={styles.panelCard}>
-                        <div className="d-flex justify-content-between align-items-start mb-3">
-                            <div><h4 className={styles.panelTitle}>Calendar</h4><p className={styles.panelDesc}>{new Intl.DateTimeFormat("en-PH", { timeZone: "UTC", month: "long", year: "numeric" }).format(selectedDate)}</p></div>
-                            <button type="button" className={styles.btnLink} onClick={() => setSelectedDate(manilaToday())}>Today</button>
-                        </div>
-                        <div className={styles.calendarStrip}>
-                            {calendarDays.map((day) => (
-                                <button
-                                    type="button"
-                                    key={day.toISOString()}
-                                    className={day.getTime() === selectedDate.getTime() ? styles.calendarDayActive : styles.calendarDay}
-                                    onClick={() => setSelectedDate(day)}
-                                >
-                                    <span>{new Intl.DateTimeFormat("en-PH", { timeZone: "UTC", weekday: "short" }).format(day)}</span>
-                                    <strong>{day.getUTCDate()}</strong>
-                                </button>
-                            ))}
-                        </div>
-                        <div className={styles.calendarEvents}>
-                            <div className="text-secondary">No scheduled events available for this date.</div>
+                            {!planDistribution.length && (
+                                <span className="text-secondary">
+                                    Plan distribution available after data sync.
+                                </span>
+                            )}
                         </div>
                     </div>
                 </div>
@@ -412,12 +508,26 @@ export default function AdminDashboard() {
                 <div className="col-12">
                     <div className={styles.panelCard}>
                         <div className="d-flex justify-content-between align-items-center mb-3">
-                            <div><h4 className={styles.panelTitle}>Notifications</h4><p className={styles.panelDesc}>Operational events requiring review</p></div>
+                            <div>
+                                <h4 className={styles.panelTitle}>
+                                    Notifications
+                                </h4>
+                                <p className={styles.panelDesc}>
+                                    Operational events requiring review
+                                </p>
+                            </div>
                         </div>
                         {notificationError && <InlineError error={notificationError} onRetry={loadNotifications} />}
                         <div className="table-responsive">
                             <table className={`table ${styles.customTable}`}>
-                                <thead><tr><th>NOTIFICATION / EVENT</th><th>CATEGORY</th><th>TIME</th><th>STATUS / ACTION</th></tr></thead>
+                                <thead>
+                                    <tr>
+                                        <th>NOTIFICATION / EVENT</th>
+                                        <th>CATEGORY</th>
+                                        <th>TIME</th>
+                                        <th>STATUS / ACTION</th>
+                                    </tr>
+                                </thead>
                                 <tbody>
                                     {notifications.map((item) => (
                                         <tr key={item.id}>
@@ -440,11 +550,26 @@ export default function AdminDashboard() {
                 <div className="col-12">
                     <div className={styles.panelCard}>
                         <div className="d-flex justify-content-between align-items-center mb-3">
-                            <div><h4 className={styles.panelTitle}>Activity History / Audit Logs</h4><p className={styles.panelDesc}>Recent operational actions</p></div>
+                            <div>
+                                <h4 className={styles.panelTitle}>
+                                    Activity History / Audit Logs
+                                </h4>
+                                <p className={styles.panelDesc}>
+                                    Recent operational actions
+                                </p>
+                            </div>
                         </div>
                         <div className="table-responsive">
                             <table className={`table ${styles.customTable}`}>
-                                <thead><tr><th>WHO</th><th>ACTION</th><th>ENTITY</th><th>WHEN</th><th>STATUS</th></tr></thead>
+                                <thead>
+                                    <tr>
+                                        <th>WHO</th>
+                                        <th>ACTION</th>
+                                        <th>ENTITY</th>
+                                        <th>WHEN</th>
+                                        <th>STATUS</th>
+                                    </tr>
+                                </thead>
                                 <tbody>
                                     {(dashboard?.recentActivity || []).map((item) => (
                                         <tr key={item.id}>
@@ -458,6 +583,15 @@ export default function AdminDashboard() {
                                     {!dashboard?.recentActivity?.length && <tr><td colSpan="5" className="text-center text-secondary py-4">No recent activity recorded.</td></tr>}
                                 </tbody>
                             </table>
+                        </div>
+                        <div className="d-flex justify-content-end mt-3">
+                            <Link
+                                className={`${styles.btnLink} ${styles.dashboardNavLink}`}
+                                to="/admin/audit-logs"
+                            >
+                                View all audit logs
+                                <i className="fa-solid fa-arrow-right"></i>
+                            </Link>
                         </div>
                     </div>
                 </div>
@@ -493,17 +627,34 @@ export default function AdminDashboard() {
                         </div>
 
                         <div className={styles.chartWrapper}>
-                            {showSkeleton ? <SkeletonChart height={250} /> : <Bar data={chartData} options={chartOptions} />}
+                            {showSkeleton ? (
+                                <SkeletonChart height={250} />
+                            ) : (
+                                <Bar data={chartData} options={chartOptions} />
+                            )}
                         </div>
 
                         <div
                             className="d-flex justify-content-between align-items-center mt-3 pt-3 border-top border-secondary text-secondary"
                             style={{ fontSize: "0.8rem" }}
                         >
-                            <span>Total today: {dashboard?.today?.checkIns ?? 0} check-ins</span>
-                            <span className="text-white fw-bold">
-                                Current open visits: {dashboard?.today?.openVisits ?? 0}
+                            <span>
+                                Total today: {dashboard?.today?.checkIns ?? 0}{" "}
+                                check-ins
                             </span>
+                            <span className="text-white fw-bold">
+                                Current open visits:{" "}
+                                {dashboard?.today?.openVisits ?? 0}
+                            </span>
+                        </div>
+                        <div className="d-flex justify-content-end mt-3">
+                            <Link
+                                className={`${styles.btnLink} ${styles.dashboardNavLink}`}
+                                to="/admin/attendance-analysis"
+                            >
+                                View Attendance Analysis
+                                <i className="fa-solid fa-arrow-right"></i>
+                            </Link>
                         </div>
                     </div>
                 </div>
@@ -511,7 +662,7 @@ export default function AdminDashboard() {
 
             <div className="row g-4 mb-4">
                 <div
-                    className="col-12 col-xl-8"
+                    className="col-12"
                     data-aos="fade-right"
                     data-aos-delay="200"
                 >
@@ -532,8 +683,12 @@ export default function AdminDashboard() {
                                     </span>
                                 </div>
                             </div>
-                            <Link className={styles.btnLink} to="/admin/attendance-analysis">
-                                View all {dashboard?.today?.checkIns ?? 0} visits today{" "}
+                            <Link
+                                className={styles.btnLink}
+                                to="/admin/attendance-analysis"
+                            >
+                                View all {dashboard?.today?.checkIns ?? 0}{" "}
+                                visits today{" "}
                                 <i className="fa-solid fa-arrow-right"></i>
                             </Link>
                         </div>
@@ -554,37 +709,7 @@ export default function AdminDashboard() {
                     </div>
                 </div>
 
-                <div
-                    className="col-12 col-xl-4"
-                    data-aos="fade-left"
-                    data-aos-delay="300"
-                >
-                    <div className={`${styles.panelCard} h-100`}>
-                        <div className="d-flex align-items-center gap-2 mb-2">
-                            <i className="fa-regular fa-bell-slash text-warning fs-5"></i>
-                            <h4 className={styles.panelTitle}>Expiring Soon</h4>
-                            <span className={styles.warningBadge}>
-                                {expiringSoon.length} in {settings?.expiry_reminder_days ?? "..."} Days
-                            </span>
-                        </div>
-                        <p
-                            className={styles.panelDesc}
-                            style={{ marginBottom: "24px" }}
-                        >
-                            Polite email notifications ready to send to members
-                        </p>
-
-                        {/* field-error: membership expiry status styling */}
-                        {showSkeleton ? <SkeletonList rows={3} /> : <div className="d-flex flex-column gap-3 mb-4 fm-fade-in">{expiringSoon.slice(0, 3).map((membership) => { const days = Math.max(0, daysUntilManilaDate(membership.end_date)); return <div className={styles.expiringCard} key={membership.id}><div><h6 className="text-white mb-1">{membership.member?.full_name || "Member"}</h6><div className={days <= 1 ? "text-danger" : "text-warning"} style={{ fontSize: "0.75rem", fontWeight: "600", marginBottom: "4px" }}><i className="fa-regular fa-clock"></i>{" "}Expires {days === 0 ? "today" : `in ${days} day${days === 1 ? "" : "s"}`}</div><span className="text-secondary" style={{ fontSize: "0.75rem" }}>{membership.membership_plans?.name || "Membership"}</span></div><button className={styles.btnActionOutline} disabled={!membership.member?.email} onClick={() => sendReminder(membership.member_id, membership.member?.full_name || "member")}><i className="fa-regular fa-envelope"></i>{" "}{membership.member?.email ? "Send Email" : "No email"}</button></div>; })}{dashboard && !expiringSoon.length && <div className="text-secondary py-3">No memberships expire within the next 3 days.</div>}</div>}
-
-                        <button className={styles.btnPrimaryFull} onClick={sendAllReminders} disabled={sendingReminders}>
-                            <i className="fa-solid fa-paper-plane"></i> Send
-                            {sendingReminders ? "ing..." : ` Email Reminder to All ${expiringSoon.length} Members`}
-                        </button>
-                    </div>
-                </div>
             </div>
-
         </>
     );
 }

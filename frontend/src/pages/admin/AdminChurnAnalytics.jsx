@@ -10,6 +10,7 @@ import {
     SkeletonTable,
 } from "../../components/ui/Skeleton";
 import { toastError, useToast } from "../../components/ui/toast/useToast";
+import AdminPredictiveAnalytics from "./AdminPredictiveAnalytics";
 
 const CHURN_MOCK = [
     {
@@ -557,7 +558,7 @@ export default function AdminChurnAnalytics() {
                         }}
                     >
                         <option value="day">Day</option>
-                        <option value="week">Week</option>
+                        <option value="week">Weekly</option>
                         <option value="month">Month</option>
                         <option value="3 months">3 Months</option>
                         <option value="6 months">6 Months</option>
@@ -1462,6 +1463,9 @@ export default function AdminChurnAnalytics() {
                         </div>
                     </div>
                 </div>
+            </div>
+            <div className={styles.predictiveSection}>
+                <AdminPredictiveAnalytics />
             </div>
         </>
     );

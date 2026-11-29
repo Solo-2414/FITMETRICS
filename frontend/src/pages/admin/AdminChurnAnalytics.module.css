@@ -730,3 +730,8 @@
         grid-template-columns: 38px minmax(60px, 1fr) 28px;
     }
 }
+
+/* added for merged predictive analytics spacing */
+.predictiveSection {
+    margin-top: 24px;
+}

@@ -128,33 +128,81 @@ export default function AdminLayout({ children }) {
         {
             label: "Analytics",
             items: [
-                { to: "/admin/dashboard", label: "Dashboard", icon: "fa-solid fa-border-all" },
-                { to: "/admin/churn-analytics", label: "Churn", icon: "fa-solid fa-chart-line" },
-                { to: "/admin/attendance-analysis", label: "Attendance Analysis", icon: "fa-solid fa-users-viewfinder" },
-                { to: "/admin/predictive-analytics", label: "Predictive Analytics", icon: "fa-solid fa-wand-magic-sparkles" },
+                {
+                    to: "/admin/dashboard",
+                    label: "Dashboard",
+                    icon: "fa-solid fa-border-all",
+                },
+                {
+                    to: "/admin/churn-analytics",
+                    label: "Churn",
+                    icon: "fa-solid fa-chart-line",
+                },
+                {
+                    to: "/admin/attendance-analysis",
+                    label: "Attendance Analysis",
+                    icon: "fa-solid fa-users-viewfinder",
+                },
             ],
         },
         {
             label: "Operations",
             items: [
-                { to: "/admin/membership-plans", label: "Membership Plans", icon: "fa-regular fa-id-card" },
-                { to: "/admin/walk-in-customers", label: "Walk-In Customers", icon: "fa-solid fa-person-walking" },
-                { to: "/admin/announcements", label: "Announcements", icon: "fa-solid fa-bullhorn" },
-                { to: "/admin/video-tutorials", label: "Video Tutorials", icon: "fa-solid fa-circle-play" },
+                {
+                    to: "/admin/membership-plans",
+                    label: "Membership Plans",
+                    icon: "fa-regular fa-id-card",
+                },
+                {
+                    to: "/admin/walk-in-customers",
+                    label: "Walk-In Customers",
+                    icon: "fa-solid fa-person-walking",
+                },
+                {
+                    to: "/admin/announcements",
+                    label: "Announcements",
+                    icon: "fa-solid fa-bullhorn",
+                },
+                {
+                    to: "/admin/video-tutorials",
+                    label: "Video Tutorials",
+                    icon: "fa-solid fa-circle-play",
+                },
             ],
         },
         {
             label: "Settings",
             items: [
-                { to: "/admin/manage-users", label: "Manage Users", icon: "fa-solid fa-users" },
-                { to: "/admin/settings", label: "Settings & Maintenance", icon: "fa-solid fa-gear" },
+                {
+                    to: "/admin/manage-users",
+                    label: "Manage Users",
+                    icon: "fa-solid fa-users",
+                },
+                {
+                    to: "/admin/settings",
+                    label: "Settings & Maintenance",
+                    icon: "fa-solid fa-gear",
+                },
             ],
         },
         {
             label: "Reports / Tools",
             items: [
-                { to: "/admin/reports", label: "Reports", icon: "fa-solid fa-chart-simple" },
-                ...(assistantEnabled ? [{ to: "/admin/assistant", label: "AI Assistant", icon: "fa-solid fa-robot" }] : []),
+                {
+                    to: "/admin/reports",
+                    label: "Reports",
+                    icon: "fa-solid fa-chart-simple",
+                },
+                {
+                    to: "/admin/audit-logs",
+                    label: "Audit Logs",
+                    icon: "fa-solid fa-clipboard-list",
+                },
+                {
+                    to: "/admin/assistant",
+                    label: "Admin AI Assistant",
+                    icon: "fa-solid fa-robot",
+                },
             ],
         },
     ];
@@ -176,7 +224,11 @@ export default function AdminLayout({ children }) {
                             <p>Analyn's Fitness Gym</p>
                         </div>
                     </div>
-                    <button className={styles.closeBtn} aria-label="Close navigation menu" onClick={closeSidebar}>
+                    <button
+                        className={styles.closeBtn}
+                        aria-label="Close navigation menu"
+                        onClick={closeSidebar}
+                    >
                         <i className="fa-solid fa-xmark"></i>
                     </button>
                 </div>
@@ -184,7 +236,9 @@ export default function AdminLayout({ children }) {
                 <nav className={styles.navMenu}>
                     {navSections.map((section) => (
                         <div className={styles.navSection} key={section.label}>
-                            <div className={styles.navSectionLabel}>{section.label}</div>
+                            <div className={styles.navSectionLabel}>
+                                {section.label}
+                            </div>
                             {section.items.map((item) => (
                                 <Link
                                     key={item.to}
@@ -201,7 +255,11 @@ export default function AdminLayout({ children }) {
                 </nav>
 
                 <div className={styles.logoutWrapper}>
-                    <Link to="/login" className={styles.logoutBtn} onClick={handleLogout}>
+                    <Link
+                        to="/login"
+                        className={styles.logoutBtn}
+                        onClick={handleLogout}
+                    >
                         <i className="fa-solid fa-arrow-right-from-bracket"></i>
                         Log Out
                     </Link>
@@ -265,8 +323,16 @@ export default function AdminLayout({ children }) {
                                 className={styles.avatarImg}
                             />
                             <div className="d-none d-sm-block">
-                                {profile ? <h4>{profile.full_name}</h4> : <Skeleton w={120} h={14} />}
-                                {profile ? <p>Gym Owner / Admin</p> : <Skeleton w={90} h={10} />}
+                                {profile ? (
+                                    <h4>{profile.full_name}</h4>
+                                ) : (
+                                    <Skeleton w={120} h={14} />
+                                )}
+                                {profile ? (
+                                    <p>Gym Owner / Admin</p>
+                                ) : (
+                                    <Skeleton w={90} h={10} />
+                                )}
                             </div>
                         </div>
                     </div>
@@ -275,12 +341,14 @@ export default function AdminLayout({ children }) {
                 <main className={styles.pageContent}>{children}</main>
             </div>
 
-            {assistantEnabled && <button
-                className={styles.floatingChatBtn}
-                onClick={() => setIsChatOpen(!isChatOpen)}
-            >
-                <i className="fa-solid fa-robot"></i>
-            </button>}
+            {assistantEnabled && (
+                <button
+                    className={styles.floatingChatBtn}
+                    onClick={() => setIsChatOpen(!isChatOpen)}
+                >
+                    <i className="fa-solid fa-robot"></i>
+                </button>
+            )}
 
             {isChatOpen && (
                 <div className={styles.chatPanel}>
@@ -289,7 +357,10 @@ export default function AdminLayout({ children }) {
                             <i className="fa-solid fa-robot"></i>
                             <span>FITMETRICS Assistant</span>
                         </div>
-                        <button aria-label="Close assistant" onClick={() => setIsChatOpen(false)}>
+                        <button
+                            aria-label="Close assistant"
+                            onClick={() => setIsChatOpen(false)}
+                        >
                             <i className="fa-solid fa-xmark"></i>
                         </button>
                     </div>

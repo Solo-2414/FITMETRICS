@@ -40,6 +40,7 @@ import AdminAttendanceAnalysis from "./pages/admin/AdminAttendanceAnalysis";
 import AdminMembershipPlans from "./pages/admin/AdminMembershipPlans";
 import AdminManageUsers from "./pages/admin/AdminManageUsers";
 import AdminReports from "./pages/admin/AdminReports";
+import AdminAuditLogs from "./pages/admin/AdminAuditLogs";
 import AdminAnnouncements from "./pages/admin/AdminAnnouncements";
 import AdminVideoTutorials from "./pages/admin/AdminVideoTutorials";
 import AdminSettings from "./pages/admin/AdminSettings";
@@ -228,6 +229,10 @@ export default function App() {
                                     <Route
                                         path="/admin/reports"
                                         element={<AdminReports />}
+                                    />
+                                    <Route
+                                        path="/admin/audit-logs"
+                                        element={<AdminAuditLogs />}
                                     />
                                     <Route
                                         path="/admin/announcements"

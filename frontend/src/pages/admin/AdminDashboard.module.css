@@ -231,6 +231,11 @@
     color: var(--header-text-color);
 }
 
+/* added for the reports link in sales analysis */
+.reportsLink {
+    text-decoration: none;
+}
+
 .customTable {
     color: var(--text-color) !important;
     margin: 0;
@@ -683,6 +688,11 @@
 @media (max-width: 575px) {
     .operationalHeader {
         align-items: flex-start;
+    }
+
+    /* added for the dashboard navigation links */
+    .dashboardNavLink {
+        text-decoration: none;
     }
 
     .operationalCard {
