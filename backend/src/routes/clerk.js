@@ -623,13 +623,12 @@ router.post('/clerk/payments', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-const memberStatus = (member, membership, reminderDays, hasQueuedRenewal = false) => {
+const memberStatus = (member, membership, reminderDays) => {
   const accountStatus = String(member.status || '').toLowerCase();
   if (accountStatus === 'suspended') return 'Suspended';
   if (accountStatus === 'inactive') return 'Inactive';
   if (!membership) return 'No plan';
   if (membership.queued) return 'Upcoming';
-  if (hasQueuedRenewal) return 'Active';
   if (membership.end_date < today()) return 'Expired';
   const expiry = new Date(`${membership.end_date}T00:00:00+08:00`);
   const target = new Date(`${today()}T00:00:00+08:00`);
@@ -656,7 +655,7 @@ const memberRoster = async (req) => {
   return (members || []).map((member) => {
     const state = states.get(member.id) || { current: null, queued: [], last_expired: null };
     const membership = state.current || state.queued[0] || state.last_expired || null;
-    const status = memberStatus(member, membership, reminderDays, Boolean(state.current && state.queued.length));
+    const status = memberStatus(member, membership, reminderDays);
     return {
       ...member,
       membership: membership ? { ...membership, queued: membership === state.queued[0], derived_status: status } : null,

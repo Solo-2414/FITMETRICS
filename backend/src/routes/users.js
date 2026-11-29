@@ -10,39 +10,60 @@ import { today } from '../utils/time.js';
 const router = Router();
 const ROLES = ['admin', 'clerk', 'member'];
 const STATUSES = ['active', 'inactive', 'suspended'];
-const DISPLAY_STATUSES = [...STATUSES, 'expired', 'upcoming', 'no_membership', 'frozen', 'cancelled'];
+const DISPLAY_STATUSES = [
+  ...STATUSES,
+  'expired',
+  'upcoming',
+  'no_membership',
+  'frozen',
+  'cancelled',
+];
 // Same rule as your Forgot Password screen: 8+ chars and a number or symbol
 const emailOk = (e) => typeof e === 'string' && /^\S+@\S+\.\S+$/.test(e);
-const usernameOk = (u) => typeof u === 'string' && /^[a-z0-9][a-z0-9._-]{2,31}$/.test(u.trim().toLowerCase());
+const usernameOk = (u) =>
+  typeof u === 'string' && /^[a-z0-9][a-z0-9._-]{2,31}$/.test(u.trim().toLowerCase());
 const avatarUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
-  fileFilter: (_req, file, callback) => callback(null, ['image/jpeg', 'image/png'].includes(file.mimetype)),
+  fileFilter: (_req, file, callback) =>
+    callback(null, ['image/jpeg', 'image/png'].includes(file.mimetype)),
 });
-const passwordOk = (p) => typeof p === 'string' && p.length >= 8 && /[0-9!@#$%^&*(),.?":{}|<>]/.test(p);
+const passwordOk = (p) =>
+  typeof p === 'string' && p.length >= 8 && /[0-9!@#$%^&*(),.?":{}|<>]/.test(p);
 const requireAdmin = (req, res, next) => {
   if (req.profile.role !== 'admin') {
-    return res.status(403).json({ error: `Manage Users requires an admin account. Current account role: ${req.profile.role}.` });
+    return res
+      .status(403)
+      .json({
+        error: `Manage Users requires an admin account. Current account role: ${req.profile.role}.`,
+      });
   }
   next();
 };
 const memberDisplayStatus = (profile, memberships, currentDate) => {
   if (profile.role !== 'member') return profile.status;
   const activeMemberships = memberships.filter((membership) => membership.status === 'active');
-  if (activeMemberships.some((membership) => membership.start_date <= currentDate && membership.end_date >= currentDate)) return 'active';
+  if (activeMemberships.some((membership) => (
+    membership.start_date <= currentDate && membership.end_date >= currentDate
+  ))) return 'active';
   if (activeMemberships.some((membership) => membership.start_date > currentDate)) return 'upcoming';
   const latest = [...memberships].sort((a, b) => (
     String(b.created_at || b.start_date || '').localeCompare(String(a.created_at || a.start_date || ''))
   ))[0];
   if (!latest) return 'no_membership';
-  if (latest.status === 'expired' || (latest.status === 'active' && latest.end_date < currentDate)) return 'expired';
+  if (latest.status === 'expired' || (latest.status === 'active' && latest.end_date < currentDate)) {
+    return 'expired';
+  }
   return latest.status;
 };
 
 // GET /api/me  -> the logged-in user's profile
 router.get('/me', requireAuth, async (req, res) => {
   const { data, error } = await supabaseAdmin
-    .from('profiles').select('*').eq('id', req.user.id).single();
+    .from('profiles')
+    .select('*')
+    .eq('id', req.user.id)
+    .single();
   if (error) return res.status(500).json({ error: error.message });
   res.json(data);
 });
@@ -57,7 +78,8 @@ router.patch('/me', requireAuth, async (req, res) => {
     'avatar_url',
   ];
   const updates = Object.fromEntries(
-    allowed.filter((key) => Object.prototype.hasOwnProperty.call(req.body || {}, key))
+    allowed
+      .filter((key) => Object.prototype.hasOwnProperty.call(req.body || {}, key))
       .map((key) => [key, req.body[key]]),
   );
   if (!Object.keys(updates).length) {
@@ -75,16 +97,26 @@ router.patch('/me', requireAuth, async (req, res) => {
 
 router.post('/me/avatar', requireAuth, avatarUpload.single('avatar'), async (req, res, next) => {
   try {
-    if (!req.file) return res.status(400).json({ error: 'A JPG or PNG avatar under 5MB is required.' });
+    if (!req.file)
+      return res.status(400).json({ error: 'A JPG or PNG avatar under 5MB is required.' });
     const extension = req.file.mimetype === 'image/png' ? 'png' : 'jpg';
     const path = `${req.user.id}/avatar.${extension}`;
-    const upload = await supabaseAdmin.storage.from('avatars').upload(path, req.file.buffer, { contentType: req.file.mimetype, upsert: true });
+    const upload = await supabaseAdmin.storage
+      .from('avatars')
+      .upload(path, req.file.buffer, { contentType: req.file.mimetype, upsert: true });
     if (upload.error) return next(upload.error);
     const { data: publicUrl } = supabaseAdmin.storage.from('avatars').getPublicUrl(path);
-    const { data, error } = await supabaseAdmin.from('profiles').update({ avatar_url: publicUrl.publicUrl }).eq('id', req.user.id).select('*').single();
+    const { data, error } = await supabaseAdmin
+      .from('profiles')
+      .update({ avatar_url: publicUrl.publicUrl })
+      .eq('id', req.user.id)
+      .select('*')
+      .single();
     if (error) return next(error);
     res.json(data);
-  } catch (error) { next(error); }
+  } catch (error) {
+    next(error);
+  }
 });
 
 router.delete('/me/avatar', requireAuth, async (req, res, next) => {
@@ -92,24 +124,42 @@ router.delete('/me/avatar', requireAuth, async (req, res, next) => {
     const paths = [`${req.user.id}/avatar.jpg`, `${req.user.id}/avatar.png`];
     const removal = await supabaseAdmin.storage.from('avatars').remove(paths);
     if (removal.error) return next(removal.error);
-    const { data, error } = await supabaseAdmin.from('profiles').update({ avatar_url: null }).eq('id', req.user.id).select('*').single();
+    const { data, error } = await supabaseAdmin
+      .from('profiles')
+      .update({ avatar_url: null })
+      .eq('id', req.user.id)
+      .select('*')
+      .single();
     if (error) return next(error);
     res.json(data);
-  } catch (error) { next(error); }
+  } catch (error) {
+    next(error);
+  }
 });
 
 router.post('/me/password', requireAuth, async (req, res, next) => {
   try {
     const { current_password, new_password } = req.body || {};
-    if (!passwordOk(new_password)) return res.status(400).json({ error: 'Password needs 8+ characters and a number or symbol.' });
+    if (!passwordOk(new_password))
+      return res
+        .status(400)
+        .json({ error: 'Password needs 8+ characters and a number or symbol.' });
     const { data: authUser } = await supabaseAdmin.auth.admin.getUserById(req.user.id);
-    if (!authUser?.user?.email) return res.status(400).json({ error: 'Your account email is unavailable.' });
-    const { error: verifyError } = await supabaseAuth.auth.signInWithPassword({ email: authUser.user.email, password: current_password });
+    if (!authUser?.user?.email)
+      return res.status(400).json({ error: 'Your account email is unavailable.' });
+    const { error: verifyError } = await supabaseAuth.auth.signInWithPassword({
+      email: authUser.user.email,
+      password: current_password,
+    });
     if (verifyError) return res.status(401).json({ error: 'Current password is incorrect.' });
-    const { error } = await supabaseAdmin.auth.admin.updateUserById(req.user.id, { password: new_password });
+    const { error } = await supabaseAdmin.auth.admin.updateUserById(req.user.id, {
+      password: new_password,
+    });
     if (error) return next(error);
     res.json({ ok: true });
-  } catch (error) { next(error); }
+  } catch (error) {
+    next(error);
+  }
 });
 
 // GET /api/users?role=&status=&search=   (admin: Manage Users page)
@@ -124,13 +174,17 @@ router.get('/users', requireAuth, requireAdmin, async (req, res) => {
   const { data, error } = await q;
   if (error) return res.status(500).json({ error: error.message });
   const profiles = data || [];
-  const memberIds = profiles.filter((profile) => profile.role === 'member').map((profile) => profile.id);
+  const memberIds = profiles
+    .filter((profile) => profile.role === 'member')
+    .map((profile) => profile.id);
   const membershipsResult = memberIds.length
-    ? await supabaseAdmin.from('memberships')
-      .select('member_id, status, start_date, end_date, created_at')
-      .in('member_id', memberIds)
+    ? await supabaseAdmin
+        .from('memberships')
+        .select('member_id, status, start_date, end_date, created_at')
+        .in('member_id', memberIds)
     : { data: [], error: null };
-  if (membershipsResult.error) return res.status(500).json({ error: membershipsResult.error.message });
+  if (membershipsResult.error)
+    return res.status(500).json({ error: membershipsResult.error.message });
   const membershipsByMember = new Map(memberIds.map((id) => [id, []]));
   for (const membership of membershipsResult.data || []) {
     membershipsByMember.get(membership.member_id)?.push(membership);
@@ -138,7 +192,11 @@ router.get('/users', requireAuth, requireAdmin, async (req, res) => {
   const currentDate = today();
   const users = profiles.map((profile) => ({
     ...profile,
-    display_status: memberDisplayStatus(profile, membershipsByMember.get(profile.id) || [], currentDate),
+    display_status: memberDisplayStatus(
+      profile,
+      membershipsByMember.get(profile.id) || [],
+      currentDate,
+    ),
   }));
   const filteredUsers = !DISPLAY_STATUSES.includes(status)
     ? users
@@ -164,7 +222,9 @@ router.get('/users/summary', requireAuth, requireAdmin, async (_req, res, next) 
       members: rows.filter((row) => row.role === 'member').length,
       active_members: activeMembers,
     });
-  } catch (error) { next(error); }
+  } catch (error) {
+    next(error);
+  }
 });
 
 router.get('/users/:id/details', requireAuth, requireAdmin, async (req, res) => {
@@ -172,21 +232,39 @@ router.get('/users/:id/details', requireAuth, requireAdmin, async (req, res) => 
   const [profileResult, detailsResult, membershipsResult, membershipState] = await Promise.all([
     supabaseAdmin.from('profiles').select('*').eq('id', id).single(),
     supabaseAdmin.from('member_details').select('*').eq('member_id', id).maybeSingle(),
-    supabaseAdmin.from('memberships').select('id, plan_id, start_date, end_date, status, coach_addon_amount, membership_plans(id, name, price, student_price, duration_days)').eq('member_id', id).order('created_at', { ascending: false }),
+    supabaseAdmin
+      .from('memberships')
+      .select(
+        'id, plan_id, start_date, end_date, status, coach_addon_amount, membership_plans(id, name, price, student_price, duration_days)',
+      )
+      .eq('member_id', id)
+      .order('created_at', { ascending: false }),
     getMembershipState(id),
   ]);
   const failure = [profileResult, detailsResult, membershipsResult].find((result) => result.error);
   if (failure) return res.status(500).json({ error: failure.error.message });
   if (!profileResult.data) return res.status(404).json({ error: 'User not found.' });
-  res.json({ profile: profileResult.data, memberDetails: detailsResult.data, memberships: membershipsResult.data || [], membership: membershipState.current, next_membership: membershipState.queued[0] || null });
+  res.json({
+    profile: profileResult.data,
+    memberDetails: detailsResult.data,
+    memberships: membershipsResult.data || [],
+    membership: membershipState.current,
+    next_membership: membershipState.queued[0] || null,
+  });
 });
 
 // POST /api/users   (clerk: Member Registration / admin: add staff)
 // Clerks may only create members. Admins may create any role.
 router.post('/users', requireAuth, requireRole('admin', 'clerk'), async (req, res) => {
   const {
-    email, username, password, full_name, phone, gender,
-    emergency_contact_name, emergency_contact_phone,
+    email,
+    username,
+    password,
+    full_name,
+    phone,
+    gender,
+    emergency_contact_name,
+    emergency_contact_phone,
   } = req.body || {};
   const role = req.body?.role || 'member';
 
@@ -195,11 +273,17 @@ router.post('/users', requireAuth, requireRole('admin', 'clerk'), async (req, re
     return res.status(403).json({ error: 'Clerks can only register members.' });
   }
   if (role === 'member' && !(await getGymSettings()).allow_member_registrations) {
-    return res.status(403).json({ error: 'Member registrations are currently disabled in gym settings.' });
+    return res
+      .status(403)
+      .json({ error: 'Member registrations are currently disabled in gym settings.' });
   }
   if (!emailOk(email)) return res.status(400).json({ error: 'A valid email is required.' });
   if (username !== undefined && !usernameOk(username)) {
-    return res.status(400).json({ error: 'Username must be 3-32 lowercase letters, numbers, dots, underscores, or hyphens.' });
+    return res
+      .status(400)
+      .json({
+        error: 'Username must be 3-32 lowercase letters, numbers, dots, underscores, or hyphens.',
+      });
   }
   if (!passwordOk(password)) {
     return res.status(400).json({ error: 'Password needs 8+ characters and a number or symbol.' });
@@ -209,7 +293,7 @@ router.post('/users', requireAuth, requireRole('admin', 'clerk'), async (req, re
   const { data, error } = await supabaseAdmin.auth.admin.createUser({
     email: email.trim().toLowerCase(),
     password,
-    email_confirm: true,                          // staff vouch for the email
+    email_confirm: true, // staff vouch for the email
     user_metadata: {
       username: username?.trim().toLowerCase(),
       full_name,
@@ -218,12 +302,14 @@ router.post('/users', requireAuth, requireRole('admin', 'clerk'), async (req, re
       emergency_contact_name,
       emergency_contact_phone,
     },
-    app_metadata: { role },                       // read by the DB trigger
+    app_metadata: { role }, // read by the DB trigger
   });
 
   if (error) {
     const dup = /already|registered|exists/i.test(error.message);
-    return res.status(dup ? 409 : 400).json({ error: dup ? 'That email is already registered.' : error.message });
+    return res
+      .status(dup ? 409 : 400)
+      .json({ error: dup ? 'That email is already registered.' : error.message });
   }
 
   // The profile trigger defaults to member when older migrations are still
@@ -234,11 +320,18 @@ router.post('/users', requireAuth, requireRole('admin', 'clerk'), async (req, re
     .eq('id', data.user.id);
   if (profileRoleError) {
     await supabaseAdmin.auth.admin.deleteUser(data.user.id);
-    return res.status(500).json({ error: `Account created but its role could not be assigned: ${profileRoleError.message}` });
+    return res
+      .status(500)
+      .json({
+        error: `Account created but its role could not be assigned: ${profileRoleError.message}`,
+      });
   }
 
   const { data: profile, error: profileError } = await supabaseAdmin
-    .from('profiles').select('*').eq('id', data.user.id).single();
+    .from('profiles')
+    .select('*')
+    .eq('id', data.user.id)
+    .single();
   if (profileError) return res.status(500).json({ error: profileError.message });
   res.status(201).json(profile);
 });
@@ -258,22 +351,37 @@ router.patch('/users/:id', requireAuth, requireAdmin, async (req, res) => {
     updates.status = status;
   }
   if (full_name !== undefined) {
-    if (typeof full_name !== 'string' || !full_name.trim() || full_name.length > 100) return res.status(400).json({ error: 'Full name must be 1-100 characters.' });
+    if (typeof full_name !== 'string' || !full_name.trim() || full_name.length > 100)
+      return res.status(400).json({ error: 'Full name must be 1-100 characters.' });
     updates.full_name = full_name.trim();
   }
   if (phone !== undefined) {
-    if (typeof phone !== 'string' || phone.length > 30) return res.status(400).json({ error: 'Phone must be at most 30 characters.' });
+    if (typeof phone !== 'string' || phone.length > 30)
+      return res.status(400).json({ error: 'Phone must be at most 30 characters.' });
     updates.phone = phone.trim();
   }
   if (!Object.keys(updates).length) return res.status(400).json({ error: 'Nothing to update.' });
 
-  if (id === req.user.id && (updates.role || (updates.status && updates.status !== 'active') || updates.full_name || updates.phone)) {
-    return res.status(400).json({ error: "You can't change your own role or deactivate yourself." });
+  if (
+    id === req.user.id &&
+    (updates.role ||
+      (updates.status && updates.status !== 'active') ||
+      updates.full_name ||
+      updates.phone)
+  ) {
+    return res
+      .status(400)
+      .json({ error: "You can't change your own role or deactivate yourself." });
   }
 
   const { data, error } = await supabaseAdmin
-    .from('profiles').update(updates).eq('id', id).select().single();
-  if (error) return res.status(error.code === 'PGRST116' ? 404 : 500).json({ error: error.message });
+    .from('profiles')
+    .update(updates)
+    .eq('id', id)
+    .select()
+    .single();
+  if (error)
+    return res.status(error.code === 'PGRST116' ? 404 : 500).json({ error: error.message });
 
   // Block / unblock sign-in at the auth level too (stops token refresh)
   if (updates.status) {
@@ -294,33 +402,72 @@ router.patch('/users/:id', requireAuth, requireAdmin, async (req, res) => {
 
 router.patch('/users/:id/membership', requireAuth, requireAdmin, async (req, res) => {
   const { membershipId, plan_id, start_date, end_date, status } = req.body || {};
-  if (!membershipId || !plan_id) return res.status(400).json({ error: 'Membership and plan are required.' });
-  const { data: plan, error: planError } = await supabaseAdmin.from('membership_plans').select('id, duration_days').eq('id', plan_id).eq('active', true).single();
-  if (planError || !plan) return res.status(400).json({ error: 'The selected membership plan is not active.' });
+  if (!membershipId || !plan_id)
+    return res.status(400).json({ error: 'Membership and plan are required.' });
+  const { data: plan, error: planError } = await supabaseAdmin
+    .from('membership_plans')
+    .select('id, duration_days')
+    .eq('id', plan_id)
+    .eq('active', true)
+    .single();
+  if (planError || !plan)
+    return res.status(400).json({ error: 'The selected membership plan is not active.' });
   const updates = { plan_id };
   if (start_date) updates.start_date = start_date;
   if (end_date) updates.end_date = end_date;
-  else if (start_date) updates.end_date = new Date(new Date(`${start_date}T00:00:00Z`).getTime() + plan.duration_days * 86400000).toISOString().slice(0, 10);
+  else if (start_date)
+    updates.end_date = new Date(
+      new Date(`${start_date}T00:00:00Z`).getTime() + plan.duration_days * 86400000,
+    )
+      .toISOString()
+      .slice(0, 10);
   if (status) {
-    if (!['active', 'expired', 'cancelled', 'frozen'].includes(status)) return res.status(400).json({ error: 'Invalid membership status.' });
+    if (!['active', 'expired', 'cancelled', 'frozen'].includes(status))
+      return res.status(400).json({ error: 'Invalid membership status.' });
     updates.status = status;
   }
-  const { data, error } = await supabaseAdmin.from('memberships').update(updates).eq('id', membershipId).eq('member_id', req.params.id).select('id, plan_id, start_date, end_date, status, coach_addon_amount, membership_plans(id, name, price, student_price, duration_days)').single();
-  if (error) return res.status(error.code === 'PGRST116' ? 404 : 400).json({ error: error.message });
+  const { data, error } = await supabaseAdmin
+    .from('memberships')
+    .update(updates)
+    .eq('id', membershipId)
+    .eq('member_id', req.params.id)
+    .select(
+      'id, plan_id, start_date, end_date, status, coach_addon_amount, membership_plans(id, name, price, student_price, duration_days)',
+    )
+    .single();
+  if (error)
+    return res.status(error.code === 'PGRST116' ? 404 : 400).json({ error: error.message });
   res.json(data);
 });
 
 router.delete('/users/:id', requireAuth, requireAdmin, async (req, res) => {
-  if (req.params.id === req.user.id) return res.status(400).json({ error: 'You cannot delete your own account.' });
-  const { data: target, error: targetError } = await supabaseAdmin.from('profiles').select('id, role').eq('id', req.params.id).single();
+  if (req.params.id === req.user.id)
+    return res.status(400).json({ error: 'You cannot delete your own account.' });
+  const { data: target, error: targetError } = await supabaseAdmin
+    .from('profiles')
+    .select('id, role')
+    .eq('id', req.params.id)
+    .single();
   if (targetError || !target) return res.status(404).json({ error: 'User not found.' });
   const [memberships, payments] = await Promise.all([
-    supabaseAdmin.from('memberships').select('id', { count: 'exact', head: true }).eq('member_id', req.params.id),
-    supabaseAdmin.from('payments').select('id', { count: 'exact', head: true }).eq('member_id', req.params.id),
+    supabaseAdmin
+      .from('memberships')
+      .select('id', { count: 'exact', head: true })
+      .eq('member_id', req.params.id),
+    supabaseAdmin
+      .from('payments')
+      .select('id', { count: 'exact', head: true })
+      .eq('member_id', req.params.id),
   ]);
-  if (memberships.error || payments.error) return res.status(500).json({ error: 'Could not verify account dependencies.' });
+  if (memberships.error || payments.error)
+    return res.status(500).json({ error: 'Could not verify account dependencies.' });
   if ((memberships.count || 0) > 0 || (payments.count || 0) > 0) {
-    return res.status(409).json({ error: 'This account has membership or payment history. Disable it instead to preserve gym records.' });
+    return res
+      .status(409)
+      .json({
+        error:
+          'This account has membership or payment history. Disable it instead to preserve gym records.',
+      });
   }
   await supabaseAdmin.from('audit_log').insert({
     actor_id: req.user.id,
@@ -347,13 +494,26 @@ router.post('/users/:id/password', requireAuth, requireAdmin, async (req, res) =
 
 router.post('/users/:id/password-reset', requireAuth, requireAdmin, async (req, res, next) => {
   try {
-    if (req.params.id === req.user.id) return res.status(400).json({ error: 'Use the self-service password reset flow for your own account.' });
-    const { data: target, error: targetError } = await supabaseAdmin.from('profiles').select('email').eq('id', req.params.id).single();
-    if (targetError || !target?.email) return res.status(404).json({ error: 'User email not found.' });
-    const { error } = await supabaseAdmin.auth.admin.generateLink({ type: 'recovery', email: target.email });
+    if (req.params.id === req.user.id)
+      return res
+        .status(400)
+        .json({ error: 'Use the self-service password reset flow for your own account.' });
+    const { data: target, error: targetError } = await supabaseAdmin
+      .from('profiles')
+      .select('email')
+      .eq('id', req.params.id)
+      .single();
+    if (targetError || !target?.email)
+      return res.status(404).json({ error: 'User email not found.' });
+    const { error } = await supabaseAdmin.auth.admin.generateLink({
+      type: 'recovery',
+      email: target.email,
+    });
     if (error) return next(error);
     res.json({ ok: true });
-  } catch (error) { next(error); }
+  } catch (error) {
+    next(error);
+  }
 });
 
 export default router;
