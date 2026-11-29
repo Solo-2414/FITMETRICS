@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import styles from "./AdminChurnAnalytics.module.css";
 import InlineError from "../../components/ui/InlineError";
 import { api } from "../../lib/api";
+import { formatManilaDate } from "../../lib/formatters";
 import { buildBarOptions } from "../../lib/chartDefaults";
 import {
     SkeletonChart,
@@ -11,117 +12,6 @@ import {
 } from "../../components/ui/Skeleton";
 import { toastError, useToast } from "../../components/ui/toast/useToast";
 import AdminPredictiveAnalytics from "./AdminPredictiveAnalytics";
-
-const CHURN_MOCK = [
-    {
-        member_id: "mock-1",
-        full_name: "Mika Santos",
-        plan_name: "Premium 12 Months",
-        exit_date: "2026-11-18",
-        exit_reason: "Expiring plan",
-        segment: "churned",
-        risk: "High",
-        last_visit_date: "2026-11-12",
-        net_value: 4800,
-        campaign: "12-Month Retention Offer",
-    },
-    {
-        member_id: "mock-2",
-        full_name: "Jerome Cruz",
-        plan_name: "Monthly Unlimited",
-        exit_date: "2026-11-09",
-        exit_reason: "Payment lapse",
-        segment: "churned",
-        risk: "High",
-        last_visit_date: "2026-10-28",
-        net_value: 2200,
-        campaign: "Payment Recovery",
-    },
-    {
-        member_id: "mock-3",
-        full_name: "Andrea Reyes",
-        plan_name: "Student 6 Months",
-        exit_date: "2026-10-26",
-        exit_reason: "Low visit frequency",
-        segment: "churned",
-        risk: "Medium",
-        last_visit_date: "2026-10-06",
-        net_value: 2100,
-        campaign: "Class Pass Re-entry",
-    },
-    {
-        member_id: "mock-4",
-        full_name: "Bryan Lopez",
-        plan_name: "Premium 12 Months",
-        exit_date: "2026-10-14",
-        exit_reason: "Moved away",
-        segment: "churned",
-        risk: "Medium",
-        last_visit_date: "2026-09-30",
-        net_value: 5200,
-        campaign: "Win-back 30% Discount",
-    },
-    {
-        member_id: "mock-5",
-        full_name: "Nica Mendoza",
-        plan_name: "Monthly Unlimited",
-        exit_date: "2026-09-22",
-        exit_reason: "Schedule conflict",
-        segment: "churned",
-        risk: "Low",
-        last_visit_date: "2026-09-10",
-        net_value: 2400,
-        campaign: "Weekend Access Promo",
-    },
-    {
-        member_id: "mock-6",
-        full_name: "Luis Garcia",
-        plan_name: "Premium 12 Months",
-        exit_date: null,
-        exit_reason: null,
-        segment: "staying",
-        risk: "Low",
-        last_visit_date: "2026-11-27",
-        net_value: 7800,
-        campaign: "Loyalty Reward",
-    },
-    {
-        member_id: "mock-7",
-        full_name: "Camille Torres",
-        plan_name: "Student 6 Months",
-        exit_date: null,
-        exit_reason: null,
-        segment: "staying",
-        risk: "Low",
-        last_visit_date: "2026-11-26",
-        net_value: 3600,
-        campaign: "Student Referral",
-    },
-    {
-        member_id: "mock-8",
-        full_name: "Paolo Ramos",
-        plan_name: "Monthly Unlimited",
-        exit_date: null,
-        exit_reason: null,
-        segment: "inactive",
-        risk: "High",
-        last_visit_date: "2026-10-10",
-        net_value: 2400,
-        campaign: "14-Day Comeback",
-    },
-    {
-        member_id: "mock-9",
-        full_name: "Aileen Villanueva",
-        plan_name: "Premium 12 Months",
-        exit_date: null,
-        exit_reason: null,
-        segment: "inactive",
-        risk: "Medium",
-        last_visit_date: "2026-10-30",
-        net_value: 6900,
-        campaign: "Personal Training Check-in",
-    },
-];
 
 const CHURN_HISTORY = [
     {
@@ -432,15 +322,11 @@ export default function AdminChurnAnalytics() {
                           : "Low",
                 exit_date: null,
                 exit_reason: null,
-                net_value: Number(member.membership_value ?? 2400),
-                campaign:
-                    member.days_inactive >= 14
-                        ? "14-Day Comeback"
-                        : "Loyalty Reward",
             }));
-        return [...CHURN_MOCK, ...backendRows];
+        return backendRows;
     }, [members]);
 
+    const dateSortKey = segment === "churned" ? "exit_date" : "last_visit_date";
     const filteredMembers = useMemo(() => {
         const query = searchQuery.trim().toLowerCase();
         const rows = combinedMembers
@@ -464,8 +350,15 @@ export default function AdminChurnAnalytics() {
                     member.exit_reason === reasonFilter,
             );
         return [...rows].sort((a, b) => {
-            const aValue = a[sortKey] ?? "";
-            const bValue = b[sortKey] ?? "";
+            const aValue = a[sortKey];
+            const bValue = b[sortKey];
+            const aMissing =
+                aValue === null || aValue === undefined || aValue === "";
+            const bMissing =
+                bValue === null || bValue === undefined || bValue === "";
+            if (aMissing && bMissing) return 0;
+            if (aMissing) return 1;
+            if (bMissing) return -1;
             const result =
                 typeof aValue === "number"
                     ? aValue - bValue
@@ -488,8 +381,19 @@ export default function AdminChurnAnalytics() {
             setSortDirection((value) => (value === "asc" ? "desc" : "asc"));
         else {
             setSortKey(key);
-            setSortDirection("asc");
+            setSortDirection(
+                key === "exit_date" || key === "last_visit_date"
+                    ? "desc"
+                    : "asc",
+            );
         }
+    };
+
+    const selectSegment = (value) => {
+        setSegment(value);
+        setSortKey(value === "churned" ? "exit_date" : "last_visit_date");
+        setSortDirection("desc");
+        setPage(1);
     };
 
     const chartData = useMemo(
@@ -997,7 +901,8 @@ export default function AdminChurnAnalytics() {
                             <div>
                                 <div className="d-flex align-items-center gap-3">
                                     <h4 className={styles.panelTitle}>
-                                        Members Who Haven't Visited in 14+ Days
+                                        Members Who Haven't Visited within 14
+                                        Days or More
                                     </h4>
                                     <span className={styles.totalBadge}>
                                         {stats?.inactive14 ?? "..."} Total
@@ -1077,10 +982,7 @@ export default function AdminChurnAnalytics() {
                                         : ""
                                 }
                                 type="button"
-                                onClick={() => {
-                                    setSegment("churned");
-                                    setPage(1);
-                                }}
+                                onClick={() => selectSegment("churned")}
                             >
                                 Churned / Did Not Renew
                             </button>
@@ -1091,10 +993,7 @@ export default function AdminChurnAnalytics() {
                                         : ""
                                 }
                                 type="button"
-                                onClick={() => {
-                                    setSegment("staying");
-                                    setPage(1);
-                                }}
+                                onClick={() => selectSegment("staying")}
                             >
                                 Staying
                             </button>
@@ -1105,10 +1004,7 @@ export default function AdminChurnAnalytics() {
                                         : ""
                                 }
                                 type="button"
-                                onClick={() => {
-                                    setSegment("inactive");
-                                    setPage(1);
-                                }}
+                                onClick={() => selectSegment("inactive")}
                             >
                                 Inactive
                             </button>
@@ -1219,15 +1115,13 @@ export default function AdminChurnAnalytics() {
                                                     : ""}
                                             </th>
                                             <th
-                                                onClick={() =>
-                                                    changeSort("exit_date")
-                                                }
+                                                onClick={() => changeSort(dateSortKey)}
                                                 role="button"
                                             >
                                                 {segment === "churned"
                                                     ? "EXIT DATE"
                                                     : "LAST VISITED"}{" "}
-                                                {sortKey === "exit_date"
+                                                {sortKey === dateSortKey
                                                     ? sortDirection === "asc"
                                                         ? "↑"
                                                         : "↓"
@@ -1317,14 +1211,14 @@ export default function AdminChurnAnalytics() {
                                                     <td>
                                                         {segment === "churned"
                                                             ? member.exit_date
-                                                                ? new Date(
-                                                                      `${member.exit_date}T00:00:00`,
-                                                                  ).toLocaleDateString()
+                                                                ? formatManilaDate(
+                                                                      member.exit_date,
+                                                                  )
                                                                 : "—"
                                                             : member.last_visit_date
-                                                              ? new Date(
-                                                                    `${member.last_visit_date}T00:00:00`,
-                                                                ).toLocaleDateString()
+                                                              ? formatManilaDate(
+                                                                    member.last_visit_date,
+                                                                )
                                                               : "No visit recorded"}
                                                     </td>
                                                     <td>
@@ -1367,18 +1261,6 @@ export default function AdminChurnAnalytics() {
                                                                 member.member_id
                                                             }
                                                             onClick={async () => {
-                                                                if (
-                                                                    String(
-                                                                        member.member_id,
-                                                                    ).startsWith(
-                                                                        "mock-",
-                                                                    )
-                                                                ) {
-                                                                    toast.success(
-                                                                        `${member.campaign} triggered for ${member.full_name}.`,
-                                                                    );
-                                                                    return;
-                                                                }
                                                                 setSending(
                                                                     member.member_id,
                                                                 );
@@ -1410,7 +1292,7 @@ export default function AdminChurnAnalytics() {
                                                             }}
                                                         >
                                                             <i className="fa-regular fa-bullhorn"></i>{" "}
-                                                            {member.campaign}
+                                                            Send reminder
                                                         </button>
                                                     </td>
                                                 </tr>

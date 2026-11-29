@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import styles from "./AdminPredictiveAnalytics.module.css";
 import InlineError from "../../components/ui/InlineError";
 import { api } from "../../lib/api";
+import { formatManilaDate } from "../../lib/formatters";
 import { buildBarOptions } from "../../lib/chartDefaults";
 import { SkeletonChart, SkeletonKpiCards, SkeletonTable } from "../../components/ui/Skeleton";
 import { toastError, useToast } from "../../components/ui/toast/useToast";
@@ -357,7 +358,7 @@ export default function AdminPredictiveAnalytics() {
                                 <tbody>
                                     {visibleRenewals.map((member) => {
                                         const days = Math.max(0, Math.ceil((new Date(member.end_date) - new Date()) / 86400000));
-                                        return <tr key={member.member_id}><td><div className="d-flex align-items-center gap-3"><div className={styles.avatarSecondary}>{(member.full_name || "Member").split(" ").map((part) => part[0]).join("").slice(0, 2)}</div><div><strong className="d-block text-white mb-1">{member.full_name || "Member"}</strong><span className={styles.memberSince}>{member.email || "No email"}</span></div></div></td><td className="text-white">{member.membership_plans?.name || "Membership"}</td><td className="text-white">{new Date(member.end_date).toLocaleDateString()}</td><td><span className={days <= 3 ? styles.badgeDanger : styles.badgeWarning}>In {days} days</span></td><td><button className={styles.btnActionOutline} disabled={sending === member.member_id} onClick={() => sendReminder(member.member_id)}><i className="fa-regular fa-envelope"></i>{" "}{sending === member.member_id ? "Sending..." : "Send Email Reminder"}</button></td></tr>;
+                                        return <tr key={member.member_id}><td><div className="d-flex align-items-center gap-3"><div className={styles.avatarSecondary}>{(member.full_name || "Member").split(" ").map((part) => part[0]).join("").slice(0, 2)}</div><div><strong className="d-block text-white mb-1">{member.full_name || "Member"}</strong><span className={styles.memberSince}>{member.email || "No email"}</span></div></div></td><td className="text-white">{member.membership_plans?.name || "Membership"}</td><td className="text-white">{formatManilaDate(member.end_date)}</td><td><span className={days <= 3 ? styles.badgeDanger : styles.badgeWarning}>In {days} days</span></td><td><button className={styles.btnActionOutline} disabled={sending === member.member_id} onClick={() => sendReminder(member.member_id)}><i className="fa-regular fa-envelope"></i>{" "}{sending === member.member_id ? "Sending..." : "Send Email Reminder"}</button></td></tr>;
                                     })}
                                     {prediction && !filteredRenewals.length && <tr><td colSpan="5" className="text-center text-secondary py-4">No memberships match the selected filters.</td></tr>}
                                 </tbody>

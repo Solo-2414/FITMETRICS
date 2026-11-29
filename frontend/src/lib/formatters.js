@@ -1,5 +1,10 @@
 const MANILA_TIME_ZONE = "Asia/Manila";
 
+export const capitalizeFirstLetter = (value) => {
+    const text = String(value ?? "");
+    return text ? `${text.charAt(0).toUpperCase()}${text.slice(1)}` : text;
+};
+
 export const formatManilaDate = (value) => {
     const date =
         typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)

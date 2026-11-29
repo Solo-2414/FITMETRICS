@@ -23,6 +23,25 @@ const formatOperationalTime = (value) => {
     if (!Number.isInteger(hour) || hour < 0 || hour > 23) return value;
     return `${hour % 12 || 12}:${minutePart.slice(0, 2).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`;
 };
+const manilaDateFormatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Manila",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+});
+const manilaTimeFormatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Manila",
+    hour: "numeric",
+    minute: "2-digit",
+});
+const formatManilaDateTime = (value) => {
+    const date = new Date(value);
+    return `${manilaDateFormatter.format(date)}, ${manilaTimeFormatter.format(date)}`;
+};
+const capitalizeWords = (value) =>
+    value
+        .replaceAll("_", " ")
+        .replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
 const formatManilaDate = (value) => new Intl.DateTimeFormat("en-PH", {
     timeZone: "Asia/Manila",
     dateStyle: "medium",
@@ -463,9 +482,10 @@ export default function AdminDashboard() {
                         <div className="d-flex justify-content-end mt-3">
                             <Link
                                 to="/admin/reports"
-                                className={`${styles.btnLink} ${styles.reportsLink}`}
+                                className={`${styles.btnLink} ${styles.reportsLinkUnderline}`}
                             >
-                                View reports
+                                View Reports{" "}
+                                <i className="fa-solid fa-arrow-right"></i>
                             </Link>
                         </div>
                     </div>
@@ -532,8 +552,8 @@ export default function AdminDashboard() {
                                     {notifications.map((item) => (
                                         <tr key={item.id}>
                                             <td><strong className="text-white">{item.title}</strong></td>
-                                            <td>{item.type}</td>
-                                            <td>{new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", dateStyle: "short", timeStyle: "short" }).format(new Date(item.created_at))}</td>
+                                            <td>{capitalizeWords(item.type)}</td>
+                                            <td>{formatManilaDateTime(item.created_at)}</td>
                                             <td><button type="button" className={styles.tableAction} onClick={() => markNotificationRead(item)} disabled={Boolean(item.read_at)}>{item.read_at ? "Read" : "Mark read"}</button></td>
                                         </tr>
                                     ))}
@@ -574,9 +594,9 @@ export default function AdminDashboard() {
                                     {(dashboard?.recentActivity || []).map((item) => (
                                         <tr key={item.id}>
                                             <td><strong className="text-white">{item.actorName}</strong></td>
-                                            <td>{item.action.replaceAll("_", " ")}</td>
-                                            <td>{item.entity_type}{item.entity_id ? ` · ${item.entity_id.slice(0, 8)}` : ""}</td>
-                                            <td>{new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", dateStyle: "short", timeStyle: "short" }).format(new Date(item.created_at))}</td>
+                                            <td>{capitalizeWords(item.action)}</td>
+                                            <td>{capitalizeWords(item.entity_type)}{item.entity_id ? ` · ${item.entity_id.slice(0, 8)}` : ""}</td>
+                                            <td>{formatManilaDateTime(item.created_at)}</td>
                                             <td><span className={styles.statusCompleted}>Recorded</span></td>
                                         </tr>
                                     ))}
@@ -621,7 +641,7 @@ export default function AdminDashboard() {
                             <i className="fa-regular fa-circle-check text-success"></i>
                             <span>
                                 {settings?.floor_capacity && dashboard?.today?.openVisits >= settings.floor_capacity ? "Gym capacity is full" : "Gym capacity comfortable"}{" "}
-                                <strong>({dashboard?.today?.openVisits ?? 0}/{settings?.floor_capacity ?? "..."} active)</strong> ·
+                                <strong>({dashboard?.today?.openVisits ?? 0}/{dashboard?.activeMembers ?? "..."} active)</strong> ·
                                 {dashboard?.today?.openVisits ?? 0} on floor / {dashboard?.activeMembers ?? "..."} active gym members · Live attendance flow from today's recorded check-ins
                             </span>
                         </div>

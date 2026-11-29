@@ -1,6 +1,7 @@
 import { Bar } from "react-chartjs-2";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../lib/api";
+import { capitalizeFirstLetter } from "../../lib/formatters";
 import { buildBarOptions } from "../../lib/chartDefaults";
 import { SkeletonChart, SkeletonKpiCards, SkeletonTable } from "../../components/ui/Skeleton";
 import styles from "./AdminAttendanceAnalysis.module.css";
@@ -155,7 +156,7 @@ export default function AdminAttendanceAnalysis() {
                             <table className={`table ${styles.customTable}`}>
                                 <thead><tr><th>MEMBER NAME</th><th>MEMBERSHIP PLAN</th><th>TIME IN</th><th>RECORDED BY</th><th className="text-end">STATUS</th></tr></thead>
                                 <tbody>
-                                    {records.map((row) => <tr key={row.id}><td><div className="d-flex align-items-center gap-3"><div className={styles.avatar}>{initials(row.member_name)}</div><div><strong className="d-block text-white mb-1">{row.member_name}</strong><span className={styles.memberId}>{row.member_id ? `Member ${row.member_id.slice(0, 8)}` : "Walk-in guest"}</span></div></div></td><td><span className={styles.planBadgeOutline}>{row.plan_name}</span></td><td className="text-white fw-bold">{formatTime(row.check_in_at)}</td><td><span className="d-flex align-items-center gap-2"><span className={styles.dotGreen}></span>{row.recorded_by_name}</span></td><td className="text-end text-secondary">{row.status}</td></tr>)}
+                                    {records.map((row) => <tr key={row.id}><td><div className="d-flex align-items-center gap-3"><div className={styles.avatar}>{initials(row.member_name)}</div><div><strong className="d-block text-white mb-1">{row.member_name}</strong><span className={styles.memberId}>{row.member_id ? `Member ${row.member_id.slice(0, 8)}` : "Walk-in guest"}</span></div></div></td><td><span className={styles.planBadgeOutline}>{row.plan_name}</span></td><td className="text-white fw-bold">{formatTime(row.check_in_at)}</td><td><span className="d-flex align-items-center gap-2"><span className={styles.dotGreen}></span>{row.recorded_by_name}</span></td><td className="text-end text-secondary">{capitalizeFirstLetter(row.status)}</td></tr>)}
                                 </tbody>
                             </table>
                         </div>}
