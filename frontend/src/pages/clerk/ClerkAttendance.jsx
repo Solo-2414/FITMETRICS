@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { attendanceMethodLabel } from "../../lib/attendanceMethod";
+import { formatDurationMinutes } from "../../lib/formatters";
 import { useToast } from "../../components/ui/toast/useToast";
 import { useConfirm } from "../../components/ui/toast/useConfirm";
 import InlineError from "../../components/ui/InlineError";
@@ -598,7 +599,9 @@ export default function ClerkAttendance() {
                                             <td>
                                                 {row.duration_minutes == null
                                                     ? "—"
-                                                    : `${row.duration_minutes} min`}
+                                                    : formatDurationMinutes(
+                                                          row.duration_minutes,
+                                                      )}
                                             </td>
                                         </tr>
                                     ))}

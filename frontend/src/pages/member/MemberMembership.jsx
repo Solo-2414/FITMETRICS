@@ -3,6 +3,7 @@ import MemberLayout from "../../components/member/MemberLayout";
 import styles from "./MemberMembership.module.css";
 import InlineError from "../../components/ui/InlineError";
 import { api } from "../../lib/api";
+import { formatManilaDate } from "../../lib/formatters";
 import { SkeletonMemberMembership } from "../../components/ui/Skeleton";
 
 const MEMBERSHIP_PLANS = [
@@ -176,9 +177,7 @@ export default function MemberMembership() {
                                     </span>
                                     <span className={styles.validityBadge}>
                                         {current
-                                            ? `${current.status} · Valid until ${new Date(
-                                                  current.end_date,
-                                              ).toLocaleDateString()}`
+                                            ? `${current.status.charAt(0).toUpperCase()}${current.status.slice(1)} · Valid until ${formatManilaDate(current.end_date)}`
                                             : "Loading membership..."}
                                     </span>
                                 </div>

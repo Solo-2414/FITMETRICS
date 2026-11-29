@@ -71,8 +71,11 @@ export default function ClerkDashboard() {
                     </p>
                 </div>
                 <div className={styles.timeBadge}>
-                    <i className="fa-regular fa-clock text-secondary"></i>{" "}
-                    <span>{manilaDateFormatter.format(now)}<br /><strong className={styles.shiftText}>{manilaTimeFormatter.format(now)}</strong></span>
+                    <i className="fa-regular fa-calendar"></i>{" "}
+                    {manilaDateFormatter.format(now)}{" "}
+                    <span className={styles.dashboardClockTime}>
+                        {manilaTimeFormatter.format(now)}
+                    </span>
                 </div>
             </div>
 

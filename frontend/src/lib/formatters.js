@@ -1,0 +1,28 @@
+const MANILA_TIME_ZONE = "Asia/Manila";
+
+export const formatManilaDate = (value) => {
+    const date =
+        typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
+            ? new Date(`${value}T12:00:00+08:00`)
+            : new Date(value);
+
+    return new Intl.DateTimeFormat("en-US", {
+        timeZone: MANILA_TIME_ZONE,
+        month: "long",
+        day: "numeric",
+        year: "numeric",
+    }).format(date);
+};
+
+export const formatDurationMinutes = (value) => {
+    const totalMinutes = Math.max(0, Math.floor(Number(value) || 0));
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    const hourText = hours ? `${hours} hr${hours === 1 ? "" : "s"}` : "";
+    const minuteText = minutes
+        ? `${minutes} min${minutes === 1 ? "" : "s"}`
+        : "";
+
+    if (hourText && minuteText) return `${hourText} and ${minuteText}`;
+    return hourText || minuteText || "0 min";
+};

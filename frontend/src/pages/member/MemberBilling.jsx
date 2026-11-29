@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from "react";
 import MemberLayout from "../../components/member/MemberLayout";
 import styles from "./MemberBilling.module.css";
 import { api } from "../../lib/api";
+import { formatManilaDate } from "../../lib/formatters";
 import { SkeletonMemberBilling } from "../../components/ui/Skeleton";
 import InlineError from "../../components/ui/InlineError";
 import { useToast } from "../../components/ui/toast/useToast";
@@ -619,7 +620,7 @@ export default function MemberBilling() {
             : Number(membership?.balance || 0);
 
     const nextDate = membership?.end_date
-        ? new Date(membership.end_date).toLocaleDateString()
+        ? formatManilaDate(membership.end_date)
         : "...";
 
     const getDaysRemainingText = (expirationDate) => {

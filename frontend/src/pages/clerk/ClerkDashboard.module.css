@@ -552,3 +552,9 @@
     border-color: var(--header-text-color);
     color: var(--header-text-color);
 }
+
+/* added for Admin dashboard clock match */
+.dashboardClockTime {
+    color: var(--green-color);
+    font-weight: 600;
+}

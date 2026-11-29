@@ -2,6 +2,10 @@ import { useEffect, useState } from "react";
 import MemberLayout from "../../components/member/MemberLayout";
 import { api, getFriendlyError } from "../../lib/api";
 import { attendanceMethodLabel } from "../../lib/attendanceMethod";
+import {
+    formatDurationMinutes,
+    formatManilaDate,
+} from "../../lib/formatters";
 import { useToast } from "../../components/ui/toast/useToast";
 import styles from "./MemberAttendance.module.css";
 import { SkeletonMemberAttendance } from "../../components/ui/Skeleton";
@@ -55,7 +59,16 @@ export default function MemberAttendance() {
 
     const duration = (row) =>
         row.check_out_at
-            ? `${Math.max(1, Math.round((new Date(row.check_out_at) - new Date(row.check_in_at)) / 60000))} mins`
+            ? formatDurationMinutes(
+                  Math.max(
+                      1,
+                      Math.round(
+                          (new Date(row.check_out_at) -
+                              new Date(row.check_in_at)) /
+                              60000,
+                      ),
+                  ),
+              )
             : "In gym";
 
     // Set of visited dates YYYY-MM-DD
@@ -131,7 +144,7 @@ export default function MemberAttendance() {
 
         const rowsHtml = attendance.map((row) => `
             <tr>
-                <td style="padding:8px 12px; border-bottom:1px solid #e2e8f0;">${new Date(row.check_in_at).toLocaleDateString()}</td>
+                <td style="padding:8px 12px; border-bottom:1px solid #e2e8f0;">${formatManilaDate(row.check_in_at)}</td>
                 <td style="padding:8px 12px; border-bottom:1px solid #e2e8f0;">${formatTime(row.check_in_at)}</td>
                 <td style="padding:8px 12px; border-bottom:1px solid #e2e8f0;">${formatTime(row.check_out_at)}</td>
                 <td style="padding:8px 12px; border-bottom:1px solid #e2e8f0;">${duration(row)}</td>
@@ -162,7 +175,7 @@ export default function MemberAttendance() {
                 <div class="stats-box">
                     <div><strong>Total Visits:</strong> ${totalVisits}</div>
                     <div><strong>Active Days:</strong> ${activeDays}</div>
-                    <div><strong>Export Date:</strong> ${new Date().toLocaleDateString()}</div>
+                    <div><strong>Export Date:</strong> ${formatManilaDate(new Date())}</div>
                 </div>
                 <table>
                     <thead>
@@ -406,7 +419,7 @@ export default function MemberAttendance() {
                         <tbody>
                             {attendance.map((row) => (
                                 <tr key={row.id}>
-                                    <td><i className="fa-regular fa-calendar me-1"></i>{new Date(row.check_in_at).toLocaleDateString()}</td>
+                                    <td><i className="fa-regular fa-calendar me-1"></i>{formatManilaDate(row.check_in_at)}</td>
                                     <td>{formatTime(row.check_in_at)}</td>
                                     <td>{formatTime(row.check_out_at)}</td>
                                     <td>{duration(row)}</td>
