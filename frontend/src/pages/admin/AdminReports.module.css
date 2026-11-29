@@ -478,3 +478,274 @@
 .btnActionLink:hover {
     color: var(--header-text-color);
 }
+
+/* added for reports feedback */
+.periodControls {
+    display: grid;
+    grid-template-columns: minmax(150px, 180px) minmax(150px, 180px) minmax(150px, 180px) minmax(190px, 220px);
+    gap: 12px;
+    align-items: end;
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--card-stroke-color);
+}
+
+.periodControls .btnGenerate {
+    min-height: 42px;
+}
+
+.controlGroup {
+    min-width: 0;
+}
+
+.selectiveExport {
+    display: grid;
+    grid-template-columns: minmax(180px, 1fr) minmax(280px, 2fr) auto;
+    gap: 16px;
+    align-items: center;
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--card-bg-dark);
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 10px;
+}
+
+.exportCheckboxes {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(160px, 1fr));
+    gap: 8px 12px;
+}
+
+.exportCheckboxes label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-color);
+    font-size: 0.82rem;
+}
+
+.reportWorkspace {
+    margin-bottom: 24px;
+}
+
+.chartPanel {
+    background: var(--secondary-background-color);
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 12px;
+    padding: 20px;
+    height: 100%;
+}
+
+.reportChart {
+    height: 300px;
+    min-width: 0;
+    margin-top: 12px;
+}
+
+.doughnutChart {
+    height: 300px;
+    min-width: 0;
+    margin-top: 12px;
+}
+
+.reportFilters {
+    display: grid;
+    grid-template-columns: minmax(220px, 1.6fr) repeat(2, minmax(150px, 1fr));
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.reportFilters input,
+.reportFilters select {
+    width: 100%;
+    min-height: 40px;
+    background: var(--card-bg-dark);
+    border: 1px solid var(--card-stroke-color);
+    color: var(--header-text-color);
+    border-radius: 8px;
+    padding: 8px 10px;
+    outline: none;
+}
+
+.categoryBadge {
+    display: inline-block;
+    color: var(--primary-color);
+    background: rgba(56, 189, 248, 0.08);
+    border: 1px solid rgba(56, 189, 248, 0.16);
+    border-radius: 999px;
+    padding: 4px 8px;
+    font-size: 0.72rem;
+    white-space: nowrap;
+}
+
+.planText,
+.statusText {
+    display: block;
+}
+
+.statusText {
+    color: var(--text-color);
+    font-size: 0.72rem;
+    margin-top: 3px;
+}
+
+.customTable th[role="button"] {
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+@media (max-width: 991.98px) {
+    .periodControls {
+        grid-template-columns: repeat(2, minmax(150px, 1fr));
+    }
+
+    .selectiveExport {
+        grid-template-columns: 1fr;
+    }
+
+    .reportFilters {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .reportFilters input {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 575.98px) {
+    .periodControls,
+    .exportCheckboxes,
+    .reportFilters {
+        grid-template-columns: 1fr;
+    }
+
+    .reportFilters input {
+        grid-column: auto;
+    }
+
+    .periodControls .btnGenerate,
+    .selectiveExport .btnExportPrimary {
+        width: 100%;
+    }
+
+    .reportChart,
+    .doughnutChart {
+        height: 260px;
+    }
+}
+
+/* added for PDF and CSV selective exports */
+.selectiveExportButtons {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 180px;
+}
+
+@media (max-width: 575.98px) {
+    .selectiveExportButtons,
+    .selectiveExportButtons button {
+        width: 100%;
+    }
+}
+
+/* added for recent download audit filtering and pagination */
+.auditFilters {
+    display: grid;
+    grid-template-columns: minmax(220px, 1fr) 170px 140px;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.auditFilters input,
+.auditFilters select {
+    width: 100%;
+    min-height: 40px;
+    background: var(--card-bg-dark);
+    border: 1px solid var(--card-stroke-color);
+    color: var(--header-text-color);
+    border-radius: 8px;
+    padding: 8px 10px;
+    outline: none;
+}
+
+.auditFilters input:focus,
+.auditFilters select:focus {
+    border-color: var(--primary-color);
+}
+
+.auditPagination {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 16px;
+    color: var(--text-color);
+    font-size: 0.82rem;
+}
+
+.auditPagination > div {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.auditPagination button {
+    background: transparent;
+    border: 1px solid var(--card-stroke-color);
+    color: var(--text-color);
+    border-radius: 6px;
+    padding: 6px 12px;
+    cursor: pointer;
+}
+
+.auditPagination button:hover:not(:disabled) {
+    border-color: var(--primary-color);
+    color: var(--header-text-color);
+}
+
+.auditPagination button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+@media (max-width: 991.98px) {
+    .auditFilters {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .auditFilters input {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 575.98px) {
+    .auditFilters,
+    .auditPagination,
+    .auditPagination > div {
+        grid-template-columns: 1fr;
+        width: 100%;
+    }
+
+    .auditFilters {
+        display: grid;
+    }
+
+    .auditFilters input {
+        grid-column: auto;
+    }
+
+    .auditPagination {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .auditPagination > div {
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+    }
+
+    .auditPagination button {
+        width: 100%;
+    }
+}

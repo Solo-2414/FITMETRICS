@@ -615,7 +615,7 @@ export default function AdminSettings() {
                         </div>
                     </div>
                 </div>
-                <section className={`${styles.settingsCard} mt-4`}>
+                <section className={`${styles.settingsCard} mt-2`}>
                     <div className={styles.cardHeader}><h3 className={styles.cardTitle}>Business & receipts</h3><p className={styles.cardDesc}>Optional details used on payment receipts</p></div>
                     <div className="row g-3 p-4">
                         {[
@@ -629,38 +629,6 @@ export default function AdminSettings() {
                 </section>
             </form>}
 
-            <div
-                className={styles.systemFooterBanner}
-                data-aos="fade-up"
-                data-aos-delay="200"
-            >
-                <div className="d-flex align-items-center gap-3">
-                    <i className="fa-solid fa-certificate text-secondary fs-4"></i>
-                    <div>
-                        <h5
-                            className="text-white m-0 mb-1"
-                            style={{ fontSize: "0.9rem", fontWeight: "600" }}
-                        >
-                            Analyn's Fitness Gym — Operational Profile Verified
-                        </h5>
-                        <p
-                            className="text-secondary m-0"
-                            style={{ fontSize: "0.75rem" }}
-                        >
-                            San Jose Branch · Single Gym Tier · Fast local
-                            database sync active
-                        </p>
-                    </div>
-                </div>
-                <div className="d-flex gap-3">
-                    <span className={styles.badgeOutline}>
-                        Version {systemInfo?.version || "..."}
-                    </span>
-                    <span className={styles.badgeSuccessOutline}>
-                        All Systems Operational
-                    </span>
-                </div>
-            </div>
         </>
     );
 }

@@ -45,6 +45,40 @@ export default function AdminLayout({ children }) {
     const closingMinutes = Number(String(open[1] || "00:00").replace(":", ""));
     const isGymOpen = manilaMinutes >= openingMinutes && manilaMinutes < closingMinutes;
     const assistantEnabled = import.meta.env.VITE_ENABLE_ASSISTANT === "true";
+    const navSections = [
+        {
+            label: "Analytics",
+            items: [
+                { to: "/admin/dashboard", label: "Dashboard", icon: "fa-solid fa-border-all" },
+                { to: "/admin/churn-analytics", label: "Churn", icon: "fa-solid fa-chart-line" },
+                { to: "/admin/attendance-analysis", label: "Attendance Analysis", icon: "fa-solid fa-users-viewfinder" },
+                { to: "/admin/predictive-analytics", label: "Predictive Analytics", icon: "fa-solid fa-wand-magic-sparkles" },
+            ],
+        },
+        {
+            label: "Operations",
+            items: [
+                { to: "/admin/membership-plans", label: "Membership Plans", icon: "fa-regular fa-id-card" },
+                { to: "/admin/walk-in-customers", label: "Walk-In Customers", icon: "fa-solid fa-person-walking" },
+                { to: "/admin/announcements", label: "Announcements", icon: "fa-solid fa-bullhorn" },
+                { to: "/admin/video-tutorials", label: "Video Tutorials", icon: "fa-solid fa-circle-play" },
+            ],
+        },
+        {
+            label: "Settings",
+            items: [
+                { to: "/admin/manage-users", label: "Manage Users", icon: "fa-solid fa-users" },
+                { to: "/admin/settings", label: "Settings & Maintenance", icon: "fa-solid fa-gear" },
+            ],
+        },
+        {
+            label: "Reports / Tools",
+            items: [
+                { to: "/admin/reports", label: "Reports", icon: "fa-solid fa-chart-simple" },
+                ...(assistantEnabled ? [{ to: "/admin/assistant", label: "AI Assistant", icon: "fa-solid fa-robot" }] : []),
+            ],
+        },
+    ];
 
     return (
         <div className={styles.layoutWrapper}>
@@ -69,102 +103,22 @@ export default function AdminLayout({ children }) {
                 </div>
 
                 <nav className={styles.navMenu}>
-                    <Link
-                        to="/admin/dashboard"
-                        onClick={closeSidebar}
-                        className={`${styles.navItem} ${location.pathname === "/admin/dashboard" ? styles.active : ""}`}
-                    >
-                        <i className="fa-solid fa-border-all"></i>
-                        Dashboard
-                    </Link>
-                    <Link
-                        to="/admin/churn-analytics"
-                        onClick={closeSidebar}
-                        className={`${styles.navItem} ${location.pathname === "/admin/churn-analytics" ? styles.active : ""}`}
-                    >
-                        <i className="fa-solid fa-chart-line"></i>
-                        Churn Analytics
-                    </Link>
-                    <Link
-                        to="/admin/assistant"
-                        onClick={closeSidebar}
-                        className={`${styles.navItem} ${location.pathname === "/admin/assistant" ? styles.active : ""}`}
-                    >
-                        <i className="fa-solid fa-robot"></i>
-                        AI Assistant
-                    </Link>
-                    <Link
-                        to="/admin/predictive-analytics"
-                        onClick={closeSidebar}
-                        className={`${styles.navItem} ${location.pathname === "/admin/predictive-analytics" ? styles.active : ""}`}
-                    >
-                        <i className="fa-solid fa-wand-magic-sparkles"></i>
-                        Predictive Analytics
-                    </Link>
-                    <Link
-                        to="/admin/membership-plans"
-                        onClick={closeSidebar}
-                        className={`${styles.navItem} ${location.pathname === "/admin/membership-plans" ? styles.active : ""}`}
-                    >
-                        <i className="fa-regular fa-id-card"></i>
-                        Membership Plans
-                    </Link>
-                    <Link
-                        to="/admin/attendance-analysis"
-                        onClick={closeSidebar}
-                        className={`${styles.navItem} ${location.pathname === "/admin/attendance-analysis" ? styles.active : ""}`}
-                    >
-                        <i className="fa-solid fa-users-viewfinder"></i>
-                        Attendance Analysis
-                    </Link>
-                    <Link
-                        to="/admin/manage-users"
-                        onClick={closeSidebar}
-                        className={`${styles.navItem} ${location.pathname === "/admin/manage-users" ? styles.active : ""}`}
-                    >
-                        <i className="fa-solid fa-users"></i>
-                        Manage Users
-                    </Link>
-                    <Link
-                        to="/admin/reports"
-                        onClick={closeSidebar}
-                        className={`${styles.navItem} ${location.pathname === "/admin/reports" ? styles.active : ""}`}
-                    >
-                        <i className="fa-solid fa-chart-simple"></i>
-                        Reports
-                    </Link>
-                    <Link
-                        to="/admin/walk-in-customers"
-                        onClick={closeSidebar}
-                        className={`${styles.navItem} ${location.pathname === "/admin/walk-in-customers" ? styles.active : ""}`}
-                    >
-                        <i className="fa-solid fa-person-walking"></i>
-                        Walk-in Customers
-                    </Link>
-                    <Link
-                        to="/admin/announcements"
-                        onClick={closeSidebar}
-                        className={`${styles.navItem} ${location.pathname === "/admin/announcements" ? styles.active : ""}`}
-                    >
-                        <i className="fa-solid fa-bullhorn"></i>
-                        Announcements
-                    </Link>
-                    <Link
-                        to="/admin/video-tutorials"
-                        onClick={closeSidebar}
-                        className={`${styles.navItem} ${location.pathname === "/admin/video-tutorials" ? styles.active : ""}`}
-                    >
-                        <i className="fa-solid fa-circle-play"></i>
-                        Video Tutorials
-                    </Link>
-                    <Link
-                        to="/admin/settings"
-                        onClick={closeSidebar}
-                        className={`${styles.navItem} ${location.pathname === "/admin/settings" ? styles.active : ""}`}
-                    >
-                        <i className="fa-solid fa-gear"></i>
-                        Settings & Maintenance
-                    </Link>
+                    {navSections.map((section) => (
+                        <div className={styles.navSection} key={section.label}>
+                            <div className={styles.navSectionLabel}>{section.label}</div>
+                            {section.items.map((item) => (
+                                <Link
+                                    key={item.to}
+                                    to={item.to}
+                                    onClick={closeSidebar}
+                                    className={`${styles.navItem} ${location.pathname === item.to ? styles.active : ""}`}
+                                >
+                                    <i className={item.icon}></i>
+                                    {item.label}
+                                </Link>
+                            ))}
+                        </div>
+                    ))}
                 </nav>
 
                 <div className={styles.logoutWrapper}>

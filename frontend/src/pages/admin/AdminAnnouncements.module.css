@@ -547,3 +547,136 @@
     transform: translateY(-2px);
     box-shadow: 0 0 15px var(--glow-primary);
 }
+
+/* added for announcement filtering, pagination, and edit modal */
+.listFilters {
+    display: grid;
+    grid-template-columns: minmax(180px, 1fr) 150px 150px;
+    gap: 8px;
+    margin: -8px 0 16px;
+}
+.listFilters input,
+.listFilters select {
+    width: 100%;
+    min-height: 40px;
+    background: var(--card-bg-dark);
+    border: 1px solid var(--card-stroke-color);
+    color: var(--header-text-color);
+    border-radius: 8px;
+    padding: 8px 10px;
+}
+.pagination {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 10px;
+    margin-top: 16px;
+    color: var(--text-color);
+    font-size: 0.82rem;
+}
+.pagination button {
+    background: transparent;
+    border: 1px solid var(--card-stroke-color);
+    color: var(--text-color);
+    border-radius: 6px;
+    padding: 6px 12px;
+}
+.pagination button:disabled {
+    opacity: 0.45;
+}
+.scheduleGrid,
+.modalDateGrid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+.createOptions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 4px 0 14px;
+}
+.createOptions label,
+.modalCheck {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-color);
+    font-size: 0.78rem;
+}
+.createOptions input,
+.modalCheck input {
+    accent-color: var(--primary-color);
+}
+.createAction {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: var(--secondary-background-color);
+    padding-top: 10px;
+}
+.modalOverlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    background: rgba(5, 20, 36, 0.85);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+.modalContent {
+    width: 100%;
+    max-width: 620px;
+    max-height: 92vh;
+    overflow-y: auto;
+    background: var(--secondary-background-color);
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 12px;
+}
+.modalHeader,
+.modalFooter {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 18px 20px;
+    border-bottom: 1px solid var(--card-stroke-color);
+}
+.modalHeader h3 {
+    margin: 0;
+    color: var(--header-text-color);
+}
+.modalHeader button {
+    border: none;
+    background: transparent;
+    color: var(--text-color);
+    font-size: 1.5rem;
+}
+.modalBody {
+    padding: 20px;
+}
+.modalFooter {
+    justify-content: flex-end;
+    border-bottom: none;
+    border-top: 1px solid var(--card-stroke-color);
+    margin-top: 18px;
+    padding: 16px 0 0;
+}
+@media (max-width: 991.98px) {
+    .listFilters {
+        grid-template-columns: 1fr 1fr;
+    }
+    .listFilters input {
+        grid-column: 1 / -1;
+    }
+}
+@media (max-width: 575.98px) {
+    .listFilters,
+    .scheduleGrid,
+    .modalDateGrid,
+    .createOptions {
+        grid-template-columns: 1fr;
+    }
+}

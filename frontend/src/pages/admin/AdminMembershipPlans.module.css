@@ -489,3 +489,39 @@
 .btnPrimaryModal:hover {
     transform: translateY(-2px);
 }
+
+/* added for membership plan modal and tier action contrast */
+.checkboxLabel {
+    color: var(--header-text-color);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+.checkboxLabel input {
+    accent-color: var(--primary-color);
+}
+.tierEditButton {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-width: 72px;
+    background: transparent;
+    border: 1px solid var(--primary-color);
+    color: var(--primary-color);
+    border-radius: 7px;
+    padding: 7px 12px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 0.2s, color 0.2s, transform 0.2s;
+}
+.tierEditButton:hover,
+.tierEditButton:focus-visible {
+    background: var(--primary-color);
+    color: #051424;
+    transform: translateY(-1px);
+    outline: none;
+}

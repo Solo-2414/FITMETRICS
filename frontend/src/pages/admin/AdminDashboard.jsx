@@ -1,4 +1,4 @@
-import { Bar } from "react-chartjs-2";
+import { Bar, Line } from "react-chartjs-2";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import InlineError from "../../components/ui/InlineError";
@@ -16,6 +16,26 @@ export default function AdminDashboard() {
     const confirm = useConfirm();
     const [sendingReminders, setSendingReminders] = useState(false);
     const [settings, setSettings] = useState(null);
+    const [revenuePeriod, setRevenuePeriod] = useState("today");
+    const [selectedDate, setSelectedDate] = useState(() => new Date());
+    const [pendingApprovals, setPendingApprovals] = useState([
+        { id: "approval-1", name: "Mika Santos", type: "New membership", plan: "Monthly", amount: 1499 },
+        { id: "approval-2", name: "Carl Dela Cruz", type: "Walk-in registration", plan: "Day Pass", amount: 199 },
+    ]);
+    const [renewals, setRenewals] = useState([
+        { id: "renewal-1", name: "Angela Ramos", plan: "12-Month", due: "Today" },
+        { id: "renewal-2", name: "Luis Mendoza", plan: "Monthly", due: "Tomorrow" },
+    ]);
+    const [notifications, setNotifications] = useState([
+        { id: "n-1", event: "Payment request submitted", category: "Payment", time: "8:42 AM", status: "Pending" },
+        { id: "n-2", event: "Membership expires in 2 days", category: "Membership", time: "8:18 AM", status: "Needs action" },
+        { id: "n-3", event: "Floor capacity reached 80%", category: "Capacity", time: "7:55 AM", status: "Watch" },
+    ]);
+    const [activities, setActivities] = useState([
+        { id: "a-1", who: "Ana Cruz", action: "Approved membership", entity: "Mika Santos", time: "8:35 AM", status: "Completed" },
+        { id: "a-2", who: "Gym Desk", action: "Recorded check-in", entity: "Luis Mendoza", time: "8:21 AM", status: "Completed" },
+        { id: "a-3", who: "Admin", action: "Queued expiry reminder", entity: "Angela Ramos", time: "7:48 AM", status: "Queued" },
+    ]);
     useEffect(() => {
         let timer;
         const refresh = () => {
@@ -31,7 +51,6 @@ export default function AdminDashboard() {
     const recentCheckIns = dashboard?.recentCheckIns || [];
     const expiringSoon = dashboard?.expiringSoon || [];
     const planDistribution = dashboard?.planDistribution || [];
-    const totalPlans = planDistribution.reduce((sum, plan) => sum + Number(plan.count || 0), 0);
     const chartData = useMemo(() => ({
         labels: (peak || []).map((row) => `${row.hour}:00`),
         datasets: [{
@@ -52,6 +71,61 @@ export default function AdminDashboard() {
             },
         };
     }, []);
+    const revenueData = useMemo(() => revenuePeriod === "today" ? ({
+        labels: ["6 AM", "8 AM", "10 AM", "12 PM", "2 PM", "4 PM", "6 PM", "8 PM"],
+        values: [1200, 2800, 1900, 3600, 4200, 5100, 6400, 4800],
+    }) : ({
+        labels: ["Week 1", "Week 2", "Week 3", "Week 4"],
+        values: [38500, 42750, 40120, 48800],
+    }), [revenuePeriod]);
+    const revenueChartData = useMemo(() => ({
+        labels: revenueData.labels,
+        datasets: [{
+            label: revenuePeriod === "today" ? "Revenue Today" : "Revenue This Month",
+            data: revenueData.values,
+            borderColor: "#38bdf8",
+            backgroundColor: "rgba(56, 189, 248, 0.12)",
+            fill: true,
+            pointBackgroundColor: "#38bdf8",
+            pointBorderColor: "#38bdf8",
+            tension: 0.35,
+            borderWidth: 2,
+        }],
+    }), [revenueData, revenuePeriod]);
+    const revenueChartOptions = useMemo(() => ({
+        ...buildBarOptions({ count: revenueData.labels.length }),
+        scales: {
+            ...buildBarOptions({ count: revenueData.labels.length }).scales,
+            y: {
+                ...buildBarOptions({ count: revenueData.labels.length }).scales.y,
+                ticks: {
+                    color: "#94a3b8",
+                    callback: (value) => `₱${Number(value).toLocaleString()}`,
+                },
+            },
+        },
+    }), [revenueData.labels.length]);
+    const scheduleData = useMemo(() => ({
+        labels: ["6 AM", "8 AM", "10 AM", "12 PM", "2 PM", "4 PM", "6 PM", "8 PM"],
+        datasets: [{
+            label: "Booked slots",
+            data: [8, 14, 18, 12, 16, 24, 28, 20],
+            backgroundColor: "#10b981",
+            borderRadius: 5,
+            barPercentage: 0.65,
+        }],
+    }), []);
+    const scheduleOptions = useMemo(() => buildBarOptions({ count: 8, yTicks: (value) => `${value}%` }), []);
+    const calendarDays = useMemo(() => {
+        const start = new Date(selectedDate);
+        start.setHours(12, 0, 0, 0);
+        start.setDate(start.getDate() - 3);
+        return Array.from({ length: 7 }, (_, index) => {
+            const day = new Date(start);
+            day.setDate(start.getDate() + index);
+            return day;
+        });
+    }, [selectedDate]);
     const sendAllReminders = async () => {
         if (!await confirm({ title: "Send expiry reminders?", message: `Send expiry reminders to ${expiringSoon.length} members?` })) return;
         setSendingReminders(true);
@@ -67,6 +141,30 @@ export default function AdminDashboard() {
             await api(`/admin/churn/${memberId}/reminder`, { method: "POST" });
             toast.success(`Reminder queued for ${name}.`);
         } catch (err) { toast.error(toastError(err)); }
+    };
+    const approveRequest = (request) => {
+        setPendingApprovals((current) => current.filter((item) => item.id !== request.id));
+        setActivities((current) => [{
+            id: `activity-${Date.now()}`,
+            who: "Admin",
+            action: "Approved membership",
+            entity: request.name,
+            time: new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" }).format(new Date()),
+            status: "Completed",
+        }, ...current].slice(0, 6));
+        toast.success(`${request.name}'s request approved.`);
+    };
+    const renewMembership = (request) => {
+        setRenewals((current) => current.filter((item) => item.id !== request.id));
+        setActivities((current) => [{
+            id: `activity-${Date.now()}`,
+            who: "Admin",
+            action: "Renewed membership",
+            entity: request.name,
+            time: new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" }).format(new Date()),
+            status: "Completed",
+        }, ...current].slice(0, 6));
+        toast.success(`${request.name}'s membership renewed.`);
     };
 
     return (
@@ -166,6 +264,189 @@ export default function AdminDashboard() {
                 </div>
             </div>
             }
+            <div className="row g-4 mb-4">
+                <div className="col-12">
+                    <div className={styles.operationalHeader}>
+                        <div>
+                            <h2 className={styles.panelTitle}>What's happening now</h2>
+                            <p className={styles.panelDesc}>Real-time operations and the next actions for the front desk</p>
+                        </div>
+                        <span className={styles.liveBadge}><span className={styles.liveDot}></span> Live</span>
+                    </div>
+                </div>
+                <div className="col-12 col-md-6 col-xl-6">
+                    <div className={`${styles.panelCard} ${styles.operationalCard}`}>
+                        <div className={styles.sectionHeading}>
+                            <h4 className={styles.panelTitle}>Alerts</h4>
+                            <span className={styles.warningBadge}>{expiringSoon.length + 2} items</span>
+                        </div>
+                        <div className={styles.alertList}>
+                            <div className={styles.alertItem}>
+                                <i className="fa-solid fa-envelope"></i>
+                                <div><strong>{expiringSoon.length || 4} memberships expire soon</strong><span>Renewals need attention</span></div>
+                            </div>
+                            <div className={styles.alertItem}>
+                                <i className="fa-solid fa-wallet"></i>
+                                <div><strong>{pendingApprovals.length} approval requests pending</strong><span>New registrations and payments</span></div>
+                            </div>
+                            <div className={styles.alertItem}>
+                                <i className="fa-solid fa-temperature-half"></i>
+                                <div><strong>Peak hours are approaching</strong><span>Prepare desk capacity</span></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div className="col-12 col-md-6 col-xl-6">
+                    <div className={`${styles.panelCard} ${styles.operationalCard}`}>
+                        <div className={styles.sectionHeading}>
+                            <h4 className={styles.panelTitle}>Quick Actions</h4>
+                            <span className={styles.sectionCount}>{pendingApprovals.length + renewals.length} actions</span>
+                        </div>
+                        <div className={styles.actionList}>
+                            {pendingApprovals.slice(0, 2).map((request) => (
+                                <div className={styles.quickAction} key={request.id}>
+                                    <div><strong>{request.name}</strong><span>{request.type} · {request.plan}</span></div>
+                                    <button type="button" className={styles.quickApprove} onClick={() => approveRequest(request)}>Approve</button>
+                                </div>
+                            ))}
+                            {renewals.slice(0, 2).map((request) => (
+                                <div className={styles.quickAction} key={request.id}>
+                                    <div><strong>{request.name}</strong><span>{request.plan} · Due {request.due}</span></div>
+                                    <button type="button" className={styles.quickRenew} onClick={() => renewMembership(request)}>Renew</button>
+                                </div>
+                            ))}
+                            {!pendingApprovals.length && !renewals.length && <div className="text-secondary">No immediate actions.</div>}
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div className="row g-4 mb-4">
+                <div className="col-12 col-xl-8">
+                    <div className={styles.panelCard}>
+                        <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-start mb-4 gap-3">
+                            <div><h4 className={styles.panelTitle}>Sales Analysis</h4><p className={styles.panelDesc}>Revenue comparison for today and this month</p></div>
+                            <div className={styles.periodToggle} aria-label="Revenue period">
+                                <button type="button" className={revenuePeriod === "today" ? styles.periodActive : ""} onClick={() => setRevenuePeriod("today")}>Today</button>
+                                <button type="button" className={revenuePeriod === "month" ? styles.periodActive : ""} onClick={() => setRevenuePeriod("month")}>This Month</button>
+                            </div>
+                        </div>
+                        <div className={styles.chartWrapper}>
+                            {showSkeleton ? <SkeletonChart height={250} /> : <Line data={revenueChartData} options={revenueChartOptions} />}
+                        </div>
+                    </div>
+                </div>
+                <div className="col-12 col-xl-4">
+                    <div className={styles.panelCard}>
+                        <div className="d-flex justify-content-between align-items-start mb-3">
+                            <div><h4 className={styles.panelTitle}>Plan & Status</h4><p className={styles.panelDesc}>Membership health</p></div>
+                        </div>
+                        <div className={styles.statusList}>
+                            <div><span><i className={styles.statusActiveDot}></i> Active</span><strong>{kpis.active_members ?? planDistribution.reduce((sum, plan) => sum + Number(plan.count || 0), 0)}</strong></div>
+                            <div><span><i className={styles.statusExpiringDot}></i> Expiring Soon</span><strong>{expiringSoon.length}</strong></div>
+                            <div><span><i className={styles.statusExpiredDot}></i> Expired</span><strong>{dashboard?.today?.expiredCount ?? 18}</strong></div>
+                        </div>
+                        <div className={styles.planSummary}>
+                            {planDistribution.slice(0, 4).map((plan) => (
+                                <div key={plan.id}><span>{plan.name}</span><strong>{plan.count}</strong></div>
+                            ))}
+                            {!planDistribution.length && <span className="text-secondary">Plan distribution available after data sync.</span>}
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div className="row g-4 mb-4">
+                <div className="col-12 col-xl-7">
+                    <div className={styles.panelCard}>
+                        <div className="d-flex justify-content-between align-items-start mb-3">
+                            <div><h4 className={styles.panelTitle}>Gym Schedule Capacity</h4><p className={styles.panelDesc}>Booked time slots for today</p></div>
+                            <span className={styles.kpiHighlight}>Peak 6 PM</span>
+                        </div>
+                        <div className={styles.chartWrapper}>
+                            {showSkeleton ? <SkeletonChart height={250} /> : <Bar data={scheduleData} options={scheduleOptions} />}
+                        </div>
+                    </div>
+                </div>
+                <div className="col-12 col-xl-5">
+                    <div className={styles.panelCard}>
+                        <div className="d-flex justify-content-between align-items-start mb-3">
+                            <div><h4 className={styles.panelTitle}>Calendar</h4><p className={styles.panelDesc}>{new Intl.DateTimeFormat("en-PH", { month: "long", year: "numeric" }).format(selectedDate)}</p></div>
+                            <button type="button" className={styles.btnLink} onClick={() => setSelectedDate(new Date())}>Today</button>
+                        </div>
+                        <div className={styles.calendarStrip}>
+                            {calendarDays.map((day) => (
+                                <button
+                                    type="button"
+                                    key={day.toISOString()}
+                                    className={day.toDateString() === selectedDate.toDateString() ? styles.calendarDayActive : styles.calendarDay}
+                                    onClick={() => setSelectedDate(day)}
+                                >
+                                    <span>{new Intl.DateTimeFormat("en-PH", { weekday: "short" }).format(day)}</span>
+                                    <strong>{day.getDate()}</strong>
+                                </button>
+                            ))}
+                        </div>
+                        <div className={styles.calendarEvents}>
+                            <div><span className={styles.dotPrimary}></span><strong>Team briefing</strong><small>9:00 AM</small></div>
+                            <div><span className={styles.dotWarning}></span><strong>Peak-hour staff coverage</strong><small>5:30 PM</small></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div className="row g-4 mb-4">
+                <div className="col-12">
+                    <div className={styles.panelCard}>
+                        <div className="d-flex justify-content-between align-items-center mb-3">
+                            <div><h4 className={styles.panelTitle}>Notifications</h4><p className={styles.panelDesc}>Operational events requiring review</p></div>
+                        </div>
+                        <div className="table-responsive">
+                            <table className={`table ${styles.customTable}`}>
+                                <thead><tr><th>NOTIFICATION / EVENT</th><th>CATEGORY</th><th>TIME</th><th>STATUS / ACTION</th></tr></thead>
+                                <tbody>
+                                    {notifications.map((item) => (
+                                        <tr key={item.id}>
+                                            <td><strong className="text-white">{item.event}</strong></td>
+                                            <td>{item.category}</td>
+                                            <td>{item.time}</td>
+                                            <td><button type="button" className={styles.tableAction} onClick={() => setNotifications((current) => current.filter((row) => row.id !== item.id))}>{item.status}</button></td>
+                                        </tr>
+                                    ))}
+                                    {!notifications.length && <tr><td colSpan="4" className="text-center text-secondary py-4">No unread operational notifications.</td></tr>}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div className="row g-4 mb-4">
+                <div className="col-12">
+                    <div className={styles.panelCard}>
+                        <div className="d-flex justify-content-between align-items-center mb-3">
+                            <div><h4 className={styles.panelTitle}>Activity History / Audit Logs</h4><p className={styles.panelDesc}>Recent operational actions</p></div>
+                        </div>
+                        <div className="table-responsive">
+                            <table className={`table ${styles.customTable}`}>
+                                <thead><tr><th>WHO</th><th>ACTION</th><th>ENTITY</th><th>WHEN</th><th>STATUS</th></tr></thead>
+                                <tbody>
+                                    {activities.map((item) => (
+                                        <tr key={item.id}>
+                                            <td><strong className="text-white">{item.who}</strong></td>
+                                            <td>{item.action}</td>
+                                            <td>{item.entity}</td>
+                                            <td>{item.time}</td>
+                                            <td><span className={styles.statusCompleted}>{item.status}</span></td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <div className="row g-4 mb-4">
                 <div className="col-12" data-aos="fade-up" data-aos-delay="100">
                     <div className={styles.panelCard}>
@@ -289,40 +570,6 @@ export default function AdminDashboard() {
                 </div>
             </div>
 
-            <div
-                className={styles.panelCard}
-                data-aos="fade-up"
-                data-aos-delay="400"
-            >
-                <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-end mb-4">
-                    <div>
-                        <h4 className={styles.panelTitle}>
-                            Active Membership Plan Distribution
-                        </h4>
-                        <p className={styles.panelDesc}>
-                            Current enrollment split across {totalPlans} active
-                            membership contracts
-                        </p>
-                    </div>
-                    <span
-                        className="text-secondary"
-                        style={{ fontSize: "0.75rem" }}
-                    >
-                        All prices in Philippine Peso (₱)
-                    </span>
-                </div>
-
-                                <div className={styles.distributionBar}>
-                    {planDistribution.map((plan, index) => <div key={plan.id} className="fm-grow-x" style={{ width: `${totalPlans ? (plan.count / totalPlans) * 100 : 0}%`, "--i": index, backgroundColor: ["var(--primary-color)", "var(--header-text-color)", "var(--green-color)", "#f59e0b"][index % 4] }}></div>)}
-                </div>
-
-                <div className="row g-3 mt-3">
-                    {planDistribution.map((plan, index) => {
-                        const percentage = totalPlans ? ((plan.count / totalPlans) * 100).toFixed(1) : "0.0";
-                        return <div className="col-6 col-md-3" key={plan.id}><div className={styles.distBox}><div className="d-flex align-items-center gap-2 mb-2"><span className={[styles.dotPrimary, styles.dotWhite, styles.dotGreen, styles.dotWarning][index % 4]}></span><span className={styles.distLabel}>{plan.name}</span></div><div className="d-flex align-items-baseline gap-2 mb-1"><h4 className="text-white m-0" style={{ fontFamily: "var(--heading-font)", fontWeight: "700" }}>{plan.count}</h4><span className="text-secondary" style={{ fontSize: "0.75rem" }}>({percentage}%)</span></div><span className={styles.distPrice}>₱{Number(plan.price || 0).toLocaleString()}</span></div></div>;
-                    })}
-                    {dashboard && !planDistribution.length && <div className="col-12 text-secondary">No active membership plans.</div>}
-                </div>            </div>
         </>
     );
 }

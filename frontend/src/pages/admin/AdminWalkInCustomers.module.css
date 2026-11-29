@@ -18,4 +18,45 @@
 .visit { border-top:1px solid var(--card-stroke-color); padding:12px 0; display:flex; flex-direction:column; gap:4px; }
 /* added for admin walk-in workflow */
 .drawerBackdrop { position:fixed; inset:0; background:#0008; z-index:19; }
+.table thead,
+.table thead tr,
+.table thead th {
+    background: var(--card-bg-dark);
+    color: #94a3b8;
+}
+.table thead th {
+    border-bottom: 1px solid var(--card-stroke-color);
+}
+.table td,
+.table tbody td {
+    background: var(--secondary-background-color);
+    color: var(--text-color);
+    border-color: var(--card-stroke-color);
+}
+.table tbody tr:hover td {
+    background: var(--card-bg-dark);
+}
+.drawerHeader {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    padding-bottom: 16px;
+    margin-bottom: 18px;
+    border-bottom: 1px solid var(--card-stroke-color);
+}
+.drawerMeta {
+    color: var(--text-color);
+    margin: 6px 0 0;
+    font-size: 0.85rem;
+}
+.drawerTitle {
+    margin: 0;
+    color: var(--header-text-color);
+}
+.drawerSectionTitle {
+    color: var(--header-text-color);
+    font-size: 1rem;
+    margin: 0 0 10px;
+}
 @media (max-width: 576px) { .toolbar { flex-direction:column; } .panel { padding:12px; } }

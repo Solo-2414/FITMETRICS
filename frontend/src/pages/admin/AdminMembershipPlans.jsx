@@ -195,7 +195,7 @@ export default function AdminMembershipPlans() {
                                 <div className="d-flex justify-content-between align-items-center mb-1"><span className={styles.studentLabel}>Student Rate</span><span className={styles.studentPrice}>{plan.student_price == null ? "—" : `₱${Number(plan.student_price).toLocaleString()}`}</span></div>
                                 <p className={styles.studentDesc}>{plan.account_eligible ? "Available upon counter registration." : "No account required."}</p>
                             </div>
-                            <div className={styles.planFooter}><span className={styles.footerStat}>{plan.active ? "Active" : "Inactive"}</span><button className={styles.btnAction} onClick={() => openEdit(plan)}>Edit</button></div>
+                            <div className={styles.planFooter}><span className={styles.footerStat}>{plan.active ? "Active" : "Inactive"}</span><button className={styles.tierEditButton} type="button" onClick={() => openEdit(plan)}><i className="fa-solid fa-pen"></i> Edit</button></div>
                         </div>
                     </div>
                 ))}

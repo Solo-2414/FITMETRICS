@@ -524,6 +524,99 @@
     transform: translateY(-2px);
 }
 
+/* added for manage-users toolbar, status pills, and modal fixes */
+.toolbarLeft {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1;
+    min-width: 0;
+}
+.actionButtons {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.statusBadge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 76px;
+    border-radius: 999px;
+    padding: 5px 9px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: capitalize;
+}
+.statusActive {
+    background: rgba(16, 185, 129, 0.12);
+    color: var(--green-color);
+    border: 1px solid rgba(16, 185, 129, 0.28);
+}
+.statusInactive {
+    background: rgba(148, 163, 184, 0.12);
+    color: #cbd5e1;
+    border: 1px solid rgba(148, 163, 184, 0.28);
+}
+.statusSuspended {
+    background: rgba(239, 68, 68, 0.12);
+    color: #f87171;
+    border: 1px solid rgba(239, 68, 68, 0.28);
+}
+.modalGrid,
+.userDetailGrid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+}
+.userDetailGrid {
+    margin-bottom: 18px;
+}
+.userDetailGrid > div {
+    min-width: 0;
+    background: var(--card-bg-dark);
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 8px;
+    padding: 12px;
+}
+.detailLabel,
+.detailValue {
+    display: block;
+}
+.detailLabel {
+    color: var(--text-color);
+    font-size: 0.72rem;
+    margin-bottom: 4px;
+}
+.detailValue {
+    color: var(--header-text-color);
+    font-size: 0.88rem;
+    overflow-wrap: anywhere;
+}
+@media (max-width: 991.98px) {
+    .toolbarLeft {
+        width: 100%;
+        flex-wrap: wrap;
+    }
+    .searchBox {
+        max-width: none;
+        flex-basis: 100%;
+    }
+}
+@media (max-width: 575.98px) {
+    .toolbarLeft,
+    .actionToolbar .btnPrimary,
+    .filterSelect,
+    .modalGrid,
+    .userDetailGrid {
+        width: 100%;
+    }
+    .modalGrid,
+    .userDetailGrid {
+        grid-template-columns: 1fr;
+    }
+}
+
 .btnDanger {
     background: #dc3545;
     border: none;

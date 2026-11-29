@@ -377,3 +377,335 @@
     font-size: 0.75rem;
     font-weight: 600;
 }
+
+/* added for real-time admin operations dashboard */
+.operationalHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.operationalCard {
+    min-height: 260px;
+}
+
+.sectionHeading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.sectionCount {
+    color: var(--text-color);
+    background: var(--card-bg-dark);
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 12px;
+    padding: 4px 9px;
+    font-size: 0.72rem;
+}
+
+.todoList,
+.alertList,
+.actionList {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.todoItem {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    min-height: 48px;
+    padding: 12px;
+    background: var(--card-bg-dark);
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 8px;
+    color: var(--text-color);
+    font-size: 0.82rem;
+    cursor: pointer;
+}
+
+.todoItem input {
+    accent-color: var(--primary-color);
+    margin-top: 2px;
+}
+
+.todoDone span {
+    color: var(--text-color);
+    text-decoration: line-through;
+    opacity: 0.65;
+}
+
+.alertItem,
+.quickAction {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 58px;
+    padding: 11px 12px;
+    background: var(--card-bg-dark);
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 8px;
+}
+
+.alertItem {
+    justify-content: flex-start;
+}
+
+.alertItem > i {
+    width: 32px;
+    color: var(--warning-color, #f59e0b);
+    text-align: center;
+}
+
+.alertItem div,
+.quickAction div {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.alertItem strong,
+.quickAction strong {
+    color: var(--header-text-color);
+    font-size: 0.78rem;
+}
+
+.alertItem span,
+.quickAction span {
+    color: var(--text-color);
+    font-size: 0.72rem;
+    margin-top: 2px;
+}
+
+.quickApprove,
+.quickRenew,
+.tableAction {
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 6px;
+    padding: 7px 10px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.quickApprove,
+.quickRenew {
+    background: var(--primary-color);
+    color: #051424;
+    border-color: var(--primary-color);
+}
+
+.tableAction {
+    background: transparent;
+    color: var(--primary-color);
+}
+
+.periodToggle {
+    display: flex;
+    padding: 3px;
+    background: var(--card-bg-dark);
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 8px;
+}
+
+.periodToggle button {
+    border: 0;
+    background: transparent;
+    color: var(--text-color);
+    border-radius: 6px;
+    padding: 7px 10px;
+    font-size: 0.75rem;
+}
+
+.periodActive {
+    background: var(--primary-color) !important;
+    color: #051424 !important;
+    font-weight: 700;
+}
+
+.statusList {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 18px;
+}
+
+.statusList > div,
+.planSummary > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.statusList > div {
+    min-height: 42px;
+    padding: 8px 10px;
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 8px;
+    color: var(--text-color);
+    font-size: 0.82rem;
+}
+
+.statusList strong {
+    color: var(--header-text-color);
+}
+
+.statusList span {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.statusActiveDot,
+.statusExpiringDot,
+.statusExpiredDot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+}
+
+.statusActiveDot {
+    background: var(--green-color);
+}
+
+.statusExpiringDot {
+    background: #f59e0b;
+}
+
+.statusExpiredDot {
+    background: #f87171;
+}
+
+.planSummary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.planSummary > div {
+    background: var(--card-bg-dark);
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 8px;
+    padding: 9px 10px;
+    color: var(--text-color);
+    font-size: 0.72rem;
+}
+
+.planSummary strong {
+    color: var(--header-text-color);
+}
+
+.calendarStrip {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(48px, 1fr));
+    gap: 6px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+}
+
+.calendarDay,
+.calendarDayActive {
+    min-width: 48px;
+    min-height: 68px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 8px;
+    background: var(--card-bg-dark);
+    color: var(--text-color);
+}
+
+.calendarDay span,
+.calendarDayActive span {
+    font-size: 0.68rem;
+}
+
+.calendarDay strong,
+.calendarDayActive strong {
+    font-family: var(--heading-font);
+    font-size: 0.95rem;
+}
+
+.calendarDayActive {
+    border-color: var(--primary-color);
+    background: rgba(56, 189, 248, 0.12);
+    color: var(--header-text-color);
+}
+
+.calendarEvents {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 14px;
+}
+
+.calendarEvents > div {
+    display: grid;
+    grid-template-columns: 8px 1fr auto;
+    align-items: center;
+    gap: 8px;
+    border-top: 1px solid var(--card-stroke-color);
+    padding-top: 10px;
+}
+
+.calendarEvents strong {
+    color: var(--header-text-color);
+    font-size: 0.76rem;
+}
+
+.calendarEvents small {
+    color: var(--text-color);
+    font-size: 0.72rem;
+}
+
+.statusCompleted {
+    display: inline-flex;
+    color: var(--green-color);
+    background: rgba(16, 185, 129, 0.1);
+    border: 1px solid rgba(16, 185, 129, 0.2);
+    border-radius: 12px;
+    padding: 3px 8px;
+    font-size: 0.72rem;
+}
+
+@media (max-width: 575px) {
+    .operationalHeader {
+        align-items: flex-start;
+    }
+
+    .operationalCard {
+        min-height: auto;
+    }
+
+    .quickAction {
+        align-items: flex-start;
+    }
+
+    .periodToggle {
+        width: 100%;
+    }
+
+    .periodToggle button {
+        flex: 1;
+    }
+
+    .planSummary {
+        grid-template-columns: 1fr;
+    }
+
+    .calendarStrip {
+        grid-template-columns: repeat(7, 54px);
+    }
+}

@@ -1,5 +1,12 @@
 import React, { useEffect } from "react";
-import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from "react-router-dom";
+import {
+    BrowserRouter,
+    Routes,
+    Route,
+    Navigate,
+    Outlet,
+    useLocation,
+} from "react-router-dom";
 
 import "./App.css";
 import { initMotion, refreshMotion } from "./lib/motion";
@@ -65,7 +72,17 @@ class RouteErrorBoundary extends React.Component {
 
     render() {
         if (this.state.hasError) {
-            return <div className="p-5 text-center"><h2>Something went wrong.</h2><button className="btn btn-primary" onClick={() => window.location.reload()}>Reload page</button></div>;
+            return (
+                <div className="p-5 text-center">
+                    <h2>Something went wrong.</h2>
+                    <button
+                        className="btn btn-primary"
+                        onClick={() => window.location.reload()}
+                    >
+                        Reload page
+                    </button>
+                </div>
+            );
         }
         return this.props.children;
     }
@@ -86,11 +103,29 @@ function Shell({ children }) {
 }
 
 function AdminShell() {
-    return <Shell><AdminLayout><RouteErrorBoundary><Outlet /></RouteErrorBoundary></AdminLayout></Shell>;
+    return (
+        <Shell>
+            <AdminLayout>
+                <RouteErrorBoundary>
+                    <Outlet />
+                </RouteErrorBoundary>
+            </AdminLayout>
+        </Shell>
+    );
 }
 
 function ClerkShell() {
-    return <Shell><ClerkDataProvider><ClerkLayout><RouteErrorBoundary><Outlet /></RouteErrorBoundary></ClerkLayout></ClerkDataProvider></Shell>;
+    return (
+        <Shell>
+            <ClerkDataProvider>
+                <ClerkLayout>
+                    <RouteErrorBoundary>
+                        <Outlet />
+                    </RouteErrorBoundary>
+                </ClerkLayout>
+            </ClerkDataProvider>
+        </Shell>
+    );
 }
 
 export default function App() {
@@ -100,110 +135,162 @@ export default function App() {
 
     return (
         <AuthProvider>
-        <BrowserRouter>
-            <ToastProvider>
-            <ConfirmProvider>
-            <AOSRefresh />
-            <Routes>
-                <Route path="/" element={<LandingPage />} />
-                <Route path="/login" element={<Login />} />
-                <Route path="/forgot-password" element={<ForgotPassword />} />
-                <Route path="/check-in" element={<CheckIn />} />
+            <BrowserRouter>
+                <ToastProvider>
+                    <ConfirmProvider>
+                        <AOSRefresh />
+                        <Routes>
+                            <Route path="/" element={<LandingPage />} />
+                            <Route path="/login" element={<Login />} />
+                            <Route
+                                path="/forgot-password"
+                                element={<ForgotPassword />}
+                            />
+                            <Route path="/check-in" element={<CheckIn />} />
 
-                <Route element={<ProtectedRoute roles={["member"]} />}>
-                <Route path="/member/dashboard" element={<MemberDashboard />} />
-                <Route path="/member/profile" element={<MemberProfile />} />
-                <Route
-                    path="/member/workout-plans"
-                    element={<MemberWorkoutPlans />}
-                />
-                <Route
-                    path="/member/video-tutorials"
-                    element={<MemberVideoTutorials />}
-                />
-                <Route
-                    path="/member/membership"
-                    element={<MemberMembership />}
-                />
-                <Route
-                    path="/member/attendance"
-                    element={<MemberAttendance />}
-                />
-                <Route path="/member/billing" element={<MemberBilling />} />
-                <Route
-                    path="/member/notifications"
-                    element={<MemberNotifications />}
-                />
-                <Route path="/member/check-in" element={<MemberCheckIn />} />
+                            <Route
+                                element={<ProtectedRoute roles={["member"]} />}
+                            >
+                                <Route
+                                    path="/member/dashboard"
+                                    element={<MemberDashboard />}
+                                />
+                                <Route
+                                    path="/member/profile"
+                                    element={<MemberProfile />}
+                                />
+                                <Route
+                                    path="/member/workout-plans"
+                                    element={<MemberWorkoutPlans />}
+                                />
+                                <Route
+                                    path="/member/video-tutorials"
+                                    element={<MemberVideoTutorials />}
+                                />
+                                <Route
+                                    path="/member/membership"
+                                    element={<MemberMembership />}
+                                />
+                                <Route
+                                    path="/member/attendance"
+                                    element={<MemberAttendance />}
+                                />
+                                <Route
+                                    path="/member/billing"
+                                    element={<MemberBilling />}
+                                />
+                                <Route
+                                    path="/member/notifications"
+                                    element={<MemberNotifications />}
+                                />
+                                <Route
+                                    path="/member/check-in"
+                                    element={<MemberCheckIn />}
+                                />
+                            </Route>
 
-                </Route>
+                            <Route
+                                element={<ProtectedRoute roles={["admin"]} />}
+                            >
+                                <Route element={<AdminShell />}>
+                                    <Route
+                                        path="/admin/dashboard"
+                                        element={<AdminDashboard />}
+                                    />
+                                    <Route
+                                        path="/admin/assistant"
+                                        element={<AdminAssistant />}
+                                    />
+                                    <Route
+                                        path="/admin/churn-analytics"
+                                        element={<AdminChurnAnalytics />}
+                                    />
+                                    <Route
+                                        path="/admin/predictive-analytics"
+                                        element={<AdminPredictiveAnalytics />}
+                                    />
+                                    <Route
+                                        path="/admin/attendance-analysis"
+                                        element={<AdminAttendanceAnalysis />}
+                                    />
+                                    <Route
+                                        path="/admin/membership-plans"
+                                        element={<AdminMembershipPlans />}
+                                    />
+                                    <Route
+                                        path="/admin/manage-users"
+                                        element={<AdminManageUsers />}
+                                    />
+                                    <Route
+                                        path="/admin/walk-in-customers"
+                                        element={<AdminWalkInCustomers />}
+                                    />
+                                    <Route
+                                        path="/admin/reports"
+                                        element={<AdminReports />}
+                                    />
+                                    <Route
+                                        path="/admin/announcements"
+                                        element={<AdminAnnouncements />}
+                                    />
+                                    <Route
+                                        path="/admin/video-tutorials"
+                                        element={<AdminVideoTutorials />}
+                                    />
+                                    <Route
+                                        path="/admin/settings"
+                                        element={<AdminSettings />}
+                                    />
+                                </Route>
+                            </Route>
 
-                <Route element={<ProtectedRoute roles={["admin"]} />}>
-                <Route element={<AdminShell />}>
-                <Route path="/admin/dashboard" element={<AdminDashboard />} />
-                <Route path="/admin/assistant" element={<AdminAssistant />} />
-                <Route
-                    path="/admin/churn-analytics"
-                    element={<AdminChurnAnalytics />}
-                />
-                <Route
-                    path="/admin/predictive-analytics"
-                    element={<AdminPredictiveAnalytics />}
-                />
-                <Route
-                    path="/admin/attendance-analysis"
-                    element={<AdminAttendanceAnalysis />}
-                />
-                <Route
-                    path="/admin/membership-plans"
-                    element={<AdminMembershipPlans />}
-                />
-                <Route
-                    path="/admin/manage-users"
-                    element={<AdminManageUsers />}
-                />
-                <Route path="/admin/walk-in-customers" element={<AdminWalkInCustomers />} />
-                <Route path="/admin/reports" element={<AdminReports />} />
-                <Route
-                    path="/admin/announcements"
-                    element={<AdminAnnouncements />}
-                />
-                <Route
-                    path="/admin/video-tutorials"
-                    element={<AdminVideoTutorials />}
-                />
-                <Route path="/admin/settings" element={<AdminSettings />} />
+                            <Route
+                                element={<ProtectedRoute roles={["clerk"]} />}
+                            >
+                                <Route element={<ClerkShell />}>
+                                    <Route
+                                        path="/clerk/dashboard"
+                                        element={<ClerkDashboard />}
+                                    />
+                                    <Route
+                                        path="/clerk/member-registration"
+                                        element={<ClerkMemberRegistration />}
+                                    />
+                                    <Route
+                                        path="/clerk/member-information"
+                                        element={<ClerkMemberInformation />}
+                                    />
+                                    <Route
+                                        path="/clerk/membership"
+                                        element={<ClerkMembership />}
+                                    />
+                                    <Route
+                                        path="/clerk/payments"
+                                        element={<ClerkPayments />}
+                                    />
+                                    <Route
+                                        path="/clerk/attendance"
+                                        element={<ClerkAttendance />}
+                                    />
+                                    <Route
+                                        path="/clerk/notification"
+                                        element={<ClerkNotifications />}
+                                    />
+                                    <Route
+                                        path="/clerk/settings"
+                                        element={<ClerkSettings />}
+                                    />
+                                </Route>
+                            </Route>
 
-                </Route>
-                </Route>
-
-                <Route element={<ProtectedRoute roles={["clerk"]} />}>
-                <Route element={<ClerkShell />}>
-                <Route path="/clerk/dashboard" element={<ClerkDashboard />} />
-                <Route
-                    path="/clerk/member-registration"
-                    element={<ClerkMemberRegistration />}
-                />
-                <Route
-                    path="/clerk/member-information"
-                    element={<ClerkMemberInformation />}
-                />
-                <Route path="/clerk/membership" element={<ClerkMembership />} />
-                <Route path="/clerk/payments" element={<ClerkPayments />} />
-                <Route path="/clerk/attendance" element={<ClerkAttendance />} />
-                <Route
-                    path="/clerk/notification"
-                    element={<ClerkNotifications />}
-                />
-                <Route path="/clerk/settings" element={<ClerkSettings />} />
-                </Route>
-                </Route>
-
-                <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-            </ConfirmProvider>
-            </ToastProvider>
-        </BrowserRouter>
+                            <Route
+                                path="*"
+                                element={<Navigate to="/" replace />}
+                            />
+                        </Routes>
+                    </ConfirmProvider>
+                </ToastProvider>
+            </BrowserRouter>
         </AuthProvider>
     );
 }

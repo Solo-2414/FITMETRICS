@@ -1,8 +1,31 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Doughnut, Line } from "react-chartjs-2";
 import styles from "./AdminReports.module.css";
 import InlineError from "../../components/ui/InlineError";
 import { api, downloadApi } from "../../lib/api";
 import { SkeletonKpiCards, SkeletonTable } from "../../components/ui/Skeleton";
+import { buildBarOptions, CHART_COLORS } from "../../lib/chartDefaults";
+import { toastError, useToast } from "../../components/ui/toast/useToast";
+
+const REPORT_MOCK_ROWS = [
+    { id: "r-1", date: "2026-11-28", category: "Sales & Revenue", report: "November Sales Summary", plan: "Premium 12 Months", status: "Available", amount: 125400, count: 86, format: "PDF" },
+    { id: "r-2", date: "2026-11-27", category: "Sales & Revenue", report: "Cash & GCash Collections", plan: "Monthly Unlimited", status: "Generated", amount: 43800, count: 42, format: "XLSX" },
+    { id: "r-3", date: "2026-11-26", category: "Membership & Plans", report: "Active & Expiring Members", plan: "Student 6 Months", status: "Available", amount: 31200, count: 64, format: "PDF" },
+    { id: "r-4", date: "2026-11-25", category: "Membership & Plans", report: "New Member Enrollment", plan: "Premium 12 Months", status: "Generated", amount: 29600, count: 18, format: "XLSX" },
+    { id: "r-5", date: "2026-11-24", category: "Attendance & Check-Ins", report: "Weekly Attendance Traffic", plan: "All Plans", status: "Available", amount: 0, count: 538, format: "PDF" },
+    { id: "r-6", date: "2026-11-23", category: "Attendance & Check-Ins", report: "Peak Hours Analysis", plan: "All Plans", status: "Generated", amount: 0, count: 214, format: "XLSX" },
+    { id: "r-7", date: "2026-11-22", category: "Churn & Retention Summary", report: "Inactive Member Win-back", plan: "Monthly Unlimited", status: "Available", amount: 18400, count: 29, format: "PDF" },
+    { id: "r-8", date: "2026-11-21", category: "Churn & Retention Summary", report: "Did Not Renew Report", plan: "Student 6 Months", status: "Generated", amount: 12600, count: 16, format: "XLSX" },
+];
+
+const PERIOD_TRENDS = [
+    { label: "Jun", revenue: 118000, attendance: 420, members: 31 },
+    { label: "Jul", revenue: 126400, attendance: 448, members: 38 },
+    { label: "Aug", revenue: 133800, attendance: 471, members: 43 },
+    { label: "Sep", revenue: 129200, attendance: 462, members: 39 },
+    { label: "Oct", revenue: 142600, attendance: 510, members: 46 },
+    { label: "Nov", revenue: 156800, attendance: 538, members: 51 },
+];
 
 export default function AdminReports() {
     const [downloads, setDownloads] = useState([]);
@@ -14,6 +37,26 @@ export default function AdminReports() {
     const [plan, setPlan] = useState("all");
     const [shift, setShift] = useState("all");
     const [loadedAt, setLoadedAt] = useState(null);
+    const [timeGranularity, setTimeGranularity] = useState("Month");
+    const [category, setCategory] = useState("All Categories");
+    const [statusFilter, setStatusFilter] = useState("All Statuses");
+    const [searchQuery, setSearchQuery] = useState("");
+    const [sortKey, setSortKey] = useState("date");
+    const [sortDirection, setSortDirection] = useState("desc");
+    const [customStart, setCustomStart] = useState("2026-10-01");
+    const [customEnd, setCustomEnd] = useState("2026-11-30");
+    const [showSelectiveExport, setShowSelectiveExport] = useState(false);
+    const [selectedSections, setSelectedSections] = useState({
+        sales: true,
+        membership: true,
+        attendance: true,
+        inactive: true,
+    });
+    const [auditSearch, setAuditSearch] = useState("");
+    const [auditFormat, setAuditFormat] = useState("all");
+    const [auditPage, setAuditPage] = useState(1);
+    const [auditPageSize, setAuditPageSize] = useState(10);
+    const toast = useToast();
     const months = useMemo(() => Array.from({ length: 12 }, (_, index) => {
         const date = new Date();
         date.setDate(1);
@@ -49,7 +92,10 @@ export default function AdminReports() {
             setDownloads(reportData.downloads || []);
             setSummary(summaryData);
             setLoadedAt(summaryData.loadedAt);
-        } catch (err) { setError(err.message); } finally { setGenerating(false); }
+            toast.success("Report summary generated.");
+        } catch (err) {
+            toast.error(toastError(err));
+        } finally { setGenerating(false); }
     };
     const exportReport = async (type, format) => {
         setError("");
@@ -66,29 +112,357 @@ export default function AdminReports() {
             URL.revokeObjectURL(url);
             const [reportData] = await fetchData();
             setDownloads(reportData.downloads || []);
-        } catch (err) { setError(err.message); }
+            toast.success(`${type.toUpperCase()} ${format.toUpperCase()} export downloaded.`);
+        } catch (err) { toast.error(toastError(err)); }
     };
     const revenue = summary?.revenue || {};
     const attendance = summary?.attendance || {};
     const members = summary?.members || {};
     const money = (value) => Number(value || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const periodLabel = timeGranularity === "Custom Range"
+        ? `${customStart} to ${customEnd}`
+        : timeGranularity === "Day"
+            ? "Today"
+            : timeGranularity === "Week"
+                ? "This Week"
+                : timeGranularity === "Month"
+                    ? month
+                    : "This Year";
+
+    const reportRows = useMemo(() => {
+        const query = searchQuery.trim().toLowerCase();
+        const rows = REPORT_MOCK_ROWS
+            .filter((row) => category === "All Categories" || row.category === category)
+            .filter((row) => statusFilter === "All Statuses" || row.status === statusFilter)
+            .filter((row) => plan === "all" || row.plan === plans.find((item) => item.id === plan)?.name)
+            .filter((row) => !query || `${row.report} ${row.category} ${row.plan}`.toLowerCase().includes(query));
+        return [...rows].sort((a, b) => {
+            const aValue = a[sortKey] ?? "";
+            const bValue = b[sortKey] ?? "";
+            const result = typeof aValue === "number"
+                ? aValue - bValue
+                : String(aValue).localeCompare(String(bValue));
+            return sortDirection === "asc" ? result : -result;
+        });
+    }, [category, statusFilter, plan, plans, searchQuery, sortKey, sortDirection]);
+
+    const filteredDownloads = useMemo(() => {
+        const query = auditSearch.trim().toLowerCase();
+        return downloads.filter((download) => {
+            const format = String(download.format || "").toLowerCase();
+            const matchesFormat = auditFormat === "all" || format === auditFormat;
+            const matchesQuery = !query || [
+                download.report_type,
+                download.generated_by_name,
+                download.period_start,
+                download.period_end,
+                download.format,
+            ].some((value) => String(value || "").toLowerCase().includes(query));
+            return matchesFormat && matchesQuery;
+        });
+    }, [downloads, auditSearch, auditFormat]);
+    const auditPageCount = Math.max(1, Math.ceil(filteredDownloads.length / auditPageSize));
+    const safeAuditPage = Math.min(auditPage, auditPageCount);
+    const visibleDownloads = filteredDownloads.slice((safeAuditPage - 1) * auditPageSize, safeAuditPage * auditPageSize);
+    const auditRangeStart = filteredDownloads.length ? (safeAuditPage - 1) * auditPageSize + 1 : 0;
+    const auditRangeEnd = Math.min(safeAuditPage * auditPageSize, filteredDownloads.length);
+
+    const trendData = useMemo(() => ({
+        labels: PERIOD_TRENDS.map((item) => item.label),
+        datasets: [{
+            label: "Revenue",
+            data: PERIOD_TRENDS.map((item) => item.revenue),
+            borderColor: CHART_COLORS.primary,
+            backgroundColor: "rgba(56, 189, 248, 0.12)",
+            fill: true,
+            tension: 0.35,
+            pointRadius: 3,
+        }],
+    }), []);
+
+    const trendOptions = useMemo(() => ({
+        ...buildBarOptions({ count: 6 }),
+        plugins: {
+            legend: { display: false },
+            tooltip: {
+                callbacks: {
+                    label: (context) => `Revenue: ₱${Number(context.parsed.y).toLocaleString()}`,
+                },
+            },
+        },
+        scales: {
+            x: { grid: { display: false }, ticks: { color: CHART_COLORS.text }, border: { display: false } },
+            y: {
+                beginAtZero: true,
+                ticks: { color: CHART_COLORS.text, callback: (value) => `₱${Math.round(value / 1000)}k` },
+                grid: { color: CHART_COLORS.grid },
+                border: { display: false },
+            },
+        },
+    }), []);
+
+    const categoryChartData = useMemo(() => ({
+        labels: ["Sales", "Membership", "Attendance", "Churn"],
+        datasets: [{
+            data: [34, 26, 23, 17],
+            backgroundColor: [CHART_COLORS.primary, CHART_COLORS.green, "#a78bfa", CHART_COLORS.danger],
+            borderWidth: 0,
+            hoverOffset: 4,
+        }],
+    }), []);
+
+    const doughnutOptions = useMemo(() => ({
+        responsive: true,
+        maintainAspectRatio: false,
+        cutout: "68%",
+        plugins: {
+            legend: {
+                position: "bottom",
+                labels: { color: CHART_COLORS.text, usePointStyle: true, boxWidth: 8, padding: 14 },
+            },
+        },
+    }), []);
+
+    const changeSort = (key) => {
+        if (sortKey === key) setSortDirection((value) => value === "asc" ? "desc" : "asc");
+        else {
+            setSortKey(key);
+            setSortDirection("asc");
+        }
+    };
+
+    const getSelectiveSections = () => {
+        const sections = Object.entries(selectedSections)
+            .filter(([, checked]) => checked)
+            .map(([key]) => key);
+        if (!sections.length) {
+            toast.warning("Select at least one report section.");
+            return;
+        }
+        return sections;
+    };
+
+    const escapeCsv = (value) => `"${String(value ?? "").replaceAll('"', '""')}"`;
+
+    const downloadSelectiveCsv = () => {
+        const sections = getSelectiveSections();
+        if (!sections) return;
+        const csvRows = [
+            ["FITMETRICS", "Selective Report Summary"],
+            ["Period", periodLabel],
+            ["Category Filter", category],
+            ["Status Filter", statusFilter],
+            [],
+        ];
+        const sectionLabels = {
+            sales: "Monthly Sales Summary",
+            membership: "Daily Cash & GCash Collection Log",
+            attendance: "Member Attendance Summary",
+            inactive: "Expired & Inactive Member List",
+        };
+        sections.forEach((section) => {
+            csvRows.push([sectionLabels[section]]);
+            csvRows.push(["Metric", "Value"]);
+            if (section === "sales") {
+                csvRows.push(["Total Revenue", `₱${Number(revenue.total || 0).toLocaleString("en-PH", { minimumFractionDigits: 2 })}`]);
+                csvRows.push(["Discounts", `₱${money(revenue.discounts)}`]);
+                csvRows.push(["Paid Transactions", Number(revenue.cashCount || 0) + Number(revenue.onlineCount || 0)]);
+            } else if (section === "membership") {
+                csvRows.push(["Cash Collected", `₱${money(revenue.cash)}`]);
+                csvRows.push(["GCash / Online Collected", `₱${money(revenue.online)}`]);
+                csvRows.push(["Paid Transactions", Number(revenue.cashCount || 0) + Number(revenue.onlineCount || 0)]);
+            } else if (section === "attendance") {
+                csvRows.push(["Total Visits", attendance.total || 0]);
+                csvRows.push(["Average Per Day", attendance.averagePerDay || 0]);
+                csvRows.push(["Peak Window", attendance.peak ? `${attendance.peak.startHour}:00 - ${attendance.peak.endHour}:00` : "No data"]);
+            } else {
+                csvRows.push(["Expired in Last 7 Days", members.expiredLast7Days || 0]);
+                csvRows.push(["Expiring Within 48 Hours", members.expiringWithin48Hours || 0]);
+                csvRows.push(["Inactive Members", members.inactive || 0]);
+            }
+            csvRows.push([]);
+        });
+        const csv = csvRows.map((row) => row.map(escapeCsv).join(",")).join("\r\n");
+        const blob = new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `reports-summary-${period.start}-to-${period.end}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+        setShowSelectiveExport(false);
+        toast.success("Selective report CSV downloaded.");
+    };
+
+    const downloadSelectivePdf = async () => {
+        const sections = getSelectiveSections();
+        if (!sections) return;
+        const escapeHtml = (value) => String(value ?? "")
+            .replaceAll("&", "&amp;")
+            .replaceAll("<", "&lt;")
+            .replaceAll(">", "&gt;");
+        const sectionHtml = sections.map((section) => {
+            const labels = {
+                sales: "Monthly Sales Summary",
+                membership: "Daily Cash & GCash Collection Log",
+                attendance: "Member Attendance Summary",
+                inactive: "Expired & Inactive Member List",
+            };
+            let rows = [];
+            if (section === "sales") rows = [
+                ["Total Revenue", `₱${money(revenue.total)}`],
+                ["Discounts", `₱${money(revenue.discounts)}`],
+                ["Paid Transactions", String(Number(revenue.cashCount || 0) + Number(revenue.onlineCount || 0))],
+            ];
+            if (section === "membership") rows = [
+                ["Cash Collected", `₱${money(revenue.cash)}`],
+                ["GCash / Online Collected", `₱${money(revenue.online)}`],
+                ["Paid Transactions", String(Number(revenue.cashCount || 0) + Number(revenue.onlineCount || 0))],
+            ];
+            if (section === "attendance") rows = [
+                ["Total Visits", String(attendance.total || 0)],
+                ["Average Per Day", String(attendance.averagePerDay || 0)],
+                ["Peak Window", attendance.peak ? `${attendance.peak.startHour}:00 - ${attendance.peak.endHour}:00` : "No data"],
+            ];
+            if (section === "inactive") rows = [
+                ["Expired in Last 7 Days", String(members.expiredLast7Days || 0)],
+                ["Expiring Within 48 Hours", String(members.expiringWithin48Hours || 0)],
+                ["Inactive Members", String(members.inactive || 0)],
+            ];
+            return `<section><h2>${labels[section]}</h2><table><thead><tr><th>Metric</th><th>Value</th></tr></thead><tbody>
+                ${rows.map((row) => `<tr><td>${escapeHtml(row[0])}</td><td>${escapeHtml(row[1])}</td></tr>`).join("")}
+            </tbody></table></section>`;
+        }).join("");
+        const html = `<div style="font-family:Arial,sans-serif;color:#1e293b;padding:28px">
+            <style>
+                section{margin-top:18px;page-break-inside:avoid}
+                table{width:100%;border-collapse:collapse;margin-top:8px}
+                th,td{border:1px solid #cbd5e1;padding:7px;text-align:left;font-size:11px}
+                th{background:#f1f5f9}
+            </style>
+            <h1 style="margin:0 0 6px">FITMETRICS Reports Summary</h1>
+            <p><strong>Period:</strong> ${escapeHtml(periodLabel)}</p>
+            ${sectionHtml}
+        </div>`;
+        try {
+            const html2pdfModule = await import("html2pdf.js").catch(() => null);
+            const html2pdf = html2pdfModule?.default || html2pdfModule;
+            if (html2pdf) {
+                const wrapper = document.createElement("div");
+                wrapper.innerHTML = html;
+                await html2pdf().set({
+                    margin: 10,
+                    filename: `reports-summary-${period.start}-to-${period.end}.pdf`,
+                    image: { type: "jpeg", quality: 0.98 },
+                    html2canvas: { scale: 2, useCORS: true },
+                    jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+                }).from(wrapper).save();
+                setShowSelectiveExport(false);
+                toast.success("Selective report PDF downloaded.");
+            } else {
+                const printWindow = window.open("", "_blank");
+                if (!printWindow) {
+                    toast.warning("Please allow popups to download the PDF.");
+                    return;
+                }
+                printWindow.document.write(`<!doctype html><html><head><title>FITMETRICS Reports Summary</title><style>body{font-family:Arial,sans-serif;color:#1e293b;padding:24px}table{width:100%;border-collapse:collapse;margin:12px 0 24px}th,td{border:1px solid #cbd5e1;padding:8px;text-align:left;font-size:12px}th{background:#f1f5f9}section{page-break-inside:avoid}</style></head><body>${html}</body></html>`);
+                printWindow.document.close();
+                printWindow.focus();
+                printWindow.print();
+                setShowSelectiveExport(false);
+                toast.success("Printable report opened for PDF download.");
+            }
+        } catch (err) {
+            toast.error(toastError(err));
+        }
+    };
     return (
         <>
             {error && <InlineError error={error} />}
-            <div
-                className="d-flex flex-column flex-md-row justify-content-between align-items-md-start mb-4 gap-3"
-                data-aos="fade-down"
-            >
-                <div>
-                    <h1 className={styles.pageTitle}>Reports</h1>
-                    <p className={styles.pageDesc}>
-                        Download simple daily, weekly, and monthly gym sales and
-                        attendance summaries
-                    </p>
+            <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-start mb-4 gap-3" data-aos="fade-down">
+                <div><h1 className={styles.pageTitle}>Reports</h1><p className={styles.pageDesc}>Download simple daily, weekly, and monthly gym sales and attendance summaries</p></div>
+                <div className={styles.syncBadge}><i className="fa-regular fa-clock"></i> Last synchronized: {loadedAt ? new Date(loadedAt).toLocaleString() : "..."}</div>
+            </div>
+            <div className={styles.reportWorkspace} data-aos="fade-up">
+                <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-end mb-3">
+                    <div><p className={styles.sectionSubtitle}>Period: {periodLabel}</p></div>
+                    <span className={styles.syncBadge}>Active {members.active || 0} · New {members.new || 0} · Churned {members.inactive || 0}</span>
                 </div>
-                <div className={styles.syncBadge}>
-                    <i className="fa-regular fa-clock"></i> Last synchronized:
-                    {loadedAt ? new Date(loadedAt).toLocaleString() : "..."}
+                <div className="row g-3 mb-4">
+                    <div className="col-12 col-xl-8">
+                        <div className={styles.chartPanel}>
+                            <h4 className={styles.panelTitle}>Periodic Revenue Trend</h4>
+                            <p className={styles.panelDesc}>Revenue movement across the selected reporting history</p>
+                            <div className={styles.reportChart}>
+                                <Line data={trendData} options={trendOptions} />
+                            </div>
+                        </div>
+                    </div>
+                    <div className="col-12 col-xl-4">
+                        <div className={styles.chartPanel}>
+                            <h4 className={styles.panelTitle}>Report Category Breakdown</h4>
+                            <p className={styles.panelDesc}>Available report sections by category</p>
+                            <div className={styles.doughnutChart}>
+                                <Doughnut data={categoryChartData} options={doughnutOptions} />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div className={styles.tablePanel}>
+                    <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-end mb-3 gap-3">
+                        <div>
+                            <h4 className={styles.panelTitle}>Structured Report Records</h4>
+                            <p className={styles.panelDesc}>Inspect sales, membership, attendance, and churn summaries</p>
+                        </div>
+                        <span className={styles.sectionSubtitle}>{reportRows.length} records</span>
+                    </div>
+                    <div className={styles.reportFilters}>
+                        <input type="search" placeholder="Search report, category, or plan..." value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} />
+                        <select value={category} onChange={(event) => setCategory(event.target.value)}>
+                            <option>All Categories</option>
+                            <option>Sales & Revenue</option>
+                            <option>Membership & Plans</option>
+                            <option>Attendance & Check-Ins</option>
+                            <option>Churn & Retention Summary</option>
+                        </select>
+                        <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+                            <option>All Statuses</option>
+                            <option>Available</option>
+                            <option>Generated</option>
+                        </select>
+                    </div>
+                    <div className="table-responsive fm-fade-in">
+                        <table className={`table ${styles.customTable}`}>
+                            <thead>
+                                <tr>
+                                    <th role="button" onClick={() => changeSort("date")}>DATE {sortKey === "date" ? (sortDirection === "asc" ? "↑" : "↓") : ""}</th>
+                                    <th role="button" onClick={() => changeSort("category")}>CATEGORY {sortKey === "category" ? (sortDirection === "asc" ? "↑" : "↓") : ""}</th>
+                                    <th role="button" onClick={() => changeSort("report")}>REPORT {sortKey === "report" ? (sortDirection === "asc" ? "↑" : "↓") : ""}</th>
+                                    <th role="button" onClick={() => changeSort("plan")}>PLAN / STATUS {sortKey === "plan" ? (sortDirection === "asc" ? "↑" : "↓") : ""}</th>
+                                    <th role="button" onClick={() => changeSort("amount")}>AMOUNT {sortKey === "amount" ? (sortDirection === "asc" ? "↑" : "↓") : ""}</th>
+                                    <th role="button" onClick={() => changeSort("count")}>COUNT {sortKey === "count" ? (sortDirection === "asc" ? "↑" : "↓") : ""}</th>
+                                    <th>FORMAT</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {!reportRows.length && <tr><td colSpan="7" className="text-center text-secondary py-4">No matching report records.</td></tr>}
+                                {reportRows.map((row) => (
+                                    <tr key={row.id}>
+                                        <td>{new Date(`${row.date}T00:00:00`).toLocaleDateString()}</td>
+                                        <td><span className={styles.categoryBadge}>{row.category}</span></td>
+                                        <td><strong className="text-white">{row.report}</strong></td>
+                                        <td><span className={styles.planText}>{row.plan}</span><small className={styles.statusText}>{row.status}</small></td>
+                                        <td>{row.amount ? `₱${row.amount.toLocaleString("en-PH")}` : "—"}</td>
+                                        <td>{row.count.toLocaleString()}</td>
+                                        <td><span className={row.format === "PDF" ? styles.formatBadgePrimary : styles.formatBadgeSuccess}>.{row.format}</span></td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
 
@@ -125,7 +499,6 @@ export default function AdminReports() {
                             <option value="morning">Morning (06:00 - 14:00)</option>
                             <option value="evening">Evening (14:00 - 22:00)</option>
                         </select>
-                        <small className="text-secondary">Shift uses Manila time: morning 06:00-13:59, evening 14:00-21:59.</small>
                     </div>
                     <div className="col-12 col-md-2">
                         <button className={styles.btnGenerate} type="button" disabled={generating} onClick={() => generate("revenue")}>
@@ -134,6 +507,62 @@ export default function AdminReports() {
                         </button>
                     </div>
                 </div>
+                <div className={styles.periodControls}>
+                    <div className={styles.controlGroup}>
+                        <label className={styles.filterLabel}>TIME GRANULARITY</label>
+                        <select className={styles.filterSelect} value={timeGranularity} onChange={(event) => setTimeGranularity(event.target.value)}>
+                            <option>Time</option>
+                            <option>Day</option>
+                            <option>Week</option>
+                            <option>Month</option>
+                            <option>Custom Range</option>
+                        </select>
+                    </div>
+                    {timeGranularity === "Custom Range" && (
+                        <>
+                            <div className={styles.controlGroup}>
+                                <label className={styles.filterLabel}>FROM</label>
+                                <input className={styles.filterSelect} type="date" value={customStart} onChange={(event) => setCustomStart(event.target.value)} />
+                            </div>
+                            <div className={styles.controlGroup}>
+                                <label className={styles.filterLabel}>TO</label>
+                                <input className={styles.filterSelect} type="date" value={customEnd} onChange={(event) => setCustomEnd(event.target.value)} />
+                            </div>
+                        </>
+                    )}
+                    <button className={styles.btnGenerate} type="button" onClick={() => setShowSelectiveExport((value) => !value)}>
+                        <i className="fa-solid fa-download"></i> Selective Export
+                    </button>
+                </div>
+                {showSelectiveExport && (
+                    <div className={styles.selectiveExport}>
+                        <div>
+                            <h4 className={styles.panelTitle}>Selective Report Summary</h4>
+                            <p className={styles.panelDesc}>Choose report sections to include in your PDF or CSV export.</p>
+                        </div>
+                        <div className={styles.exportCheckboxes}>
+                            {[
+                                ["sales", "Monthly Sales Summary"],
+                                ["membership", "Daily Cash & GCash Collection Log"],
+                                ["attendance", "Member Attendance Summary"],
+                                ["inactive", "Expired & Inactive Member List"],
+                            ].map(([key, label]) => (
+                                <label key={key}>
+                                    <input type="checkbox" checked={selectedSections[key]} onChange={(event) => setSelectedSections((value) => ({ ...value, [key]: event.target.checked }))} />
+                                    {label}
+                                </label>
+                            ))}
+                        </div>
+                        <div className={styles.selectiveExportButtons}>
+                            <button className={styles.btnExportPrimary} type="button" onClick={downloadSelectivePdf}>
+                                <i className="fa-solid fa-file-pdf"></i> Download PDF
+                            </button>
+                            <button className={styles.btnExportSecondary} type="button" onClick={downloadSelectiveCsv}>
+                                <i className="fa-solid fa-file-csv"></i> Download CSV
+                            </button>
+                        </div>
+                    </div>
+                )}
             </div>
 
             {summary ? <div
@@ -299,7 +728,7 @@ export default function AdminReports() {
                                 Download PDF
                             </button>
                             <button className={styles.btnExportSecondary} type="button" onClick={() => exportReport("sales", "xlsx")}>
-                                <i className="fa-solid fa-file-csv"></i> Export
+                                <i className="fa-solid fa-file-csv"></i>{" "}
                                 Download Excel (.xlsx)
                             </button>
                         </div>
@@ -339,7 +768,7 @@ export default function AdminReports() {
                                 Download PDF
                             </button>
                             <button className={styles.btnExportSecondary} type="button" onClick={() => exportReport("collections", "xlsx")}>
-                                <i className="fa-solid fa-file-csv"></i> Export
+                                <i className="fa-solid fa-file-csv"></i>{" "}
                                 Download Excel (.xlsx)
                             </button>
                         </div>
@@ -377,7 +806,7 @@ export default function AdminReports() {
                                 Download PDF
                             </button>
                             <button className={styles.btnExportSecondary} type="button" onClick={() => exportReport("attendance", "xlsx")}>
-                                <i className="fa-solid fa-file-csv"></i> Export
+                                <i className="fa-solid fa-file-csv"></i>{" "}
                                 Download Excel (.xlsx)
                             </button>
                         </div>
@@ -417,7 +846,7 @@ export default function AdminReports() {
                                 Download PDF
                             </button>
                             <button className={styles.btnExportSecondary} type="button" onClick={() => exportReport("members", "xlsx")}>
-                                <i className="fa-solid fa-file-csv"></i> Export
+                                <i className="fa-solid fa-file-csv"></i>{" "}
                                 Download Excel (.xlsx)
                             </button>
                         </div>
@@ -445,6 +874,27 @@ export default function AdminReports() {
                     </span>
                 </div>
 
+                <div className={styles.auditFilters}>
+                    <input
+                        type="search"
+                        value={auditSearch}
+                        onChange={(event) => { setAuditSearch(event.target.value); setAuditPage(1); }}
+                        placeholder="Search report, generator, or date..."
+                        aria-label="Search audit downloads"
+                    />
+                    <select value={auditFormat} onChange={(event) => { setAuditFormat(event.target.value); setAuditPage(1); }} aria-label="Filter audit format">
+                        <option value="all">All formats</option>
+                        <option value="pdf">PDF</option>
+                        <option value="xlsx">Excel / XLSX</option>
+                        <option value="csv">CSV</option>
+                    </select>
+                    <select value={auditPageSize} onChange={(event) => { setAuditPageSize(Number(event.target.value)); setAuditPage(1); }} aria-label="Audit page size">
+                        <option value={10}>10 per page</option>
+                        <option value={25}>25 per page</option>
+                        <option value={50}>50 per page</option>
+                    </select>
+                </div>
+
                 {!summary ? <SkeletonTable rows={4} cols={6} headers={["Report name", "Date filter", "Generated by", "Format", "Timestamp", "Action"]} cellTypes={["text", "text", "text", "badge", "text", "action"]} /> : <div className="table-responsive fm-fade-in">
                     <table className={`table ${styles.customTable}`}>
                         <thead>
@@ -458,8 +908,8 @@ export default function AdminReports() {
                             </tr>
                         </thead>
                         <tbody>
-                            {!downloads.length && <tr><td colSpan="6" className="text-center text-secondary py-4">No downloads recorded yet.</td></tr>}
-                            {downloads.map((download) => (
+                            {!filteredDownloads.length && <tr><td colSpan="6" className="text-center text-secondary py-4">No audit downloads match the selected filters.</td></tr>}
+                            {visibleDownloads.map((download) => (
                                 <tr key={download.id}>
                                     <td><div className="d-flex align-items-center gap-2 text-white fw-bold"><i className="fa-solid fa-file-invoice text-secondary"></i>{download.report_type}</div></td>
                                     <td>{download.period_start} - {download.period_end}</td>
@@ -472,6 +922,16 @@ export default function AdminReports() {
                         </tbody>
                     </table>
                 </div>}
+                {summary && (
+                    <div className={styles.auditPagination}>
+                        <span>Showing {auditRangeStart}-{auditRangeEnd} of {filteredDownloads.length}</span>
+                        <div>
+                            <button type="button" disabled={safeAuditPage === 1} onClick={() => setAuditPage((value) => Math.max(1, value - 1))}>Previous</button>
+                            <span>Page {safeAuditPage} of {auditPageCount}</span>
+                            <button type="button" disabled={safeAuditPage >= auditPageCount} onClick={() => setAuditPage((value) => Math.min(auditPageCount, value + 1))}>Next</button>
+                        </div>
+                    </div>
+                )}
             </div>
         </>
     );

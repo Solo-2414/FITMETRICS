@@ -240,3 +240,60 @@
     border-color: var(--header-text-color);
     color: var(--header-text-color);
 }
+
+/* added for predictive analytics filters and pagination */
+.controlBar {
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin: -4px 0 20px;
+}
+.controlGroup {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.controlGroup label {
+    color: var(--text-color);
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+}
+.controlGroup select {
+    min-width: 150px;
+    background: var(--card-bg-dark);
+    border: 1px solid var(--card-stroke-color);
+    color: var(--header-text-color);
+    border-radius: 8px;
+    padding: 8px 10px;
+}
+.pagination {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 10px;
+    margin-top: 16px;
+    color: var(--text-color);
+    font-size: 0.82rem;
+}
+.pagination button {
+    background: transparent;
+    border: 1px solid var(--card-stroke-color);
+    color: var(--text-color);
+    border-radius: 6px;
+    padding: 6px 12px;
+}
+.pagination button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+@media (max-width: 575.98px) {
+    .controlGroup,
+    .controlGroup select {
+        width: 100%;
+    }
+    .pagination {
+        justify-content: space-between;
+    }
+}

@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "./AdminAnnouncements.module.css";
 import { api } from "../../lib/api";
 import { Skeleton, SkeletonKpiCards, SkeletonRegion } from "../../components/ui/Skeleton";
 import InlineError from "../../components/ui/InlineError";
-import { useToast } from "../../components/ui/toast/useToast";
+import { toastError, useToast } from "../../components/ui/toast/useToast";
 import { useConfirm } from "../../components/ui/toast/useConfirm";
 
 const formatDate = (value) => value ? new Date(value).toLocaleString() : "No date";
@@ -19,6 +19,12 @@ export default function AdminAnnouncements() {
     const [saving, setSaving] = useState(false);
     const [bodyLength, setBodyLength] = useState(0);
     const formRef = useRef(null);
+    const [statusFilter, setStatusFilter] = useState("all");
+    const [audienceFilter, setAudienceFilter] = useState("all");
+    const [search, setSearch] = useState("");
+    const [announcementPage, setAnnouncementPage] = useState(1);
+    const [editAnnouncement, setEditAnnouncement] = useState(null);
+    const [editDraft, setEditDraft] = useState({ title: "", body: "", audience: "all", publish_at: "", expires_at: "", pinned: false });
 
     const fetchAnnouncements = () => Promise.all([
         api("/admin/announcements"),
@@ -41,12 +47,21 @@ export default function AdminAnnouncements() {
         return () => { cancelled = true; };
     }, []);
 
+    const filteredAnnouncements = useMemo(() => {
+        const query = search.trim().toLowerCase();
+        return announcements.filter((item) =>
+            (statusFilter === "all" || item.status === statusFilter)
+            && (audienceFilter === "all" || item.audience === audienceFilter)
+            && (!query || `${item.title} ${item.body}`.toLowerCase().includes(query)));
+    }, [announcements, statusFilter, audienceFilter, search]);
+    const visibleAnnouncements = filteredAnnouncements.slice((announcementPage - 1) * 4, announcementPage * 4);
+
     const updateAnnouncement = async (id, updates) => {
         try {
             const updated = await api(`/admin/announcements/${id}`, { method: "PATCH", body: updates });
             setAnnouncements((items) => items.map((item) => item.id === id ? { ...item, ...updated } : item));
             await load();
-        } catch (err) { setError(err.message); }
+        } catch (err) { setError(err.message); throw err; }
     };
 
     const createAnnouncement = async (event) => {
@@ -81,12 +96,34 @@ export default function AdminAnnouncements() {
         } catch (err) { toast.error(err.message); }
     };
 
-    const editText = async (item) => {
-        const title = window.prompt("Announcement title", item.title);
-        if (title === null) return;
-        const body = window.prompt("Announcement text", item.body);
-        if (body === null) return;
-        await updateAnnouncement(item.id, { title, body });
+    const openEditModal = (item) => {
+        setEditAnnouncement(item);
+        setEditDraft({
+            title: item.title || "",
+            body: item.body || "",
+            audience: item.audience || "all",
+            publish_at: item.publish_at ? item.publish_at.slice(0, 16) : "",
+            expires_at: item.expires_at ? item.expires_at.slice(0, 16) : "",
+            pinned: Boolean(item.pinned),
+        });
+    };
+    const saveAnnouncementEdit = async (event) => {
+        event.preventDefault();
+        if (!editAnnouncement) return;
+        try {
+            await updateAnnouncement(editAnnouncement.id, {
+                title: editDraft.title,
+                body: editDraft.body,
+                audience: editDraft.audience,
+                publish_at: editDraft.publish_at || null,
+                expires_at: editDraft.expires_at || null,
+                pinned: editDraft.pinned,
+            });
+            setEditAnnouncement(null);
+            toast.success("Announcement updated.");
+        } catch (err) {
+            toast.error(toastError(err));
+        }
     };
 
     return (
@@ -107,19 +144,41 @@ export default function AdminAnnouncements() {
 
             <div className="row g-4">
                 <div className="col-12 col-xl-8" data-aos="fade-right">
-                    <div className="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center mb-4 gap-3"><div className="d-flex align-items-center gap-3"><h4 className={styles.sectionTitle}>Announcements</h4><span className={styles.countBadge}>{announcements.length} Total</span></div></div>
-                    {loading ? <SkeletonRegion label="Loading announcements" className="d-flex flex-column gap-3">{Array.from({ length: 4 }, (_, index) => <div className={styles.announcementCard} key={index} aria-hidden="true"><div className="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2"><Skeleton w={82} h={20} r={999} /><Skeleton w={52} h={18} r={999} /></div><div className={styles.metaText}><Skeleton w="82%" h={11} /></div><Skeleton w="64%" h={18} className="mb-2" /><Skeleton w="96%" h={12} className="mb-2" /><Skeleton w="78%" h={12} /><div className="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center mt-4 gap-3"><div className={styles.cardMetrics}><Skeleton w={86} h={11} /><span className={styles.metricSeparator}>•</span><Skeleton w={52} h={11} /><span className={styles.metricSeparator}>•</span><Skeleton w={96} h={11} /></div><div className="d-flex gap-2 flex-wrap"><Skeleton w={70} h={30} r={6} /><Skeleton w={58} h={30} r={6} /><Skeleton w={32} h={30} r={6} /></div></div></div>)}</SkeletonRegion> : announcements.length === 0 ? <div className="text-secondary py-5">No announcements yet.</div> : <div className="d-flex flex-column gap-3 fm-fade-in">
-                        {announcements.map((item) => <div className={item.status === "expired" || item.status === "archived" ? styles.announcementCardInactive : styles.announcementCard} key={item.id}>
+                    <div className="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center mb-4 gap-3"><div className="d-flex align-items-center gap-3"><h4 className={styles.sectionTitle}>Announcements</h4><span className={styles.countBadge}>{filteredAnnouncements.length} Total</span></div></div>
+                    <div className={styles.listFilters}>
+                        <input type="search" value={search} onChange={(event) => { setSearch(event.target.value); setAnnouncementPage(1); }} placeholder="Search announcements..." />
+                        <select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setAnnouncementPage(1); }}>
+                            <option value="all">All statuses</option>
+                            <option value="published">Published</option>
+                            <option value="scheduled">Scheduled</option>
+                            <option value="draft">Draft</option>
+                            <option value="expired">Expired</option>
+                            <option value="archived">Archived</option>
+                        </select>
+                        <select value={audienceFilter} onChange={(event) => { setAudienceFilter(event.target.value); setAnnouncementPage(1); }}>
+                            <option value="all">All audiences</option>
+                            <option value="member">Members</option>
+                            <option value="clerk">Clerks</option>
+                            <option value="admin">Admins</option>
+                        </select>
+                    </div>
+                    {loading ? <SkeletonRegion label="Loading announcements" className="d-flex flex-column gap-3">{Array.from({ length: 4 }, (_, index) => <div className={styles.announcementCard} key={index} aria-hidden="true"><div className="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2"><Skeleton w={82} h={20} r={999} /><Skeleton w={52} h={18} r={999} /></div><div className={styles.metaText}><Skeleton w="82%" h={11} /></div><Skeleton w="64%" h={18} className="mb-2" /><Skeleton w="96%" h={12} className="mb-2" /><Skeleton w="78%" h={12} /><div className="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center mt-4 gap-3"><div className={styles.cardMetrics}><Skeleton w={86} h={11} /><span className={styles.metricSeparator}>•</span><Skeleton w={52} h={11} /><span className={styles.metricSeparator}>•</span><Skeleton w={96} h={11} /></div><div className="d-flex gap-2 flex-wrap"><Skeleton w={70} h={30} r={6} /><Skeleton w={58} h={30} r={6} /><Skeleton w={32} h={30} r={6} /></div></div></div>)}</SkeletonRegion> : filteredAnnouncements.length === 0 ? <div className="text-secondary py-5">No announcements match the selected filters.</div> : <div className="d-flex flex-column gap-3 fm-fade-in">
+                        {visibleAnnouncements.map((item) => <div className={item.status === "expired" || item.status === "archived" ? styles.announcementCardInactive : styles.announcementCard} key={item.id}>
                             <div className="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2"><span className={item.status === "published" ? styles.statusPublished : styles.statusCompleted}><span className={item.status === "published" ? styles.dotGreen : styles.dotGray}></span> {item.status}</span>{item.pinned && <span className={styles.statusPinned}><i className="fa-solid fa-thumbtack"></i> Pinned</span>}</div>
                             <div className={styles.metaText}><i className="fa-regular fa-clock"></i> {audienceLabel(item.audience)} · Published {formatDate(item.publish_at)} · Expires {formatDate(item.expires_at)}</div>
                             <h3 className={styles.cardTitle}>{item.title}</h3><p className={styles.cardDesc}>{item.body}</p>
                             <div className="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center mt-4 gap-3"><div className={styles.cardMetrics}><span><i className="fa-regular fa-bell"></i> {item.delivery?.inAppDelivered ?? 0} delivered</span><span className={styles.metricSeparator}>•</span><span>{item.delivery?.readRate ?? 0}% read</span><span className={styles.metricSeparator}>•</span><span><i className="fa-regular fa-envelope"></i> {item.delivery?.emailsSent ?? 0}/{item.email_total ?? 0} emails sent</span></div><div className="d-flex gap-2 flex-wrap">
                                 {item.status === "draft" && <button className={styles.btnActionSecondary} onClick={() => updateAnnouncement(item.id, { status: "published" })}><i className="fa-solid fa-paper-plane"></i> Publish</button>}
                                 {item.status !== "archived" && <button className={styles.btnActionIconOutline} onClick={() => updateAnnouncement(item.id, { pinned: !item.pinned })}><i className="fa-solid fa-thumbtack"></i> {item.pinned ? "Unpin" : "Pin"}</button>}
-                                {item.status !== "archived" && <button className={styles.btnActionIcon} onClick={() => editText(item)}><i className="fa-solid fa-pen"></i></button>}
+                                {item.status !== "archived" && <button className={styles.btnActionIcon} onClick={() => openEditModal(item)}><i className="fa-solid fa-pen"></i></button>}
                                 <button className={styles.btnActionIconDanger} onClick={() => removeAnnouncement(item)}><i className="fa-regular fa-trash-can"></i></button>
                             </div></div>
                         </div>)}
+                    </div>}
+                    {filteredAnnouncements.length > 4 && <div className={styles.pagination}>
+                        <button type="button" disabled={announcementPage === 1} onClick={() => setAnnouncementPage((value) => value - 1)}>Previous</button>
+                        <span>Page {announcementPage} of {Math.ceil(filteredAnnouncements.length / 4)}</span>
+                        <button type="button" disabled={announcementPage * 4 >= filteredAnnouncements.length} onClick={() => setAnnouncementPage((value) => value + 1)}>Next</button>
                     </div>}
                 </div>
 
@@ -133,15 +192,40 @@ export default function AdminAnnouncements() {
                             {/* field-error: required-field indicator */}
                             <div className="mb-3"><label className={styles.formLabel}>Message Text <span className="text-danger">*</span></label><textarea className={styles.formTextarea} name="body" rows="5" maxLength="500" required onChange={(event) => setBodyLength(event.target.value.length)} /><div className="d-flex justify-content-between mt-2"><span className={styles.helperText}>Plain text only</span><span className={styles.helperText}>{bodyLength}/500</span></div></div>
                             <div className="mb-3"><label className={styles.formLabel}>Publish</label><select className={styles.formInput} name="status" defaultValue="published"><option value="published">Publish now</option><option value="scheduled">Schedule</option><option value="draft">Save as draft</option></select></div>
-                            <div className="mb-3"><label className={styles.formLabel}>Publish date and time (for scheduled)</label><input className={styles.formInputDate} type="datetime-local" name="publish_at" /></div>
-                            <div className="mb-3"><label className={styles.formLabel}>Expiry (optional)</label><input className={styles.formInputDate} type="datetime-local" name="expires_at" /></div>
-                            <div className="form-check mb-3"><input className="form-check-input" type="checkbox" name="pinned" id="announcement-pinned" /><label className="form-check-label text-secondary" htmlFor="announcement-pinned">Pin to member portal</label></div>
-                            <div className="form-check mb-4"><input className="form-check-input" type="checkbox" name="send_email" id="announcement-email" /><label className="form-check-label text-secondary" htmlFor="announcement-email">Also send by email</label></div>
-                            <button className={styles.btnPrimaryFull} type="submit" disabled={saving}><i className="fa-solid fa-paper-plane"></i> {saving ? "Saving..." : "Create Announcement"}</button>
+                            <div className={styles.scheduleGrid}>
+                                <div><label className={styles.formLabel}>Publish date and time (for scheduled)</label><input className={styles.formInputDate} type="datetime-local" name="publish_at" /></div>
+                                <div><label className={styles.formLabel}>Expiry (optional)</label><input className={styles.formInputDate} type="datetime-local" name="expires_at" /></div>
+                            </div>
+                            <div className={styles.createOptions}>
+                                <label><input type="checkbox" name="pinned" id="announcement-pinned" /> Pin to member portal</label>
+                                <label><input type="checkbox" name="send_email" id="announcement-email" /> Send by email</label>
+                            </div>
+                            <div className={styles.createAction}><button className={styles.btnPrimaryFull} type="submit" disabled={saving}><i className="fa-solid fa-paper-plane"></i> {saving ? "Saving..." : "Create Announcement"}</button></div>
                         </form>
                     </div>
                 </div>
             </div>
+            {editAnnouncement && (
+                <div className={styles.modalOverlay} role="dialog" aria-modal="true" aria-labelledby="edit-announcement-title">
+                    <div className={styles.modalContent}>
+                        <div className={styles.modalHeader}>
+                            <h3 id="edit-announcement-title">Edit Announcement</h3>
+                            <button type="button" onClick={() => setEditAnnouncement(null)} aria-label="Close edit announcement">×</button>
+                        </div>
+                        <form onSubmit={saveAnnouncementEdit} className={styles.modalBody}>
+                            <label className={styles.formLabel}>Announcement Title<input className={styles.formInput} value={editDraft.title} onChange={(event) => setEditDraft((current) => ({ ...current, title: event.target.value }))} required minLength={3} maxLength={120} /></label>
+                            <label className={styles.formLabel}>Target Audience<select className={styles.formInput} value={editDraft.audience} onChange={(event) => setEditDraft((current) => ({ ...current, audience: event.target.value }))}><option value="all">Everyone</option><option value="member">Members</option><option value="clerk">Clerks</option><option value="admin">Admins</option></select></label>
+                            <label className={styles.formLabel}>Message<textarea className={styles.formTextarea} value={editDraft.body} onChange={(event) => setEditDraft((current) => ({ ...current, body: event.target.value }))} required maxLength={500} rows={5} /></label>
+                            <div className={styles.modalDateGrid}>
+                                <label className={styles.formLabel}>Publish date and time<input className={styles.formInputDate} type="datetime-local" value={editDraft.publish_at} onChange={(event) => setEditDraft((current) => ({ ...current, publish_at: event.target.value }))} /></label>
+                                <label className={styles.formLabel}>Expiry (optional)<input className={styles.formInputDate} type="datetime-local" value={editDraft.expires_at} onChange={(event) => setEditDraft((current) => ({ ...current, expires_at: event.target.value }))} /></label>
+                            </div>
+                            <label className={styles.modalCheck}><input type="checkbox" checked={editDraft.pinned} onChange={(event) => setEditDraft((current) => ({ ...current, pinned: event.target.checked }))} /> Pin to member portal</label>
+                            <div className={styles.modalFooter}><button type="button" className={styles.btnActionSecondary} onClick={() => setEditAnnouncement(null)}>Cancel</button><button type="submit" className={styles.btnPrimaryFull}>Save Changes</button></div>
+                        </form>
+                    </div>
+                </div>
+            )}
         </>
     );
 }

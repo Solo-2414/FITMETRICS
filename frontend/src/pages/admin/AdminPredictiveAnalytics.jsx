@@ -12,6 +12,10 @@ export default function AdminPredictiveAnalytics() {
     const [error, setError] = useState("");
     const [sending, setSending] = useState("");
     const [loading, setLoading] = useState(true);
+    const [chartRange, setChartRange] = useState("7 days");
+    const [planFilter, setPlanFilter] = useState("All plans");
+    const [urgencyFilter, setUrgencyFilter] = useState("All urgency");
+    const [renewalPage, setRenewalPage] = useState(1);
     const toast = useToast();
     useEffect(() => { api("/admin/predictive").then(setPrediction).catch((err) => setError(err.message)).finally(() => setLoading(false)); }, []);
     const sendReminder = async (memberId) => {
@@ -26,20 +30,32 @@ export default function AdminPredictiveAnalytics() {
         }
     };
     const forecast = prediction?.forecast;
+    const visibleForecast = useMemo(() => {
+        const count = chartRange === "14 days" ? 14 : 7;
+        return (forecast || []).slice(0, count);
+    }, [forecast, chartRange]);
+    const filteredRenewals = useMemo(() => (prediction?.renewals || []).filter((member) => {
+        const planName = member.membership_plans?.name || "Membership";
+        const days = Math.max(0, Math.ceil((new Date(member.end_date) - new Date()) / 86400000));
+        const urgency = days <= 3 ? "Urgent" : days <= 7 ? "Soon" : "Upcoming";
+        return (planFilter === "All plans" || planName === planFilter)
+            && (urgencyFilter === "All urgency" || urgency === urgencyFilter);
+    }), [prediction, planFilter, urgencyFilter]);
+    const visibleRenewals = filteredRenewals.slice((renewalPage - 1) * 5, renewalPage * 5);
     const stats = prediction?.stats || {};
     const chartData = useMemo(() => ({
-        labels: (forecast || []).map((item) => new Date(`${item.date}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "short" })),
+        labels: visibleForecast.map((item) => new Date(`${item.date}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "short" })),
         datasets: [
             {
                 label: "Forecasted Members",
-                data: (forecast || []).map((item) => item.visits),
+                data: visibleForecast.map((item) => item.visits),
                 backgroundColor: "#38bdf8",
                 borderRadius: 6,
                 barPercentage: 0.7,
                 categoryPercentage: 0.6,
             },
         ],
-    }), [forecast]);
+    }), [visibleForecast]);
     const chartOptions = useMemo(() => {
         const options = buildBarOptions({ count: 7 });
         return {
@@ -60,6 +76,31 @@ export default function AdminPredictiveAnalytics() {
                 <p className={styles.pageDesc}>
                     Estimated gym attendance and upcoming membership renewals
                 </p>
+            </div>
+            <div className={styles.controlBar}>
+                <div className={styles.controlGroup}>
+                    <label>Forecast range</label>
+                    <select value={chartRange} onChange={(event) => setChartRange(event.target.value)}>
+                        <option>7 days</option>
+                        <option>14 days</option>
+                    </select>
+                </div>
+                <div className={styles.controlGroup}>
+                    <label>Plan</label>
+                    <select value={planFilter} onChange={(event) => { setPlanFilter(event.target.value); setRenewalPage(1); }}>
+                        <option>All plans</option>
+                        {[...new Set((prediction?.renewals || []).map((member) => member.membership_plans?.name || "Membership"))].map((plan) => <option key={plan}>{plan}</option>)}
+                    </select>
+                </div>
+                <div className={styles.controlGroup}>
+                    <label>Urgency</label>
+                    <select value={urgencyFilter} onChange={(event) => { setUrgencyFilter(event.target.value); setRenewalPage(1); }}>
+                        <option>All urgency</option>
+                        <option>Urgent</option>
+                        <option>Soon</option>
+                        <option>Upcoming</option>
+                    </select>
+                </div>
             </div>
             {prediction?.lowData && <p className={styles.panelDesc}>Forecasts are statistical estimates based on only {prediction.dataWindow?.attendanceDays || 0} attendance days. At least 14 days of data are recommended.</p>}
             {prediction?.dataWindow && <p className={styles.panelDesc}>Estimate window: {new Date(prediction.dataWindow.start).toLocaleDateString()}–{new Date(prediction.dataWindow.end).toLocaleDateString()}.</p>}
@@ -314,13 +355,18 @@ export default function AdminPredictiveAnalytics() {
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {(prediction?.renewals || []).map((member) => {
+                                    {visibleRenewals.map((member) => {
                                         const days = Math.max(0, Math.ceil((new Date(member.end_date) - new Date()) / 86400000));
                                         return <tr key={member.member_id}><td><div className="d-flex align-items-center gap-3"><div className={styles.avatarSecondary}>{(member.full_name || "Member").split(" ").map((part) => part[0]).join("").slice(0, 2)}</div><div><strong className="d-block text-white mb-1">{member.full_name || "Member"}</strong><span className={styles.memberSince}>{member.email || "No email"}</span></div></div></td><td className="text-white">{member.membership_plans?.name || "Membership"}</td><td className="text-white">{new Date(member.end_date).toLocaleDateString()}</td><td><span className={days <= 3 ? styles.badgeDanger : styles.badgeWarning}>In {days} days</span></td><td><button className={styles.btnActionOutline} disabled={sending === member.member_id} onClick={() => sendReminder(member.member_id)}><i className="fa-regular fa-envelope"></i>{" "}{sending === member.member_id ? "Sending..." : "Send Email Reminder"}</button></td></tr>;
                                     })}
-                                    {prediction && !prediction.renewals?.length && <tr><td colSpan="5" className="text-center text-secondary py-4">No memberships are expiring in the next 14 days.</td></tr>}
+                                    {prediction && !filteredRenewals.length && <tr><td colSpan="5" className="text-center text-secondary py-4">No memberships match the selected filters.</td></tr>}
                                 </tbody>
                             </table>
+                        </div>}
+                        {filteredRenewals.length > 5 && <div className={styles.pagination}>
+                            <button type="button" disabled={renewalPage === 1} onClick={() => setRenewalPage((value) => value - 1)}>Previous</button>
+                            <span>Page {renewalPage} of {Math.ceil(filteredRenewals.length / 5)}</span>
+                            <button type="button" disabled={renewalPage * 5 >= filteredRenewals.length} onClick={() => setRenewalPage((value) => value + 1)}>Next</button>
                         </div>}
                     </div>
                 </div>
