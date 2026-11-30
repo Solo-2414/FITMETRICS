@@ -249,12 +249,6 @@ export default function ClerkLayout({ children }) {
                         </div>
                     </div>
                     <div className="d-flex align-items-center gap-3">
-                        <button
-                            className={styles.btnFastCheckIn}
-                            onClick={() => setShowFastCheckInModal(true)}
-                        >
-                            <i className="fa-solid fa-plus"></i> Fast Check-in
-                        </button>
                         <div className={styles.notificationWrapper} ref={notificationRef}>
                         <button className={styles.btnNotification} aria-label={`${unreadCount} unread notifications`} aria-expanded={notificationOpen} onClick={() => setNotificationOpen((open) => !open)}>
                             <i className="fa-regular fa-bell"></i>

@@ -13,3 +13,21 @@
 .planCoachCell > small {
     display: block;
 }
+
+/* added for themed sort and filter controls */
+.sortControl select,
+.toolbar select,
+.filterPanel select,
+.footer select {
+    background-color: var(--card-bg-dark);
+    color: var(--header-text-color);
+    color-scheme: dark;
+}
+
+.sortControl select option,
+.toolbar select option,
+.filterPanel select option,
+.footer select option {
+    background-color: var(--card-bg-dark);
+    color: var(--header-text-color);
+}

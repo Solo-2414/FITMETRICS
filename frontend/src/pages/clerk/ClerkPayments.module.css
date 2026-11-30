@@ -22,3 +22,72 @@
     .receiptDrawer{position:absolute;left:0;top:0;width:100%;border:0;background:#fff;color:#111827}
     .receiptActions{display:none}
 }
+
+    /* added for cash drawer and promo validation controls */
+    .drawerFormActions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+    }
+
+    .drawerSaveButton,
+    .drawerCancelButton,
+    .validatePromoButton {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 38px;
+        padding: 8px 14px;
+        border: 1px solid var(--card-stroke-color);
+        border-radius: 7px;
+        font-size: 0.8rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.2s;
+    }
+
+    .drawerSaveButton {
+        background: var(--primary-color);
+        border-color: var(--primary-color);
+        color: #051424;
+    }
+
+    .drawerSaveButton:hover,
+    .validatePromoButton:hover:not(:disabled) {
+        transform: translateY(-1px);
+    }
+
+    .drawerCancelButton,
+    .validatePromoButton {
+        background: transparent;
+        color: var(--primary-color);
+    }
+
+    .drawerCancelButton:hover,
+    .validatePromoButton:hover:not(:disabled) {
+        background: rgba(56, 189, 248, 0.08);
+        border-color: var(--primary-color);
+    }
+
+    .validatePromoButton:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+    }
+
+    .drawerSaveButton:focus-visible,
+    .drawerCancelButton:focus-visible,
+    .validatePromoButton:focus-visible {
+        outline: 2px solid var(--primary-color);
+        outline-offset: 2px;
+    }
+
+    @media (max-width: 700px) {
+        .drawerFormActions {
+            width: 100%;
+        }
+
+        .drawerFormActions button {
+            flex: 1;
+        }
+    }

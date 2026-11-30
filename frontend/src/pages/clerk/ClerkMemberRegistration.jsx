@@ -20,6 +20,11 @@ const initialForm = {
 };
 const draftKey = "fitmetrics.clerk.member-registration.draft";
 const money = (value) => `₱${Number(value || 0).toLocaleString("en-PH", { minimumFractionDigits: 2 })}`;
+const sanitizeDecimal = (value) => {
+    const cleaned = value.replace(/[^\d.]/g, "");
+    const [whole, ...fraction] = cleaned.split(".");
+    return fraction.length ? `${whole}.${fraction.join("").slice(0, 2)}` : whole;
+};
 const getDraft = () => {
     try {
         const draft = JSON.parse(sessionStorage.getItem(draftKey) || "null");
@@ -182,7 +187,9 @@ export default function ClerkMemberRegistration() {
     const invalid = Object.keys(validationErrors).length > 0 || !plan || (addCoach && !coachId) || (paymentMethod === "cash" && (cashTendered === "" || tendered < totalDue));
 
     const update = (key) => (event) => {
-        const value = event.target.value;
+        const value = ["phone", "emergency_contact_phone"].includes(key)
+            ? event.target.value.replace(/[^\d+ -]/g, "").slice(0, 16)
+            : event.target.value;
         setForm((current) => ({ ...current, [key]: value }));
         if (touched[key]) setFieldErrors((current) => ({ ...current, [key]: validateRegistration({ ...form, [key]: value, plan_code: selectedPlan })[key] }));
     };
@@ -286,9 +293,6 @@ export default function ClerkMemberRegistration() {
     };
 
     if (loading) return <>
-        <div className="d-flex align-items-center gap-2 mb-3 text-secondary" style={{ fontSize: "0.8rem" }}>
-            <span>Desk Console</span><i className="fa-solid fa-chevron-right" style={{ fontSize: "0.6rem" }}></i><span className="text-white fw-bold">Register Member</span>
-        </div>
         <div className="d-flex justify-content-between align-items-start mb-4">
             <div><h1 className={styles.pageTitle}>Member Registration</h1><p className={styles.pageDesc}>Register a new gym member and set up their member account</p></div>
             <button type="button" className="btn btn-sm btn-outline-secondary" disabled><i className="fa-solid fa-rotate-left me-2"></i>Clear form</button>
@@ -296,9 +300,6 @@ export default function ClerkMemberRegistration() {
         <SkeletonRegistration />
     </>;
     return <>
-        <div className="d-flex align-items-center gap-2 mb-3 text-secondary" style={{ fontSize: "0.8rem" }} data-aos="fade-down">
-            <span>Desk Console</span><i className="fa-solid fa-chevron-right" style={{ fontSize: "0.6rem" }}></i><span className="text-white fw-bold">Register Member</span>
-        </div>
         <div className="d-flex justify-content-between align-items-start mb-4" data-aos="fade-down" data-aos-delay="100">
             <div><h1 className={styles.pageTitle}>Member Registration</h1><p className={styles.pageDesc}>Register a new gym member and set up their member account</p></div>
         </div>
@@ -308,24 +309,24 @@ export default function ClerkMemberRegistration() {
             <div className="d-flex justify-content-end mb-3">
                 <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => clearDraft()} title="Clear the saved registration draft"><i className="fa-solid fa-rotate-left me-2"></i>Clear form</button>
             </div>
-            <div className="row g-4 mb-4">
+            <div className="row g-4 mb-4 align-items-stretch">
                 <div className="col-12 col-xl-8 d-flex flex-column gap-4">
-                    <div className={styles.panelCard} data-aos="fade-right" data-aos-delay="200">
+                    <div className={`${styles.panelCard} ${styles.equalHeightCard}`} data-aos="fade-right" data-aos-delay="200">
                         <div className={styles.panelHeader}><i className="fa-regular fa-user text-primary"></i><span>Member Personal Information</span></div>
                         <div className={styles.panelBody}>
                             <div className="mb-3"><label className={styles.formLabel}>Full Name</label><input {...fieldProps("full_name")} autoComplete="off" type="text" className={`${styles.formInput} ${fieldErrors.full_name ? styles.inputError : ""}`} placeholder="e.g. Juanito dela Cruz" value={form.full_name} onChange={update("full_name")} disabled={saving} required />{fieldMessage("full_name")}</div>
                             <div className="row g-3 mb-3">
-                                <div className="col-12 col-md-6"><label className={styles.formLabel}>Mobile Contact Number</label><input {...fieldProps("phone")} autoComplete="off" type="text" className={`${styles.formInput} ${fieldErrors.phone ? styles.inputError : ""}`} placeholder="0917 123 4567" value={form.phone} onChange={update("phone")} disabled={saving} required />{fieldMessage("phone")}</div>
+                                <div className="col-12 col-md-6"><label className={styles.formLabel}>Mobile Contact Number</label><input {...fieldProps("phone")} autoComplete="off" type="tel" inputMode="tel" maxLength={16} className={`${styles.formInput} ${fieldErrors.phone ? styles.inputError : ""}`} placeholder="0917 123 4567" value={form.phone} onChange={update("phone")} disabled={saving} required />{fieldMessage("phone")}</div>
                                 <div className="col-12 col-md-6"><label className={styles.formLabel}>Email Address</label><input {...fieldProps("email")} autoComplete="off" type="email" className={`${styles.formInput} ${fieldErrors.email ? styles.inputError : ""}`} placeholder="juan.delacruz@example.com" value={form.email} onChange={update("email")} disabled={saving} required /><span className={styles.helperText}><i className="fa-solid fa-circle-info me-1"></i> Used to send your receipt and welcome email.</span>{fieldMessage("email")}</div>
                             </div>
                             <div className="row g-3 mb-3">
                                 <div className="col-12 col-md-6"><label className={styles.formLabel}>Password</label><input {...fieldProps("password")} autoComplete="new-password" type="password" className={`${styles.formInput} ${fieldErrors.password ? styles.inputError : ""}`} placeholder="Create a strong password" value={form.password} onChange={update("password")} disabled={saving} required />{fieldMessage("password")}</div>
                                 <div className="col-12 col-md-6"><label className={styles.formLabel}>Gender</label><select {...fieldProps("gender")} className={`${styles.formSelect} ${fieldErrors.gender ? styles.inputError : ""}`} value={form.gender} onChange={update("gender")} disabled={saving} required><option value="">Select gender</option><option value="male">Male</option><option value="female">Female</option><option value="other">Other</option></select>{fieldMessage("gender")}</div>
                             </div>
-                            <div className="row g-3"><div className="col-12 col-md-6"><label className={styles.formLabel}>Emergency Contact Name</label><input {...fieldProps("emergency_contact_name")} type="text" className={`${styles.formInput} ${fieldErrors.emergency_contact_name ? styles.inputError : ""}`} placeholder="Maria dela Cruz" value={form.emergency_contact_name} onChange={update("emergency_contact_name")} disabled={saving} required />{fieldMessage("emergency_contact_name")}</div><div className="col-12 col-md-6"><label className={styles.formLabel}>Emergency Phone Number</label><input {...fieldProps("emergency_contact_phone")} type="text" className={`${styles.formInput} ${fieldErrors.emergency_contact_phone ? styles.inputError : ""}`} placeholder="0918 765 4321" value={form.emergency_contact_phone} onChange={update("emergency_contact_phone")} disabled={saving} required />{fieldMessage("emergency_contact_phone")}</div></div>
+                            <div className="row g-3"><div className="col-12 col-md-6"><label className={styles.formLabel}>Emergency Contact Name</label><input {...fieldProps("emergency_contact_name")} type="text" className={`${styles.formInput} ${fieldErrors.emergency_contact_name ? styles.inputError : ""}`} placeholder="Maria dela Cruz" value={form.emergency_contact_name} onChange={update("emergency_contact_name")} disabled={saving} required />{fieldMessage("emergency_contact_name")}</div><div className="col-12 col-md-6"><label className={styles.formLabel}>Emergency Phone Number</label><input {...fieldProps("emergency_contact_phone")} type="tel" inputMode="tel" maxLength={16} className={`${styles.formInput} ${fieldErrors.emergency_contact_phone ? styles.inputError : ""}`} placeholder="0918 765 4321" value={form.emergency_contact_phone} onChange={update("emergency_contact_phone")} disabled={saving} required />{fieldMessage("emergency_contact_phone")}</div></div>
                         </div>
                     </div>
-                    <div className={styles.panelCard} data-aos="fade-right" data-aos-delay="300">
+                    <div className={`${styles.panelCard} ${styles.equalHeightCard}`} data-aos="fade-right" data-aos-delay="300">
                         <div className="d-flex justify-content-between align-items-center border-bottom border-secondary p-4"><div className={styles.panelHeaderNoBorder}><i className="fa-solid fa-id-card-clip text-primary"></i><span>Membership Plan Selection</span></div><span className="text-secondary" style={{ fontSize: "0.8rem" }}>Local gym rates</span></div>
                         <div className={styles.panelBody}>
                             {/* field-error: field validation remains inline */}
@@ -334,20 +335,20 @@ export default function ClerkMemberRegistration() {
                             {plan?.student_price != null && <label className={`${styles.infoAlert} ${styles.studentRateToggle}`}><input type="checkbox" className={styles.customCheckbox} checked={isStudent} onChange={(event) => { setIsStudent(event.target.checked); setCashTendered(""); }} /><i className="fa-regular fa-circle-check"></i><span>Apply student rate for this member<small className="d-block mt-1">This uses {money(plan.student_price)} instead of {money(plan.price)}.</small></span></label>}
                         </div>
                     </div>
-                    <div className={styles.panelCard} data-aos="fade-right" data-aos-delay="400">
+                    <div className={`${styles.panelCard} ${styles.equalHeightCard}`} data-aos="fade-right" data-aos-delay="400">
                         <div className={styles.panelHeader}><i className="fa-solid fa-user-tie text-primary"></i><span>Optional Coach Assistance</span></div>
                         <div className={styles.panelBody}><div className={styles.coachToggleBox}><label className={styles.checkboxLabel}><input type="checkbox" className={styles.customCheckbox} checked={addCoach} onChange={(event) => { setAddCoach(event.target.checked); setCoachId(""); setCashTendered(""); }} /><div><span className={styles.planName}>Add Coach Assistance</span><span className={styles.planDuration}>Adds personal guidance for fitness routines</span></div></label><select className={styles.formSelect} disabled={!addCoach || saving} value={coachId} onChange={(event) => setCoachId(event.target.value)} style={{ width: "200px" }}><option value="">Select Coach</option>{coaches.map((item) => <option value={item.id} key={item.id}>{item.display_name} (+{money(item.addon_amount || item.monthly_price)})</option>)}</select></div></div>
                     </div>
                 </div>
                 <div className="col-12 col-xl-4 d-flex flex-column gap-4">
-                    <div className={styles.panelCard} data-aos="fade-left" data-aos-delay="200">
+                    <div className={`${styles.panelCard} ${styles.paymentReceiptCard}`} data-aos="fade-left" data-aos-delay="200">
                         <div className={styles.panelHeader}><i className="fa-solid fa-receipt text-primary"></i><span>Payment & Digital Receipt</span></div>
                         <div className={styles.panelBody}>
                             <div className="d-flex justify-content-between align-items-center mb-3"><span className="text-secondary" style={{ fontSize: "0.85rem" }}>{plan?.name || "No plan selected"} ({plan?.duration_days || 0} Days)</span><span className="text-white fw-bold">{money(basePrice)}</span></div>
                             {addCoach && <div className="d-flex justify-content-between align-items-center mb-3"><span className="text-secondary" style={{ fontSize: "0.85rem" }}>Coach Assistance</span><span className="text-white fw-bold">{money(coachAmount)}</span></div>}
                             <div className={styles.totalBox}><span className="text-white" style={{ fontSize: "0.9rem" }}>Total Amount Due</span><h2 className={styles.totalPrice}>{money(totalDue)}</h2></div>
                             {!payment && <><div className="mb-4"><span className={styles.formLabel}>Payment Method</span><div className="d-flex gap-2"><button type="button" className={`${styles.btnPaymentMethod} ${paymentMethod === "cash" ? styles.btnPaymentMethodActive : ""}`} onClick={() => { setPaymentMethod("cash"); setCashTendered(""); }}><i className="fa-solid fa-money-bill"></i>Cash</button><button type="button" className={`${styles.btnPaymentMethod} ${paymentMethod === "qrph" ? styles.btnPaymentMethodActive : ""}`} onClick={() => { setPaymentMethod("qrph"); setCashTendered(""); }}><i className="fa-solid fa-qrcode"></i>QR Ph</button></div></div>
-                            {paymentMethod === "cash" && <div className="row g-3 mb-4"><div className="col-6"><label className={styles.formLabel}>Cash Tendered</label><div className={styles.inputGroupPrefix}><span>₱</span><input type="number" min="0" step="0.01" inputMode="decimal" className={styles.formInput} placeholder="1000" value={cashTendered} onChange={(event) => setCashTendered(event.target.value.replace(/[eE+-]/g, ""))} /></div><div className="d-flex gap-1 mt-2"><button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setCashTendered(String(totalDue))}>Exact</button><button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setCashTendered("500")}>₱500</button><button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setCashTendered("1000")}>₱1,000</button></div></div><div className="col-6"><label className={styles.formLabel}>Change</label><div className={styles.changeDisplay}>{shortBy ? `Short by ${money(shortBy)}` : money(change)}</div></div></div>}
+                            {paymentMethod === "cash" && <div className="row g-3 mb-4"><div className="col-6"><label className={styles.formLabel}>Cash Tendered</label><div className={styles.inputGroupPrefix}><span>₱</span><input type="number" min="0" step="0.01" inputMode="decimal" className={styles.formInput} placeholder="1000" value={cashTendered} onChange={(event) => setCashTendered(sanitizeDecimal(event.target.value))} /></div><div className="d-flex gap-1 mt-2"><button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setCashTendered(String(totalDue))}>Exact</button><button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setCashTendered("500")}>₱500</button><button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setCashTendered("1000")}>₱1,000</button></div></div><div className="col-6"><label className={styles.formLabel}>Change</label><div className={styles.changeDisplay}>{shortBy ? `Short by ${money(shortBy)}` : money(change)}</div></div></div>}
                             <label className={styles.checkboxLabelFull}><input type="checkbox" className={styles.customCheckbox} checked={sendReceipt} onChange={(event) => setSendReceipt(event.target.checked)} /><div><span className="d-block text-white fw-bold mb-1" style={{ fontSize: "0.85rem" }}>Send receipt and welcome email</span><span className="text-secondary" style={{ fontSize: "0.75rem", lineHeight: "1.4" }}>Sends the payment receipt and a welcome email.</span></div></label></>}
                             {payment && <PaymentWaitPanel payment={{ ...payment, qrClassName: styles.qrImage }} countdown={countdown == null ? 0 : countdown} simulationEnabled={simulationEnabled} onSimulate={() => api(`/clerk/register/qrph/${payment.intent_id}/simulate-paid`, { method: "POST" }).then((result) => { if (result.status === "paid") { setSuccess({ message: `Payment received. Receipt ${result.payment?.receipt_number || ""}`.trim(), memberId: result.member?.id }); clearDraft({ clearMessages: false }); } else setPayment((current) => ({ ...current, ...result })); }).catch((err) => setError(err.message))} onCancel={cancelPayment} onGenerate={generateNewQr} />}
                         </div>

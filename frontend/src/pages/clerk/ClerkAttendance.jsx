@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { attendanceMethodLabel } from "../../lib/attendanceMethod";
 import { formatDurationMinutes } from "../../lib/formatters";
@@ -26,9 +26,6 @@ export default function ClerkAttendance() {
     const toast = useToast();
     const confirm = useConfirm();
     const [date, setDate] = useState(today());
-    const [search, setSearch] = useState("");
-    const [matches, setMatches] = useState([]);
-    const [selected, setSelected] = useState(null);
     const [live, setLive] = useState({ people: [], activeMembers: null });
     const [stats, setStats] = useState(null);
     const [log, setLog] = useState({ rows: [], total: 0 });
@@ -39,7 +36,6 @@ export default function ClerkAttendance() {
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
     const [loading, setLoading] = useState(true);
-    const inputRef = useRef(null);
 
     const load = useCallback(
         async () => {
@@ -74,51 +70,6 @@ export default function ClerkAttendance() {
             window.clearInterval(interval);
         };
     }, [load]);
-    useEffect(() => {
-        const handler = (event) => {
-            if (
-                event.key === "/" &&
-                document.activeElement?.tagName !== "INPUT"
-            ) {
-                event.preventDefault();
-                inputRef.current?.focus();
-            }
-        };
-        window.addEventListener("keydown", handler);
-        return () => window.removeEventListener("keydown", handler);
-    }, []);
-    useEffect(() => {
-        if (search.trim().length < 2) return undefined;
-        const timer = window.setTimeout(
-            () =>
-                api(`/clerk/members/lookup?q=${encodeURIComponent(search)}`)
-                    .then(setMatches)
-                    .catch((requestError) => setError(requestError.message)),
-            250,
-        );
-        return () => window.clearTimeout(timer);
-    }, [search, selected, toast]);
-
-    const checkIn = async () => {
-        if (!selected) return;
-        setBusy(true);
-        try {
-            await api("/clerk/attendance", {
-                method: "POST",
-                body: { member_id: selected.id, method: "manual" },
-            });
-            toast.success(`${selected.full_name} checked in.`);
-            setSearch("");
-            setMatches([]);
-            setSelected(null);
-            await load();
-            inputRef.current?.focus();
-        } catch (requestError) {
-            setError(requestError.message);
-        } finally {
-            setBusy(false);
-        }
-    };
     const checkout = async (id) => {
         try {
             await api(`/clerk/attendance/${id}/check-out`, { method: "POST" });
@@ -220,7 +171,7 @@ export default function ClerkAttendance() {
             {loading ? <>
                 <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-start mb-4 gap-3">
                     <div><h1 className={styles.pageTitle}>Attendance</h1><p className={styles.pageDesc}>Fast check-in, live floor, QR station and today&apos;s log</p></div>
-                    <input type="date" className="form-control bg-dark text-white border-secondary" value={date} disabled style={{ maxWidth: 170 }} />
+                    <input type="date" className={styles.dateFilterControl} value={date} disabled />
                 </div>
                 <SkeletonAttendance />
             </> : (
@@ -235,7 +186,7 @@ export default function ClerkAttendance() {
                 </div>
                 <input
                     type="date"
-                    className="form-control bg-dark text-white border-secondary"
+                    className={styles.dateFilterControl}
                     value={date}
                     onChange={(event) => setDate(event.target.value)}
                     style={{ maxWidth: 170 }}
@@ -263,95 +214,10 @@ export default function ClerkAttendance() {
                     </div>
                 ))}
             </div>
-            <div className="row g-4 mb-4">
-                <div className="col-12 col-xl-7">
-                    <div className={styles.actionCard}>
-                        <div className="d-flex justify-content-between align-items-start mb-4">
-                            <div>
-                                <h3 className={styles.cardTitle}>
-                                    Fast Check-in
-                                </h3>
-                                <p className={styles.cardDesc}>
-                                    Search by name, mobile, member code or
-                                    email.
-                                </p>
-                            </div>
-                            <span className={styles.badgeOutline}>Desk</span>
-                        </div>
-                        <div className={styles.inputGroup}>
-                            <input
-                                ref={inputRef}
-                                className={styles.formInputGroup}
-                                placeholder="Search member..."
-                                value={search}
-                                onChange={(event) => {
-                                    setSearch(event.target.value);
-                                    setSelected(null);
-                                }}
-                            />
-                            <i className="fa-solid fa-magnifying-glass"></i>
-                        </div>
-                        {matches.length > 0 &&
-                            search.trim().length >= 2 &&
-                            !selected && (
-                                <div className={styles.memberSearchResults}>
-                                    {matches.map((member) => (
-                                        <button
-                                            type="button"
-                                            className={
-                                                styles.memberSearchResult
-                                            }
-                                            key={member.id}
-                                            onClick={() => {
-                                                setSelected(member);
-                                                setSearch(member.full_name);
-                                                setMatches([]);
-                                            }}
-                                        >
-                                            <strong>{member.full_name}</strong>
-                                            <small>
-                                                {member.member_code ||
-                                                    "No code"}{" "}
-                                                · {member.status}
-                                            </small>
-                                        </button>
-                                    ))}
-                                </div>
-                            )}
-                        {selected && (
-                            <div className="mt-4 p-3 border border-secondary rounded">
-                                <h4 className="text-white">
-                                    {selected.full_name}
-                                </h4>
-                                <p className="text-secondary mb-2">
-                                    {selected.plan_name || "No current plan"} ·{" "}
-                                    {selected.valid_until || "No expiry"}
-                                </p>
-                                {["expired", "suspended", "no_plan"].includes(
-                                    selected.status,
-                                ) ? (
-                                    <p className="text-warning mb-0">
-                                        This member cannot check in. Please
-                                        renew or see the front desk.
-                                    </p>
-                                ) : (
-                                    <button
-                                        disabled={busy}
-                                        className={styles.btnPrimaryFull}
-                                        onClick={checkIn}
-                                    >
-                                        {" "}
-                                        <i className="fa-regular fa-circle-check"></i>{" "}
-                                        Check in
-                                    </button>
-                                )}
-                            </div>
-                        )}
-                    </div>
-                </div>
-                <div className="col-12 col-xl-5">
+            <div className="row g-4 mb-4 align-items-stretch">
+                <div className="col-12 col-xl-5 d-flex">
                     <div
-                        className={`${styles.actionCard} ${styles.qrStationCard}`}
+                        className={`${styles.actionCard} ${styles.qrStationCard} ${styles.attendancePairedCard}`}
                     >
                         <div className="d-flex justify-content-between align-items-start mb-3">
                             <div>
@@ -369,7 +235,7 @@ export default function ClerkAttendance() {
                         </div>
                         <div className="d-flex gap-2">
                             <select
-                                className="form-select bg-dark text-white border-secondary"
+                                className={styles.qrDurationSelect}
                                 value={validFor}
                                 onChange={(event) =>
                                     setValidFor(event.target.value)
@@ -434,10 +300,8 @@ export default function ClerkAttendance() {
                         )}
                     </div>
                 </div>
-            </div>
-            <div className="row g-4">
-                <div className="col-12">
-                    <div className={styles.actionCard}>
+                <div className="col-12 col-xl-7 d-flex">
+                    <div className={`${styles.actionCard} ${styles.attendancePairedCard}`}>
                         <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-3">
                             <div>
                                 <div className={styles.sectionEyebrow}>
@@ -506,6 +370,8 @@ export default function ClerkAttendance() {
                         )}
                     </div>
                 </div>
+            </div>
+            <div className="row g-4">
                 <div className="col-12">
                     <div className={styles.tablePanel}>
                         <div className="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
@@ -611,14 +477,14 @@ export default function ClerkAttendance() {
                     </div>
                 </div>
             </div>
-            <div className="mt-4">
+            <div className={`${styles.savedQrSection} mt-4`}>
                 <h3 className={styles.cardTitle}>Saved QR codes</h3>
                 {qrCodes.map((code) => (
                     <div
-                        className="d-flex justify-content-between align-items-center border-bottom border-secondary py-2"
+                        className={styles.savedQrRow}
                         key={code.id}
                     >
-                        <span className="text-white">
+                        <span className={styles.savedQrLabel}>
                             {code.label}{" "}
                             <small className="text-secondary">
                                 · {code.scan_count} scans

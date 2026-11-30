@@ -9,6 +9,11 @@ import InlineError from "../../components/ui/InlineError";
 import { useClerkData } from "../../context/ClerkDataContext";
 import useManilaClock from "../../hooks/useManilaClock";
 
+const sanitizeDecimal = (value) => {
+    const cleaned = value.replace(/[^\d.]/g, "");
+    const [whole, ...fraction] = cleaned.split(".");
+    return fraction.length ? `${whole}.${fraction.join("").slice(0, 2)}` : whole;
+};
 const manilaDateFormatter = new Intl.DateTimeFormat("en-PH", {
     timeZone: "Asia/Manila",
     weekday: "long",
@@ -196,7 +201,8 @@ export default function ClerkDashboard() {
                         </div>
                     </div>
                 </div>
-            </div>}
+                </div>
+            }
             <div
                 className={styles.quickActionsBar}
                 data-aos="fade-up"
@@ -229,8 +235,9 @@ export default function ClerkDashboard() {
                 </div>
             </div>
 
+            <>
             {loading ? <div className="row g-4 mt-1"><div className="col-12 col-xl-8"><SkeletonTable rows={4} cols={4} headers={["Member", "Check-in time", "Membership plan", "Method"]} cellTypes={["text", "text", "badge", "text"]} /></div><div className="col-12 col-xl-4"><SkeletonList rows={3} /></div></div> : <div className="row g-4 mt-1 fm-fade-in">
-                <div className="col-12 col-xl-8">
+                <div className="col-12">
                     <div className={styles.panelCard}>
                         <div className="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-3">
                             <div className="d-flex align-items-center gap-3">
@@ -247,9 +254,6 @@ export default function ClerkDashboard() {
                                     </p>
                                 </div>
                             </div>
-                            <span className={styles.syncBadge}>
-                                Real-time Sync Active
-                            </span>
                         </div>
 
                         <div className="table-responsive">
@@ -294,8 +298,11 @@ export default function ClerkDashboard() {
                     </div>
                 </div>
 
-                <div className="col-12 col-xl-4">
-                    <div className={styles.panelCard}>
+            </div>
+            }
+            <div className="row g-4 mt-0 align-items-stretch">
+                <div className="col-12 col-xl-6 d-flex">
+                    <div className={`${styles.panelCard} ${styles.equalHeightCard}`}>
                         <div className="d-flex justify-content-between align-items-start mb-4">
                             <div className="d-flex align-items-center gap-3">
                                 <div className={styles.iconBoxSuccess}>
@@ -399,7 +406,9 @@ export default function ClerkDashboard() {
                         </div>
                     </div>
 
-                    <div className={`${styles.panelCard} mt-4`}>
+                </div>
+                <div className="col-12 col-xl-6 d-flex">
+                    <div className={`${styles.panelCard} ${styles.equalHeightCard}`}>
                         <div className="d-flex justify-content-between align-items-center mb-4">
                             <div className="d-flex align-items-center gap-3">
                                 <div className={styles.iconBoxWarning}>
@@ -439,8 +448,9 @@ export default function ClerkDashboard() {
                         </p>
                     </div>
                 </div>
-                </div>
-            </div>}
+            </div>
+            </div>
+            </>
             {drawerModal && <div className={styles.modalBackdrop} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDrawerModal(""); }}>
                 <div className={styles.drawerModal} role="dialog" aria-modal="true" aria-labelledby="drawer-modal-title">
                     <div className="d-flex justify-content-between align-items-center mb-3">
@@ -450,15 +460,15 @@ export default function ClerkDashboard() {
                         <button type="button" className={styles.modalClose} onClick={() => setDrawerModal("")} aria-label="Close"><i className="fa-solid fa-xmark"></i></button>
                     </div>
                     <form onSubmit={submitDrawerAction}>
-                        {drawerModal === "open" && <label className={styles.drawerField}>Opening float (₱)<input required min="0" step="0.01" type="number" value={drawerForm.amount} onChange={(event) => setDrawerForm({ ...drawerForm, amount: event.target.value })} /></label>}
+                        {drawerModal === "open" && <label className={styles.drawerField}>Opening float (₱)<input required min="0" step="0.01" type="number" inputMode="decimal" value={drawerForm.amount} onChange={(event) => setDrawerForm({ ...drawerForm, amount: sanitizeDecimal(event.target.value) })} /></label>}
                         {drawerModal === "count" && <>
                             <p className="text-secondary">Expected cash: <strong className="text-white">₱{Number(drawer?.expectedCash || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</strong></p>
-                            <label className={styles.drawerField}>Counted cash (₱)<input required min="0" step="0.01" type="number" value={drawerForm.counted_cash} onChange={(event) => setDrawerForm({ ...drawerForm, counted_cash: event.target.value })} /></label>
+                            <label className={styles.drawerField}>Counted cash (₱)<input required min="0" step="0.01" type="number" inputMode="decimal" value={drawerForm.counted_cash} onChange={(event) => setDrawerForm({ ...drawerForm, counted_cash: sanitizeDecimal(event.target.value) })} /></label>
                             <label className={styles.drawerField}>Note <textarea required={Number(drawerForm.counted_cash || 0).toFixed(2) !== Number(drawer?.expectedCash || 0).toFixed(2)} value={drawerForm.note} onChange={(event) => setDrawerForm({ ...drawerForm, note: event.target.value })} placeholder="Required when there is a variance" /></label>
                         </>}
                         {drawerModal === "adjust" && <>
                             <label className={styles.drawerField}>Adjustment type<select value={drawerForm.kind} onChange={(event) => setDrawerForm({ ...drawerForm, kind: event.target.value })}><option value="correction">Cash in</option><option value="payout">Payout / cash out</option><option value="refund">Refund / cash out</option></select></label>
-                            <label className={styles.drawerField}>Amount (₱)<input required min="0.01" step="0.01" type="number" value={drawerForm.amount} onChange={(event) => setDrawerForm({ ...drawerForm, amount: event.target.value })} /></label>
+                            <label className={styles.drawerField}>Amount (₱)<input required min="0.01" step="0.01" type="number" inputMode="decimal" value={drawerForm.amount} onChange={(event) => setDrawerForm({ ...drawerForm, amount: sanitizeDecimal(event.target.value) })} /></label>
                             <label className={styles.drawerField}>Reason<textarea required maxLength="500" value={drawerForm.reason} onChange={(event) => setDrawerForm({ ...drawerForm, reason: event.target.value })} /></label>
                         </>}
                         <div className="d-flex justify-content-end gap-2 mt-4">

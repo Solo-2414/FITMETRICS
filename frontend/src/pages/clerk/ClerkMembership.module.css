@@ -1749,3 +1749,13 @@
 .memberCardDetails > strong {
     color: var(--header-text-color);
 }
+
+/* added for themed membership table select options */
+.tableSelect {
+    color-scheme: dark;
+}
+
+.tableSelect option {
+    background-color: var(--card-bg-dark);
+    color: var(--header-text-color);
+}

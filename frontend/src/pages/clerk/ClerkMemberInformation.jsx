@@ -36,8 +36,29 @@ function useMemberList(filters, setFilters, params, setParams) {
             syncedQueryRef.current = queryString;
             setParams(new URLSearchParams(queryString), { replace: true });
             setRefreshing(hasRowsRef.current);
-            api(`/clerk/members?${queryString}`).then((nextResult) => {
-                if (requestId === requestRef.current) { setResult(nextResult); hasRowsRef.current = nextResult.rows.length > 0; setError(""); }
+            const countFilters = { ...filters, status: "", page: 1, limit: 1 };
+            const countQuery = queryFrom(countFilters);
+            Promise.all([
+                api(`/clerk/members?${queryString}`),
+                api(`/clerk/members?${countQuery}`),
+                Promise.all(["active", "expiring", "expired", "no-membership"].map((status) =>
+                    api(`/clerk/members?${queryFrom({ ...countFilters, status })}`))),
+            ]).then(([nextResult, allResult, statusResults]) => {
+                if (requestId === requestRef.current) {
+                    setResult({
+                        ...nextResult,
+                        counts: {
+                            ...nextResult.counts,
+                            all: allResult.total || allResult.counts?.all || 0,
+                            ...Object.fromEntries(["active", "expiring", "expired", "no-membership"].map((status, index) => [
+                                status,
+                                statusResults[index].total || statusResults[index].counts?.[status] || 0,
+                            ])),
+                        },
+                    });
+                    hasRowsRef.current = nextResult.rows.length > 0;
+                    setError("");
+                }
             }).catch((err) => { if (requestId === requestRef.current) setError(err.message); })
                 .finally(() => { if (requestId === requestRef.current) { setLoading(false); setRefreshing(false); } });
         };
