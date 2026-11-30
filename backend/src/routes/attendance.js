@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { Router } from 'express';
 import { verifyCheckinToken } from '../lib/checkinQr.js';
 import { supabaseAdmin } from '../config/supabase.js';
@@ -16,6 +17,9 @@ const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const UUID_PATTERN = /^[0-9a-f-]{36}$/i;
 const RANGE_VALUES = new Set(['today', '7d', '30d', 'custom']);
 const qrAttempts = new Map();
+const deskQrHash = (token) => crypto.createHash('sha256')
+  .update(`${process.env.CHECKIN_CONFIRM_SECRET || 'fitmetrics'}:${token}`)
+  .digest('hex');
 
 const validDate = (value) => DATE_PATTERN.test(value) && !Number.isNaN(new Date(`${value}T00:00:00+08:00`).getTime());
 
@@ -63,13 +67,36 @@ router.get('/attendance/me', requireAuth, requireRole('member'), async (req, res
 
 router.post('/attendance/qr-checkin', requireAuth, requireRole('member'), async (req, res, next) => {
   try {
-    if (!verifyCheckinToken(req.body?.token)) return res.status(400).json({ error: 'This gym QR code is invalid or expired.' });
+    const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+    if (!token || token.length > 2048) return res.status(400).json({ error: 'Scan a valid gym QR code.' });
+    const { data: qr, error: qrError } = await supabaseAdmin.from('checkin_qr_codes')
+      .select('id, expires_at, revoked_at, scan_count')
+      .eq('token_hash', deskQrHash(token))
+      .maybeSingle();
+    if (qrError) return next(qrError);
+
+    if (qr && qr.revoked_at) return res.status(400).json({ error: 'This gym QR code has been revoked. Ask the front desk for a current code.' });
+    if (qr?.expires_at && new Date(qr.expires_at).getTime() <= Date.now()) {
+      return res.status(400).json({ error: 'This gym QR code has expired. Ask the front desk for a current code.' });
+    }
+    if (!qr && !verifyCheckinToken(token)) {
+      return res.status(400).json({ error: 'This gym QR code is invalid or expired.' });
+    }
+
     const lastAttempt = qrAttempts.get(req.user.id) || 0;
     if (Date.now() - lastAttempt < 10_000) return res.status(429).json({ error: 'Please wait a few seconds before trying again.' });
     qrAttempts.set(req.user.id, Date.now());
-    const result = await checkInMember({ memberId: req.user.id, method: 'qr' });
+    if (qr) {
+      const { error: qrUpdateError } = await supabaseAdmin.from('checkin_qr_codes').update({
+        last_used_at: new Date().toISOString(),
+        scan_count: (qr.scan_count || 0) + 1,
+      }).eq('id', qr.id);
+      if (qrUpdateError) return next(qrUpdateError);
+    }
+
+    const result = await checkInMember({ memberId: req.user.id, method: 'qr', sourceQrId: qr?.id || null });
     const { error: auditError } = await supabaseAdmin.from('audit_log').insert({
-      actor_id: req.user.id, action: 'attendance_qr_checkin', entity_type: 'attendance', entity_id: result.id, details: { method: 'qr' },
+      actor_id: req.user.id, action: 'attendance_qr_checkin', entity_type: 'attendance', entity_id: result.id, details: { method: 'qr', source_qr_id: qr?.id || null },
     });
     if (auditError) return next(auditError);
     res.status(201).json(result);

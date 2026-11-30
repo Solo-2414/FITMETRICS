@@ -6,6 +6,7 @@ import { buildBarOptions } from "../../lib/chartDefaults";
 import { SkeletonChart, SkeletonKpiCards, SkeletonTable } from "../../components/ui/Skeleton";
 import styles from "./AdminAttendanceAnalysis.module.css";
 import InlineError from "../../components/ui/InlineError";
+import { subscribeAttendanceChanged } from "../../lib/attendanceEvents";
 
 const LIMIT = 10;
 const ranges = [
@@ -28,7 +29,12 @@ export default function AdminAttendanceAnalysis() {
     const [plan, setPlan] = useState("all");
     const [page, setPage] = useState(1);
     const [search, setSearch] = useState("");
+    const [attendanceRefresh, setAttendanceRefresh] = useState(0);
 
+    useEffect(
+        () => subscribeAttendanceChanged(() => setAttendanceRefresh((value) => value + 1)),
+        [],
+    );
     useEffect(() => {
         let active = true;
         api(`/attendance/analysis?range=${range}&plan=${plan}&page=${page}&limit=${LIMIT}`)
@@ -36,7 +42,7 @@ export default function AdminAttendanceAnalysis() {
             .catch((err) => { if (active) setError(err.message); })
             .finally(() => { if (active) setLoading(false); });
         return () => { active = false; };
-    }, [range, plan, page]);
+    }, [attendanceRefresh, range, plan, page]);
 
     const kpis = analysis?.kpis;
     const hourly = useMemo(() => analysis?.hourly || [], [analysis]);

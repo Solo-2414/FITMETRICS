@@ -5,8 +5,11 @@ import { useAuth } from "../../context/AuthContext";
 import { api } from "../../lib/api";
 import { Skeleton } from "../ui/Skeleton";
 import { useClerkData } from "../../context/ClerkDataContext";
-import { useToast } from "../ui/toast/useToast";
+import { toastError, useToast } from "../ui/toast/useToast";
 import ClerkModal from "./ClerkModal";
+import QRScanner from "../attendance/QRScanner";
+import { notifyAttendanceChanged } from "../../lib/attendanceEvents";
+import { readQrPayload } from "../../lib/qrCode";
 import styles from "./ClerkLayout.module.css";
 
 export default function ClerkLayout({ children }) {
@@ -39,6 +42,7 @@ export default function ClerkLayout({ children }) {
 
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
     const [showFastCheckInModal, setShowFastCheckInModal] = useState(false);
+    const [checkInMode, setCheckInMode] = useState("manual");
     const [checkInSearch, setCheckInSearch] = useState("");
     const [checkInMember, setCheckInMember] = useState(null);
     const [checkInMatches, setCheckInMatches] = useState([]);
@@ -59,7 +63,7 @@ export default function ClerkLayout({ children }) {
             await api("/clerk/attendance", { method: "POST", body: { member_id: checkInMember.id, method: "manual" } });
             toast.success("Check-in recorded.");
             setShowFastCheckInModal(false);
-            window.dispatchEvent(new Event("fitmetrics:attendance-changed"));
+            notifyAttendanceChanged();
             if (preferences.autoClearCheckinSearch) {
                 setCheckInSearch("");
                 setCheckInMatches([]);
@@ -68,7 +72,7 @@ export default function ClerkLayout({ children }) {
         } catch (error) { toast.error(error.message); } finally { setCheckInSaving(false); }
     };
     useEffect(() => {
-        if (!showFastCheckInModal || checkInSearch.trim().length < 2) {
+        if (!showFastCheckInModal || checkInMode !== "manual" || checkInSearch.trim().length < 2) {
             setCheckInMatches([]);
             setCheckInLoading(false);
             return undefined;
@@ -86,12 +90,60 @@ export default function ClerkLayout({ children }) {
             }
         }, 250);
         return () => window.clearTimeout(timer);
-    }, [checkInSearch, showFastCheckInModal, toast]);
+    }, [checkInMode, checkInSearch, showFastCheckInModal, toast]);
+    const handleQrScan = async (rawValue) => {
+        const payload = readQrPayload(rawValue);
+        if (!payload.value) throw new Error("Scan or enter a valid member or gym QR code.");
+
+        const deskToken = payload.type === "desk"
+            ? payload.value
+            : payload.type === "raw" && payload.value.length >= 40
+                ? payload.value
+                : null;
+        if (deskToken) {
+            const station = await api(`/public/checkin/station?t=${encodeURIComponent(deskToken)}`);
+            if (station.valid) {
+                return `${station.gym_name} check-in QR is active. Select a member under Manual Check-In.`;
+            }
+            if (payload.type === "desk") {
+                throw new Error("This gym QR code is invalid, expired, or revoked.");
+            }
+        }
+
+        const matches = await api(`/clerk/members/lookup?q=${encodeURIComponent(payload.value)}`);
+        const normalized = payload.value.toLowerCase();
+        const member = matches.find((row) =>
+            row.id.toLowerCase() === normalized ||
+            row.member_code?.toLowerCase() === normalized ||
+            row.email?.toLowerCase() === normalized,
+        );
+        if (!member) throw new Error("No member matches this QR code.");
+        if (!["active", "expiring"].includes(member.status)) {
+            throw new Error(member.status === "suspended"
+                ? "This member is suspended."
+                : "This member does not have a current active membership.");
+        }
+
+        setCheckInSaving(true);
+        try {
+            await api("/clerk/attendance", {
+                method: "POST",
+                body: { member_id: member.id, method: "qr" },
+            });
+            toast.success(`${member.full_name || "Member"} checked in.`);
+            notifyAttendanceChanged();
+            setShowFastCheckInModal(false);
+            return `${member.full_name || "Member"} checked in.`;
+        } finally {
+            setCheckInSaving(false);
+        }
+    };
     useEffect(() => {
         const onKeyDown = async (event) => {
             const target = event.target;
             if (["INPUT", "TEXTAREA", "SELECT"].includes(target?.tagName) || target?.isContentEditable
-                || event.ctrlKey || event.metaKey || event.altKey) return;
+                || event.ctrlKey || event.metaKey || event.altKey
+                || (showFastCheckInModal && checkInMode !== "manual")) return;
             if (!showFastCheckInModal && document.activeElement !== document.body) return;
             const now = performance.now();
             if (event.key === "Enter") {
@@ -104,8 +156,8 @@ export default function ClerkLayout({ children }) {
                     if (!member) throw new Error("No member matches this scan.");
                     await api("/clerk/attendance", { method: "POST", body: { member_id: member.id, method: "manual" } });
                     toast.success(`${member.full_name || "Member"} checked in.`);
-                    window.dispatchEvent(new Event("fitmetrics:attendance-changed"));
-                } catch (error) { toast.error(error.message); }
+                    notifyAttendanceChanged();
+                } catch (error) { toast.error(toastError(error)); }
                 return;
             }
             if (event.key.length === 1) {
@@ -118,7 +170,7 @@ export default function ClerkLayout({ children }) {
         };
         window.addEventListener("keydown", onKeyDown);
         return () => { window.removeEventListener("keydown", onKeyDown); window.clearTimeout(scannerTimerRef.current); };
-    }, [showFastCheckInModal, toast]);
+    }, [checkInMode, showFastCheckInModal, toast]);
 
     return (
         <div className={styles.layoutWrapper}>
@@ -143,7 +195,7 @@ export default function ClerkLayout({ children }) {
                 </div>
 
                 <div className={styles.quickScanWrapper}>
-                    <button className={styles.btnQuickScan} onClick={() => setShowFastCheckInModal(true)}>
+                    <button className={styles.btnQuickScan} onClick={() => { setCheckInMode("manual"); setShowFastCheckInModal(true); }}>
                         <i className="fa-solid fa-qrcode"></i> Quick Scan
                     </button>
                 </div>
@@ -283,11 +335,20 @@ export default function ClerkLayout({ children }) {
                 <ClerkModal title="Fast Check-In" icon="fa-user-check" labelledBy="fast-check-in-title" onClose={() => setShowFastCheckInModal(false)} footer={
                     <div className={styles.modalFooter}>
                         <button type="button" className={styles.btnCancel} onClick={() => setShowFastCheckInModal(false)}>Cancel</button>
-                        <button type="submit" form="fast-check-in-form" className={styles.btnPrimaryModal} disabled={!checkInMember || !["active", "expiring"].includes(checkInMember?.status) || checkInSaving}>
+                        {checkInMode === "manual" && <button type="submit" form="fast-check-in-form" className={styles.btnPrimaryModal} disabled={!checkInMember || !["active", "expiring"].includes(checkInMember?.status) || checkInSaving}>
                             {checkInSaving ? "Checking in..." : "Log Check-In"}
-                        </button>
+                        </button>}
                     </div>
                 }>
+                    <div className={styles.scanModeTabs}>
+                        <button type="button" className={checkInMode === "manual" ? styles.scanModeActive : styles.scanModeButton} onClick={() => setCheckInMode("manual")}>Manual Check-In</button>
+                        <button type="button" className={checkInMode === "qr" ? styles.scanModeActive : styles.scanModeButton} onClick={() => setCheckInMode("qr")}>QR Code Scan</button>
+                    </div>
+                    {checkInMode === "qr" ? (
+                        <div className={styles.modalBody}>
+                            <QRScanner onScan={handleQrScan} />
+                        </div>
+                    ) : (
                         <form
                             id="fast-check-in-form"
                             onSubmit={handleCheckInSubmit}
@@ -295,13 +356,13 @@ export default function ClerkLayout({ children }) {
                         >
                             <div className="mb-4">
                                 <label className={styles.formLabel}>
-                                    Search Member ID or Name
+                                    Search Member ID, name or email
                                 </label>
                                 <div className={styles.inputGroup}>
                                     <input
                                         type="text"
                                         className={styles.formInput}
-                                        placeholder="e.g. #FM-1042 or Juan dela Cruz"
+                                        placeholder="e.g. FM-1042, name or email"
                                         autoFocus={preferences.fastCheckinAutoFocus}
                                         required
                                         value={checkInSearch}
@@ -338,6 +399,7 @@ export default function ClerkLayout({ children }) {
                             </div>
 
                         </form>
+                    )}
                 </ClerkModal>
             )}
         </div>

@@ -1,5 +1,5 @@
 import { Bar, Line } from "react-chartjs-2";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import InlineError from "../../components/ui/InlineError";
 import { useApiData } from "../../hooks/useApiData";
@@ -13,6 +13,7 @@ import {
     SkeletonTable,
 } from "../../components/ui/Skeleton";
 import { buildBarOptions } from "../../lib/chartDefaults";
+import { subscribeAttendanceChanged } from "../../lib/attendanceEvents";
 import useManilaClock from "../../hooks/useManilaClock";
 import styles from "./AdminDashboard.module.css";
 
@@ -61,6 +62,10 @@ const daysUntilManilaDate = (value) => Math.round(
 
 export default function AdminDashboard() {
     const { data: dashboard, error, showSkeleton, reload } = useApiData("/admin/dashboard", { refreshMs: 15000 });
+    const reloadDashboardRef = useRef(reload);
+    useEffect(() => {
+        reloadDashboardRef.current = reload;
+    }, [reload]);
     const now = useManilaClock();
     const toast = useToast();
     const confirm = useConfirm();
@@ -100,6 +105,7 @@ export default function AdminDashboard() {
             window.clearInterval(timer);
         };
     }, [loadNotifications]);
+    useEffect(() => subscribeAttendanceChanged(() => reloadDashboardRef.current()), []);
     const kpis = dashboard?.kpis || {};
     const peak = dashboard?.today?.hourlyVisits;
     const manilaTime = new Intl.DateTimeFormat("en-PH", {
@@ -419,6 +425,7 @@ export default function AdminDashboard() {
                         >
                             Polite email notifications ready to send to members
                         </p>
+                        {/* toast-allow: persistent membership expiry status */}
                         {showSkeleton ? <SkeletonList rows={3} /> : <div className={`${styles.expiringScroll} d-flex flex-column gap-3 fm-fade-in`}>{expiringSoon.map((membership) => { const days = Math.max(0, daysUntilManilaDate(membership.end_date)); return <div className={styles.expiringCard} key={membership.id}><div><h6 className="text-white mb-1">{membership.member?.full_name || "Member"}</h6><div className={days <= 1 ? "text-danger" : "text-warning"} style={{ fontSize: "0.75rem", fontWeight: "600", marginBottom: "4px" }}><i className="fa-regular fa-clock"></i>{" "}Expires {days === 0 ? "today" : `in ${days} day${days === 1 ? "" : "s"}`}</div><span className="text-secondary" style={{ fontSize: "0.75rem" }}>{membership.membership_plans?.name || "Membership"}</span></div><button className={styles.btnActionOutline} disabled={!membership.member?.email} onClick={() => sendReminder(membership.member_id, membership.member?.full_name || "member")}><i className="fa-regular fa-envelope"></i>{" "}{membership.member?.email ? "Send Email" : "No email"}</button></div>; })}{dashboard && !expiringSoon.length && <div className="text-secondary py-3">No memberships expire within the next 3 days.</div>}</div>}
                         <button
                             className={styles.btnPrimaryFull}

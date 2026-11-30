@@ -1,6 +1,7 @@
 /* eslint-disable react-hooks/set-state-in-effect, react-refresh/only-export-components */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
+import { subscribeAttendanceChanged } from "../lib/attendanceEvents";
 import { playTerminalAlert, useTerminalPreferences } from "../hooks/useTerminalPreferences";
 
 const ClerkDataContext = createContext(null);
@@ -46,6 +47,7 @@ export function ClerkDataProvider({ children }) {
     const dashboardPoller = usePoller(useCallback(() => api("/clerk/dashboard"), []), 15000);
     const notificationPoller = usePoller(useCallback(() => api("/clerk/notifications/summary?limit=5"), []), 15000);
     const cashDrawerPoller = usePoller(useCallback(() => api("/clerk/cash-drawer/today"), []));
+    const reloadDashboard = dashboardPoller.reload;
     const reloadNotifications = notificationPoller.reload;
     const previousUnread = useRef(0);
     const loadedNotifications = useRef(false);
@@ -61,14 +63,17 @@ export function ClerkDataProvider({ children }) {
     }, [notificationPoller.value, preferences.audioAlerts]);
 
     useEffect(() => {
-        const handleChanged = () => reloadNotifications(true).catch(() => {});
+        const handleChanged = () => {
+            reloadDashboard(true).catch(() => {});
+            reloadNotifications(true).catch(() => {});
+        };
+        const unsubscribeAttendance = subscribeAttendanceChanged(handleChanged);
         window.addEventListener("fitmetrics:notifications-changed", handleChanged);
-        window.addEventListener("fitmetrics:attendance-changed", handleChanged);
         return () => {
             window.removeEventListener("fitmetrics:notifications-changed", handleChanged);
-            window.removeEventListener("fitmetrics:attendance-changed", handleChanged);
+            unsubscribeAttendance();
         };
-    }, [reloadNotifications]);
+    }, [reloadDashboard, reloadNotifications]);
 
     const value = useMemo(() => ({
         preferences: preferencesState,
@@ -76,14 +81,14 @@ export function ClerkDataProvider({ children }) {
         dashboardError: dashboardPoller.error,
         dashboardRefreshing: dashboardPoller.refreshing,
         dashboardLastUpdated: dashboardPoller.lastUpdated,
-        reloadDashboard: dashboardPoller.reload,
+        reloadDashboard,
         notificationSummary: notificationPoller.value,
         notificationError: notificationPoller.error,
         reloadNotifications: notificationPoller.reload,
         cashDrawer: cashDrawerPoller.value,
         cashDrawerError: cashDrawerPoller.error,
         reloadCashDrawer: cashDrawerPoller.reload,
-    }), [cashDrawerPoller.error, cashDrawerPoller.reload, cashDrawerPoller.value, dashboardPoller.error, dashboardPoller.lastUpdated, dashboardPoller.refreshing, dashboardPoller.reload, dashboardPoller.value, notificationPoller.error, notificationPoller.reload, notificationPoller.value, preferencesState]);
+    }), [cashDrawerPoller.error, cashDrawerPoller.reload, cashDrawerPoller.value, dashboardPoller.error, dashboardPoller.lastUpdated, dashboardPoller.refreshing, dashboardPoller.value, notificationPoller.error, notificationPoller.reload, notificationPoller.value, preferencesState, reloadDashboard]);
 
     return <ClerkDataContext.Provider value={value}>{children}</ClerkDataContext.Provider>;
 }

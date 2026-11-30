@@ -9,6 +9,8 @@ const root = new URL('../src', import.meta.url).pathname.replace(/^\/([A-Za-z]:)
 const rules = [
   { name: 'Bootstrap alert banner', re: /alert alert-(danger|success|warning|info)|className=\{?["'`]alert[ "'`]/ },
   { name: 'role alert feedback', re: /role=["']alert["']/ },
+  { name: 'role alert inline color feedback', re: /role=["']alert["'][^>]*style=\{\{[^}]*\bcolor\s*:/ },
+  { name: 'setError state rendered as message', re: /\{\s*(?:error|message|success|notice)\s*&&\s*<[^>]*(?:text-danger|text-success|role=["']alert)/ },
   { name: 'inline text-danger feedback', re: /text-danger/ },
   { name: 'inline red feedback color', re: /(?:color\s*:\s*["']?#f87171|className=["'][^"']*text-danger)/i },
   { name: 'window.alert', re: /window\.alert\s*\(/ },

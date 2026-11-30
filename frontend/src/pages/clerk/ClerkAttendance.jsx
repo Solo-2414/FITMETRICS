@@ -8,6 +8,7 @@ import InlineError from "../../components/ui/InlineError";
 import styles from "./ClerkAttendance.module.css";
 import QRCode from "qrcode";
 import { SkeletonAttendance } from "../../components/ui/Skeleton";
+import { subscribeAttendanceChanged } from "../../lib/attendanceEvents";
 
 const today = () =>
     new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(
@@ -65,9 +66,11 @@ export default function ClerkAttendance() {
         const interval = window.setInterval(() => {
             if (document.visibilityState === "visible") load();
         }, 10000);
+        const unsubscribe = subscribeAttendanceChanged(load);
         return () => {
             window.clearTimeout(initialLoad);
             window.clearInterval(interval);
+            unsubscribe();
         };
     }, [load]);
     const checkout = async (id) => {

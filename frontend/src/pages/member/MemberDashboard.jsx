@@ -5,6 +5,7 @@ import { SkeletonMemberDashboard } from "../../components/ui/Skeleton";
 import styles from "./MemberDashboard.module.css";
 import InlineError from "../../components/ui/InlineError";
 import { api } from "../../lib/api";
+import { subscribeAttendanceChanged } from "../../lib/attendanceEvents";
 
 const MANILA_WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -12,9 +13,24 @@ export default function MemberDashboard() {
     const [dashboard, setDashboard] = useState(null);
     const [error, setError] = useState("");
     useEffect(() => {
-        api("/member/dashboard")
-            .then(setDashboard)
-            .catch((err) => setError(err.message));
+        let active = true;
+        const refresh = () => {
+            api("/member/dashboard")
+                .then((data) => {
+                    if (!active) return;
+                    setDashboard(data);
+                    setError("");
+                })
+                .catch((err) => {
+                    if (active) setError(err.message);
+                });
+        };
+        refresh();
+        const unsubscribe = subscribeAttendanceChanged(refresh);
+        return () => {
+            active = false;
+            unsubscribe();
+        };
     }, []);
     const membership = dashboard?.membership;
     const plan = membership?.membership_plans;

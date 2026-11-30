@@ -1,0 +1,75 @@
+.overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2100;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    background: rgba(5, 20, 36, 0.85);
+    backdrop-filter: blur(4px);
+}
+
+.modal {
+    width: min(100%, 520px);
+    max-height: min(90vh, 760px);
+    overflow-y: auto;
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 12px;
+    background: var(--secondary-background-color);
+    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+}
+
+.header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 20px 24px;
+    border-bottom: 1px solid var(--card-stroke-color);
+}
+
+.header h2 {
+    margin: 0;
+    color: var(--header-text-color);
+    font-family: var(--heading-font);
+    font-size: 1.15rem;
+}
+
+.header p {
+    margin: 5px 0 0;
+    color: var(--text-color);
+    font-size: 0.8rem;
+}
+
+.header button,
+.footer button {
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-color);
+    padding: 8px 12px;
+    cursor: pointer;
+}
+
+.body {
+    padding: 20px 24px;
+}
+
+.footer {
+    display: flex;
+    justify-content: flex-end;
+    padding: 0 24px 20px;
+}
+
+@media (max-width: 480px) {
+    .overlay {
+        padding: 10px;
+    }
+
+    .header,
+    .body {
+        padding-right: 16px;
+        padding-left: 16px;
+    }
+}

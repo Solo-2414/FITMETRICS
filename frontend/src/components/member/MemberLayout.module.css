@@ -279,3 +279,30 @@
         margin-left: 0;
     }
 }
+
+/* added for member QR check-in */
+.qrScanWrapper {
+    padding: 24px 16px 8px;
+}
+
+.qrScanButton {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border: 1px solid var(--primary-color);
+    border-radius: 8px;
+    background: rgba(30, 41, 59, 0.6);
+    color: var(--primary-color);
+    padding: 10px;
+    font-family: var(--heading-font);
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.2s;
+}
+
+.qrScanButton:hover {
+    background: rgba(56, 189, 248, 0.1);
+}

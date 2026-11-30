@@ -1,0 +1,98 @@
+.scanner {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    color: var(--text-color);
+    font-size: 0.85rem;
+}
+
+.cameraHeader,
+.manualRow,
+.scanResult {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.cameraSelect,
+.manualRow input {
+    min-width: 0;
+    background: var(--card-bg-dark);
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 8px;
+    color: var(--header-text-color);
+    padding: 9px 10px;
+}
+
+.cameraFrame {
+    min-height: 210px;
+    overflow: hidden;
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 10px;
+    background: var(--background-color);
+}
+
+.cameraFrame :global(#reader__scan_region) {
+    min-height: 190px;
+}
+
+.cameraFrame :global(video) {
+    width: 100% !important;
+    object-fit: cover;
+}
+
+.cameraHint,
+.cameraError {
+    margin: 10px;
+    color: var(--text-color);
+    text-align: center;
+}
+
+.cameraError {
+    color: #fca5a5;
+}
+
+.manualForm {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.manualForm label {
+    color: var(--text-color);
+    font-size: 0.8rem;
+}
+
+.manualRow input {
+    flex: 1;
+}
+
+.manualRow button,
+.scanResult button {
+    flex: 0 0 auto;
+    border: 1px solid var(--primary-color);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--primary-color);
+    padding: 8px 12px;
+    font-weight: 600;
+}
+
+.manualRow button:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.scanResult {
+    flex-wrap: wrap;
+    color: var(--green-color);
+}
+
+@media (max-width: 480px) {
+    .cameraHeader,
+    .manualRow {
+        align-items: stretch;
+        flex-direction: column;
+    }
+}

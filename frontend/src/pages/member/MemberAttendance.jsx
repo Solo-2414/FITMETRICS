@@ -10,6 +10,7 @@ import { useToast } from "../../components/ui/toast/useToast";
 import styles from "./MemberAttendance.module.css";
 import { SkeletonMemberAttendance } from "../../components/ui/Skeleton";
 import InlineError from "../../components/ui/InlineError";
+import { subscribeAttendanceChanged } from "../../lib/attendanceEvents";
 
 export default function MemberAttendance() {
     const toast = useToast();
@@ -33,11 +34,29 @@ export default function MemberAttendance() {
     useEffect(() => {
         const fromDate = new Date(year, month, 1).toISOString();
         const toDate = new Date(year, month + 1, 1).toISOString();
-
-        api(`/attendance/me?from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}`)
-            .then(setAttendance)
-            .catch((err) => setError(getFriendlyError(err)))
-            .finally(() => setLoading(false));
+        let active = true;
+        const load = () => {
+            setLoading(true);
+            api(`/attendance/me?from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}`)
+                .then((data) => {
+                    if (active) {
+                        setAttendance(data);
+                        setError("");
+                    }
+                })
+                .catch((err) => {
+                    if (active) setError(getFriendlyError(err));
+                })
+                .finally(() => {
+                    if (active) setLoading(false);
+                });
+        };
+        load();
+        const unsubscribe = subscribeAttendanceChanged(load);
+        return () => {
+            active = false;
+            unsubscribe();
+        };
     }, [year, month]);
 
     // Month Navigation Handlers

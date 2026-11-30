@@ -3,6 +3,8 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
 import { Skeleton } from "../ui/Skeleton";
+import MemberQRScannerModal from "./MemberQRScannerModal";
+import { subscribeAttendanceChanged } from "../../lib/attendanceEvents";
 import styles from "./MemberLayout.module.css";
 
 export default function MemberLayout({ children }) {
@@ -20,6 +22,7 @@ export default function MemberLayout({ children }) {
 
     const [activeInGym, setActiveInGym] = useState(null);
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+    const [showQRScanner, setShowQRScanner] = useState(false);
     const [date] = useState(() =>
         new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(
             new Date(),
@@ -40,11 +43,20 @@ export default function MemberLayout({ children }) {
     }, []);
 
     useEffect(() => {
-        api(`/attendance/analysis?date=${date}`)
-            .then((data) => setActiveInGym(data?.activeInGym ?? 0))
-            .catch((err) =>
-                console.error("Error fetching live gym count:", err),
-            );
+        let active = true;
+        const refreshFloor = () => {
+            api(`/attendance/analysis?date=${date}`)
+                .then((data) => {
+                    if (active) setActiveInGym(data?.activeInGym ?? 0);
+                })
+                .catch((err) => console.error("Error fetching live gym count:", err));
+        };
+        refreshFloor();
+        const unsubscribe = subscribeAttendanceChanged(refreshFloor);
+        return () => {
+            active = false;
+            unsubscribe();
+        };
     }, [date]);
 
     const profile = authProfile
@@ -95,6 +107,19 @@ export default function MemberLayout({ children }) {
                     </div>
                     <button className={styles.closeBtn} onClick={closeSidebar}>
                         <i className="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
+
+                <div className={styles.qrScanWrapper}>
+                    <button
+                        type="button"
+                        className={styles.qrScanButton}
+                        onClick={() => {
+                            setIsSidebarOpen(false);
+                            setShowQRScanner(true);
+                        }}
+                    >
+                        <i className="fa-solid fa-qrcode"></i> QR Scanner
                     </button>
                 </div>
 
@@ -233,6 +258,9 @@ export default function MemberLayout({ children }) {
 
                 <main className={styles.pageContent}>{children}</main>
             </div>
+            {showQRScanner && (
+                <MemberQRScannerModal onClose={() => setShowQRScanner(false)} />
+            )}
         </div>
     );
 }

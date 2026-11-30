@@ -21,6 +21,7 @@ import { renderEmail } from '../services/mailer.js';
 import { validateWalkInCustomer, walkInValidationResponse } from '../lib/walkInValidation.js';
 
 const router = Router();
+const MEMBER_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 router.use('/clerk', requireAuth, requireRole('admin', 'clerk'));
 
 const auditPayment = async (actorId, action, paymentId, details = {}) => {
@@ -959,11 +960,11 @@ router.post('/clerk/memberships', async (req, res, next) => {
 router.post('/clerk/attendance', async (req, res, next) => {
   try {
     const { member_id, method = 'manual' } = req.body || {};
-    if (!member_id) return res.status(400).json({ error: 'Member is required.' });
-    if (method !== 'manual') return res.status(400).json({ error: 'Clerk check-ins must use the manual method.' });
-    const data = await checkInMember({ memberId: member_id, method: 'manual', recordedBy: req.user.id });
+    if (typeof member_id !== 'string' || !MEMBER_ID_PATTERN.test(member_id)) return res.status(400).json({ error: 'Select a valid member.' });
+    if (!['manual', 'qr'].includes(method)) return res.status(400).json({ error: 'Check-in method must be manual or qr.' });
+    const data = await checkInMember({ memberId: member_id, method, recordedBy: req.user.id });
     const { error: auditError } = await supabaseAdmin.from('audit_log').insert({
-      actor_id: req.user.id, action: 'attendance_manual_checkin', entity_type: 'attendance', entity_id: data.id, details: { method: 'manual' },
+      actor_id: req.user.id, action: method === 'qr' ? 'attendance_qr_checkin' : 'attendance_manual_checkin', entity_type: 'attendance', entity_id: data.id, details: { method },
     });
     if (auditError) return next(auditError);
     res.status(201).json(data);
@@ -979,11 +980,13 @@ router.post('/clerk/attendance', async (req, res, next) => {
         const escapedQuery = escapePostgrestValue(query);
         const profileFilters = [`full_name.ilike.%${escapedQuery}%`, `email.ilike.%${escapedQuery}%`];
         if (normalized.length >= 3) profileFilters.push(`phone_normalized.ilike.%${escapePostgrestValue(normalized)}%`);
-        const profileResult = await supabaseAdmin.from('profiles')
+        let profileQuery = supabaseAdmin.from('profiles')
           .select('id, full_name, email, phone, phone_normalized, status, member_details(member_code)')
-          .eq('role', 'member')
-          .or(profileFilters.join(','))
-          .limit(8);
+          .eq('role', 'member');
+        profileQuery = MEMBER_ID_PATTERN.test(query)
+          ? profileQuery.eq('id', query)
+          : profileQuery.or(profileFilters.join(','));
+        const profileResult = await profileQuery.limit(8);
         if (profileResult.error) return next(profileResult.error);
         const codeResult = await supabaseAdmin.from('member_details')
           .select('member_id, member_code')
@@ -1113,7 +1116,9 @@ router.post('/clerk/attendance', async (req, res, next) => {
         const secret = process.env.CHECKIN_CONFIRM_SECRET;
         if (!secret) return res.status(503).json({ error: 'Check-in QR security is not configured.' });
         const token = crypto.randomBytes(32).toString('base64url');
-        const expires = validFor === 'until_revoked' ? null : new Date(Date.now() + ({ day: 86400000, '7d': 604800000, '30d': 2592000000 }[validFor])).toISOString();
+        const expires = validFor === 'until_revoked' ? null
+          : validFor === 'day' ? nextDayStart()
+            : new Date(Date.now() + ({ '7d': 604800000, '30d': 2592000000 }[validFor])).toISOString();
         const { data, error } = await supabaseAdmin.from('checkin_qr_codes').insert({ label, token_hash: crypto.createHash('sha256').update(`${secret}:${token}`).digest('hex'), expires_at: expires, created_by: req.user.id }).select('id, label, expires_at, created_at').single();
         if (error) return next(error);
         await supabaseAdmin.from('audit_log').insert({ actor_id: req.user.id, action: 'attendance_qr_created', entity_type: 'checkin_qr_code', entity_id: data.id, details: { label, valid_for: validFor } });

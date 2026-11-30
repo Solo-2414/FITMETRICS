@@ -4,6 +4,7 @@ import MemberLayout from "../../components/member/MemberLayout";
 import { api } from "../../lib/api";
 import { useToast } from "../../components/ui/toast/useToast";
 import { SkeletonMemberCheckIn } from "../../components/ui/Skeleton";
+import { notifyAttendanceChanged } from "../../lib/attendanceEvents";
 
 export default function MemberCheckIn() {
     const toast = useToast();
@@ -15,7 +16,7 @@ export default function MemberCheckIn() {
     useEffect(() => {
         if (!token) return undefined;
         api("/attendance/qr-checkin", { method: "POST", body: { token } })
-            .then((result) => { setState({ loading: false, error: "", result }); toast.success("You are checked in."); })
+            .then((result) => { setState({ loading: false, error: "", result }); toast.success("You are checked in."); notifyAttendanceChanged(); })
             .catch((error) => { setState({ loading: false, error: error.message, result: null }); toast.error(error.message); });
         return undefined;
     }, [token, toast]);
