@@ -753,3 +753,8 @@
 .reportsLinkUnderline {
     text-decoration: underline;
 }
+
+    /* added for /31-admin-face-stepup-frontend */
+    .faceNotice {
+        flex-wrap: wrap;
+    }

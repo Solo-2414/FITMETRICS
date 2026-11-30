@@ -5,7 +5,7 @@ import { dayStart, nextDayStart } from '../utils/time.js';
 
 const MAX_ATTEMPTS = Number(process.env.EMAIL_MAX_ATTEMPTS || 5);
 const RETRY_BASE_MINUTES = Number(process.env.EMAIL_RETRY_BASE_MINUTES || 5);
-const TRANSACTIONAL_TYPES = new Set(['password_otp', 'password_changed', 'receipt', 'welcome', 'expiry_reminder', 'expiry_notice', 'information_overview']);
+const TRANSACTIONAL_TYPES = new Set(['password_otp', 'admin_stepup_otp', 'password_changed', 'receipt', 'welcome', 'expiry_reminder', 'expiry_notice', 'information_overview']);
 const isTransactional = (emailType) => TRANSACTIONAL_TYPES.has(emailType);
 const tomorrow = () => nextDayStart();
 const limits = () => ({
@@ -102,12 +102,14 @@ const markFailure = async (job, errorMessage) => {
     locked_at: null,
     completed_at: exhausted ? new Date().toISOString() : null,
   }).eq('id', job.id);
-  await supabaseAdmin.from('email_log').update({
+  const logUpdates = {
     attempts,
     next_attempt_at: next,
     status: exhausted ? 'failed' : 'queued',
     error: errorMessage,
-  }).eq('id', job.email_log_id);
+    ...(exhausted && job.email_log.email_type === 'admin_stepup_otp' ? { payload: {} } : {}),
+  };
+  await supabaseAdmin.from('email_log').update(logUpdates).eq('id', job.email_log_id);
 };
 
 export const processEmailQueue = async () => {
@@ -128,10 +130,17 @@ export const processEmailQueue = async () => {
         providers: available.providers,
       });
       await supabaseAdmin.from('email_queue').update({ completed_at: new Date().toISOString(), locked_at: null }).eq('id', job.id);
-      await supabaseAdmin.from('email_log').update({ status: 'sent', provider: result.provider, provider_message_id: result.messageId, sent_at: new Date().toISOString(), next_attempt_at: null }).eq('id', job.email_log_id);
+      await supabaseAdmin.from('email_log').update({
+        status: 'sent',
+        provider: result.provider,
+        provider_message_id: result.messageId,
+        sent_at: new Date().toISOString(),
+        next_attempt_at: null,
+        ...(job.email_log.email_type === 'admin_stepup_otp' ? { payload: {} } : {}),
+      }).eq('id', job.email_log_id);
     } catch (error) {
-      const message = job.email_log.email_type === 'password_otp'
-        ? 'Password reset email delivery failed.'
+      const message = ['password_otp', 'admin_stepup_otp'].includes(job.email_log.email_type)
+        ? 'One-time security email delivery failed.'
         : error.message;
       await markFailure(job, message);
       console.error(`Email delivery failed for ${job.email_log.recipient}: ${message}`);

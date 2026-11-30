@@ -1,0 +1,274 @@
+/* added for /31-admin-face-stepup-frontend */
+.dialog {
+    width: min(460px, 100%);
+    max-height: min(90vh, 760px);
+    overflow-y: auto;
+}
+
+.capture {
+    display: grid;
+    gap: 10px;
+    margin-top: 18px;
+}
+
+.captureLabel,
+.codeLabel {
+    color: var(--header-text-color);
+    font-weight: 700;
+    font-size: 0.85rem;
+}
+
+.video,
+.preview {
+    width: 100%;
+    max-height: 340px;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 8px;
+    background: var(--card-bg-dark);
+}
+
+.video {
+    transform: scaleX(-1);
+}
+
+.idPreview {
+    aspect-ratio: auto;
+    object-fit: contain;
+    object-position: center;
+}
+
+.captureActions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.primaryButton,
+.secondaryButton {
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 6px;
+    padding: 7px 12px;
+    color: var(--header-text-color);
+    background: transparent;
+    cursor: pointer;
+    font: inherit;
+}
+
+.primaryButton {
+    border-color: var(--primary-color);
+    background: var(--primary-color);
+    color: #051424;
+    font-weight: 700;
+}
+
+.primaryButton:disabled,
+.secondaryButton:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+}
+
+.fileInput {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    clip-path: inset(50%);
+}
+
+.captureActions label:focus-within {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+}
+
+.disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+}
+
+.cameraStatus,
+.guidance,
+.attempts,
+.verifying,
+.locked,
+.error,
+.captureError {
+    margin: 0;
+    font-size: 0.85rem;
+}
+
+.cameraStatus,
+.guidance,
+.attempts,
+.verifying {
+    color: var(--text-color);
+}
+
+.locked,
+.error,
+.captureError {
+    color: var(--header-text-color);
+}
+
+.error,
+.locked {
+    margin: 12px 0;
+}
+
+.emailLink {
+    margin-top: 12px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--primary-color);
+    cursor: pointer;
+    font: inherit;
+    text-decoration: underline;
+}
+
+.emailLink:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+}
+
+.codeLabel {
+    display: block;
+    margin-top: 18px;
+}
+
+.codeInput {
+    width: 100%;
+    margin-top: 8px;
+    padding: 10px 14px;
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 8px;
+    background: var(--card-bg-dark);
+    color: var(--header-text-color);
+    text-align: center;
+    letter-spacing: 0.35em;
+    font-size: 1.1rem;
+}
+
+/* added for /30-admin-face-stepup-camera-controls */
+.captureHeading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.captureHint {
+    margin: 5px 0 0;
+    color: var(--text-color);
+    font-size: 0.78rem;
+    line-height: 1.5;
+}
+
+.statePill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    flex: 0 0 auto;
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 999px;
+    padding: 5px 10px;
+    color: var(--text-color);
+    font-size: 0.72rem;
+}
+
+.stateDot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--text-color);
+}
+
+.stateLoading .stateDot {
+    background: var(--primary-color);
+}
+
+.stateReady .stateDot,
+.stateCaptured .stateDot {
+    background: var(--green-color);
+}
+
+.stateUnavailable .stateDot {
+    background: var(--warning-color, var(--primary-color));
+}
+
+.cameraFrame {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: clamp(220px, 35vw, 360px);
+    overflow: hidden;
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 10px;
+    background: var(--card-bg-dark);
+}
+
+.cameraFrame .video,
+.cameraFrame .preview {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    aspect-ratio: auto;
+    border: 0;
+    border-radius: 0;
+}
+
+.cameraFrame .video {
+    object-fit: cover;
+}
+
+.cameraFrame .preview,
+.cameraFrame .idPreview {
+    object-fit: contain;
+    object-position: center;
+}
+
+.documentFrame .video {
+    object-fit: contain;
+}
+
+.framePlaceholder {
+    display: grid;
+    justify-items: center;
+    gap: 12px;
+    padding: 20px;
+    color: var(--text-color);
+    font-size: 0.82rem;
+    text-align: center;
+}
+
+.framePlaceholder i {
+    color: var(--primary-color);
+    font-size: 1.5rem;
+}
+
+.faceGuide {
+    position: absolute;
+    width: min(42%, 230px);
+    height: 84%;
+    border: 2px solid var(--primary-color);
+    border-radius: 48% / 42%;
+    opacity: 0.8;
+    pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .stateLoading .stateDot {
+        animation: camera-status-pulse 1.2s ease-in-out infinite alternate;
+    }
+
+    @keyframes camera-status-pulse {
+        to { opacity: 0.35; }
+    }
+}

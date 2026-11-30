@@ -182,6 +182,24 @@ export const renderEmail = (emailType, payload = {}) => {
     if (typeof payload.otp !== 'string' || !/^\d{6}$/.test(payload.otp)) {
       throw new Error('Password reset email requires a six-digit verification code.');
     }
+    if (emailType === 'admin_stepup_otp') {
+      if (typeof payload.otp !== 'string' || !/^\d{6}$/.test(payload.otp)) {
+        throw new Error('Admin step-up email requires a six-digit verification code.');
+      }
+      const otp = escapeHtml(payload.otp);
+      return {
+        subject: 'Your FITMETRICS admin confirmation code',
+        text: `Use this code to confirm your FITMETRICS admin action:\n\n${payload.otp}\n\nThis code expires in 10 minutes. If you did not request it, ignore this email.`,
+        html: brandedShell({
+          gymName: escapeHtml(payload.gymName || 'FITMETRICS'),
+          logoUrl: payload.logoUrl || process.env.EMAIL_LOGO_URL,
+          label: 'Admin security',
+          heading: 'Confirm your admin action',
+          content: `<p style="margin:0 0 18px;text-align:center;">Use this one-time code to confirm your admin action.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0 auto 20px;background:#10243a;border:1px solid #28506e;border-radius:12px;"><tr><td style="padding:18px 12px;text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:36px;line-height:1.2;letter-spacing:8px;font-weight:800;color:#f8fafc;">${otp}</td></tr></table><p style="margin:0;text-align:center;color:#94a3b8;font-size:14px;">This code expires in 10 minutes.</p>`,
+          footer: 'If you did not request this code, you can safely ignore this message.',
+        }),
+      };
+    }
     const otp = escapeHtml(payload.otp);
     return {
       subject: 'Your FITMETRICS password reset code',

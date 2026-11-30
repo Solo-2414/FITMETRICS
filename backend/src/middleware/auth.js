@@ -1,5 +1,7 @@
 import { supabaseAdmin } from '../config/supabase.js';
 import { getGymSettings, maintenanceStatus } from '../services/maintenance.js';
+import { readAuthClaims } from '../lib/authClaims.js';
+import { mfaGate } from '../lib/mfaGate.js';
 
 /**
  * Verifies the Supabase access token (JWT) sent by the frontend as
@@ -36,6 +38,15 @@ export async function requireAuth(req, res, next) {
 
     req.user = data.user;
     req.profile = profile;
+    req.auth = readAuthClaims(token);
+    const enforced = process.env.ADMIN_MFA_ENFORCED !== 'false';
+    const gate = mfaGate({ role: profile.role, aal: req.auth.aal, enforced });
+    if (!gate.allow) {
+      return res.status(403).json({
+        error: 'Confirm with your authenticator app.',
+        code: gate.code,
+      });
+    }
     next();
   } catch (err) {
     next(err);

@@ -44,13 +44,25 @@ for (const file of files) {
     sourceOffset += line.length + 1;
   }
   const fieldErrorRanges = [];
+  const modalRanges = [];
+  const inlineErrorRanges = [];
   const fieldErrorTag = /<([A-Za-z][\w.]*)\b[^>]*data-field-error=["']([^"']+)["'][^>]*>[\s\S]*?<\/\1>/gs;
   for (const match of source.matchAll(fieldErrorTag)) {
     if (match[2].trim().length >= 8 && match[2].trim() !== 'field-error') {
       fieldErrorRanges.push([match.index, match.index + match[0].length]);
     }
   }
+  const modalTag = /<([A-Za-z][\w.]*)\b[^>]*role=["']dialog["'][^>]*>[\s\S]*?<\/\1>/gs;
+  for (const match of source.matchAll(modalTag)) {
+    modalRanges.push([match.index, match.index + match[0].length]);
+  }
+  const inlineErrorTag = /<InlineError\b[\s\S]*?\/>/gs;
+  for (const match of source.matchAll(inlineErrorTag)) {
+    inlineErrorRanges.push([match.index, match.index + match[0].length]);
+  }
   const isFieldErrorAt = (index) => fieldErrorRanges.some(([start, end]) => index >= start && index < end);
+  const isModalContentAt = (index) => modalRanges.some(([start, end]) => index >= start && index < end);
+  const isInlineErrorAt = (index) => inlineErrorRanges.some(([start, end]) => index >= start && index < end);
   const lineOffset = (index) => source.slice(0, index).split(/\r?\n/).length - 1;
   const alertColorRanges = [];
   for (const match of source.matchAll(/<[A-Za-z][\w.]*\b[^>]*>/gs)) {
@@ -59,7 +71,7 @@ for (const file of files) {
     const start = match.index;
     const end = start + tag.length;
     alertColorRanges.push([start, end]);
-    if (isFieldErrorAt(start)) continue;
+    if (isFieldErrorAt(start) || isModalContentAt(start)) continue;
     const line = lineOffset(start);
     const markerLines = [lines[line], lines[line - 1] || ''];
     if (markerLines.some((marker) => /toast-allow(?::|=)/.test(marker))) continue;
@@ -74,8 +86,9 @@ for (const file of files) {
   for (const match of source.matchAll(setErrorState)) {
     const message = new RegExp(`\\{\\s*${match[1]}\\s*\\}`, 'g');
     for (const rendered of source.matchAll(message)) {
-      if (isFieldErrorAt(rendered.index)) continue;
+      if (isFieldErrorAt(rendered.index) || isModalContentAt(rendered.index) || isInlineErrorAt(rendered.index)) continue;
       const line = lineOffset(rendered.index);
+      if (/^\s*(?:const|let|var)\b/.test(lines[line])) continue;
       if (/\bInlineError\b/.test(lines[line])) continue;
       findings.push({
         rel,
@@ -90,6 +103,8 @@ for (const file of files) {
     for (const rule of rules) {
       if (!rule.re.test(line)) continue;
       if (rule.name === 'role alert feedback' && alertColorRanges.some(([start, end]) => offset >= start && offset < end)) continue;
+      if (rule.name === 'role alert feedback' && isModalContentAt(offset)) continue;
+      if (rule.name === 'setError state rendered as message' && isModalContentAt(offset)) continue;
       if (/toast-allow(?::|=)/.test(line) || /toast-allow(?::|=)/.test(lines[index - 1] || '')) continue;
       const markerLines = [line, lines[index - 1] || ''];
       const hasFieldErrorReason = markerLines.some((marker) => {

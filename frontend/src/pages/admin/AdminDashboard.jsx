@@ -71,6 +71,16 @@ export default function AdminDashboard() {
     const confirm = useConfirm();
     const [sendingReminders, setSendingReminders] = useState(false);
     const [settings, setSettings] = useState(null);
+    const [faceStatus, setFaceStatus] = useState(null);
+    const [faceStatusError, setFaceStatusError] = useState("");
+    const loadFaceStatus = useCallback(async () => {
+        try {
+            setFaceStatus(await api("/admin/face-stepup/status"));
+            setFaceStatusError("");
+        } catch (requestError) {
+            setFaceStatusError(requestError);
+        }
+    }, []);
     const [revenuePeriod, setRevenuePeriod] = useState("today");
     const [notificationSummary, setNotificationSummary] = useState(null);
     const [notificationError, setNotificationError] = useState("");
@@ -83,6 +93,9 @@ export default function AdminDashboard() {
         }
     }, []);
     const notifications = notificationSummary?.latest || [];
+    useEffect(() => {
+        void Promise.resolve().then(loadFaceStatus);
+    }, [loadFaceStatus]);
     useEffect(() => {
         let timer;
         const refresh = () => {
@@ -250,6 +263,22 @@ export default function AdminDashboard() {
                     <span className={styles.shiftText}>{manilaTime}</span>
                 </div>
             </div>
+
+            {faceStatusError && (
+                <InlineError error={faceStatusError} onRetry={loadFaceStatus} />
+            )}
+            {faceStatus && !faceStatus.enrolled && (
+                <div
+                    className={`${styles.capacityNotice} ${styles.faceNotice}`}
+                    role="status"
+                >
+                    <i className="fa-solid fa-shield-halved" aria-hidden="true"></i>
+                    <span>Protect sensitive admin actions with face confirmation.</span>
+                    <Link className={styles.btnLink} to="/admin/security">
+                        Set up face confirmation
+                    </Link>
+                </div>
+            )}
 
             {showSkeleton ? (
                 <SkeletonKpiCards

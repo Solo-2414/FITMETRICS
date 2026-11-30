@@ -1,10 +1,73 @@
 import { supabase } from "./supabase";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
+const STEPUP_ENDPOINT_PREFIX = "/admin/face-stepup/";
+let stepUpHandler = null;
+let pendingStepUp = null;
+
+export function registerStepUpHandler(handler) {
+    stepUpHandler = handler;
+    return () => {
+        if (stepUpHandler === handler) stepUpHandler = null;
+    };
+}
+
+async function requestWithStepUp(path, send) {
+    let response = await send();
+    if (response.status !== 403 || path.startsWith(STEPUP_ENDPOINT_PREFIX)) {
+        return response;
+    }
+
+    const errorBody = await response.clone().json().catch(() => ({}));
+    if (errorBody.code !== "STEPUP_REQUIRED") return response;
+
+    if (!pendingStepUp) {
+        const handler = stepUpHandler;
+        pendingStepUp = Promise.resolve()
+            .then(() => handler ? handler() : false)
+            .finally(() => {
+                pendingStepUp = null;
+            });
+    }
+    if (!await pendingStepUp) {
+        const error = new Error("Please confirm it's you to continue.");
+        error.status = 403;
+        error.code = "STEPUP_CANCELLED";
+        throw error;
+    }
+    response = await send();
+    return response;
+}
+
+function createApiError(json, response) {
+    const error = new Error(json.error || json.message || `Request failed (${response.status})`);
+    error.status = response.status;
+    error.code = json.code;
+    error.requestId = json.requestId;
+    error.field = json.field;
+    error.errors = json.errors;
+    error.member = json.member;
+    error.member_match = json.member_match;
+    error.returning = json.returning;
+    error.staff = json.staff === true;
+    error.matches = json.matches;
+    error.payment = json.payment;
+    error.expires_at = json.expires_at;
+    error.maintenance = json.maintenance === true;
+    error.reason_codes = json.reason_codes;
+    error.attempts_left = json.attempts_left;
+    error.retry_after = json.retry_after;
+    error.fallback_available = json.fallback_available;
+    const retryAfter = Number(json.retryAfter || response.headers.get("Retry-After"));
+    if (Number.isSafeInteger(retryAfter) && retryAfter > 0) error.retryAfter = retryAfter;
+    if (Number.isSafeInteger(json.remainingQuota)) error.remainingQuota = json.remainingQuota;
+    return error;
+}
 
 export function getFriendlyError(error) {
     if (typeof error === "string") return error;
     const status = error?.status;
+    if (error?.code === "STEPUP_CANCELLED") return "Please confirm your identity to continue.";
     if (!status || error?.name === "TypeError" || error?.message === "Failed to fetch") {
         return "Can't reach the server. Check your connection and try again.";
     }
@@ -36,48 +99,40 @@ export function getFriendlyError(error) {
 }
 
 export async function api(path, { method = "GET", body, signal } = {}) {
-    const { data: { session } } = await supabase.auth.getSession();
     const isFormData = body instanceof FormData;
+    const send = async () => {
+        const { data: { session } } = await supabase.auth.getSession();
+        return fetch(`${API_URL}${path}`, {
+            method,
+            headers: {
+                ...(isFormData ? {} : { "Content-Type": "application/json" }),
+                ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}),
+            },
+            body: body ? (isFormData ? body : JSON.stringify(body)) : undefined,
+            signal,
+        });
+    };
     let res;
     try {
-        res = await fetch(`${API_URL}${path}`, {
-        method,
-        headers: {
-            ...(isFormData ? {} : { "Content-Type": "application/json" }),
-            ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}),
-        },
-        body: body ? (isFormData ? body : JSON.stringify(body)) : undefined,
-        signal,
-        });
+        res = await requestWithStepUp(path, send);
     } catch (error) {
-        window.dispatchEvent(new CustomEvent("fitmetrics:system-error", {
-            detail: { message: "Can't reach the server. Check your connection and try again." },
-        }));
+        if (error?.code === "STEPUP_CANCELLED" || error?.name === "AbortError") throw error;
+        if (!path.startsWith(STEPUP_ENDPOINT_PREFIX)) {
+            window.dispatchEvent(new CustomEvent("fitmetrics:system-error", {
+                detail: { message: "Can't reach the server. Check your connection and try again." },
+            }));
+        }
         throw error;
     }
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {
+        if (res.status === 403 && json.code === "MFA_REQUIRED") {
+            window.dispatchEvent(new CustomEvent("fitmetrics:mfa-required"));
+        }
         if (res.status === 503 && json.maintenance) {
             window.dispatchEvent(new CustomEvent("fitmetrics:maintenance", { detail: json }));
         }
-        const error = new Error(json.error || json.message || `Request failed (${res.status})`);
-        error.status = res.status;
-        error.code = json.code;
-        error.requestId = json.requestId;
-        error.field = json.field;
-        error.errors = json.errors;
-        error.member = json.member;
-        error.member_match = json.member_match;
-        error.returning = json.returning;
-        error.staff = json.staff === true;
-        error.matches = json.matches;
-        error.payment = json.payment;
-        error.expires_at = json.expires_at;
-        error.maintenance = json.maintenance === true;
-        const retryAfter = Number(json.retryAfter || res.headers.get("Retry-After"));
-        if (Number.isSafeInteger(retryAfter) && retryAfter > 0) error.retryAfter = retryAfter;
-        if (Number.isSafeInteger(json.remainingQuota)) error.remainingQuota = json.remainingQuota;
-        throw error;
+        throw createApiError(json, res);
     }
     return json;
 }
@@ -95,32 +150,38 @@ export const confirmPasswordReset = (email, resetToken, newPassword) =>
     });
 
 export async function apiText(path) {
-    const { data: { session } } = await supabase.auth.getSession();
-    const res = await fetch(`${API_URL}${path}`, {
-        headers: session ? { Authorization: `Bearer ${session.access_token}` } : {},
-    });
+    const send = async () => {
+        const { data: { session } } = await supabase.auth.getSession();
+        return fetch(`${API_URL}${path}`, {
+            headers: session ? { Authorization: `Bearer ${session.access_token}` } : {},
+        });
+    };
+    const res = await requestWithStepUp(path, send);
     if (!res.ok) {
-        const text = await res.text();
-        const error = new Error(text || `Request failed (${res.status})`);
-        error.status = res.status;
-        throw error;
+        const json = await res.clone().json().catch(async () => ({
+            error: await res.clone().text(),
+        }));
+        throw createApiError(json, res);
     }
     return res.text();
 }
 
 export async function downloadApi(path, { method = "GET", body } = {}) {
-    const { data: { session } } = await supabase.auth.getSession();
-    const res = await fetch(`${API_URL}${path}`, {
-        method,
-        headers: {
-            "Content-Type": "application/json",
-            ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}),
-        },
-        body: body ? JSON.stringify(body) : undefined,
-    });
+    const send = async () => {
+        const { data: { session } } = await supabase.auth.getSession();
+        return fetch(`${API_URL}${path}`, {
+            method,
+            headers: {
+                "Content-Type": "application/json",
+                ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}),
+            },
+            body: body ? JSON.stringify(body) : undefined,
+        });
+    };
+    const res = await requestWithStepUp(path, send);
     if (!res.ok) {
         const json = await res.json().catch(() => ({}));
-        throw new Error(json.error || `Request failed (${res.status})`);
+        throw createApiError(json, res);
     }
     const disposition = res.headers.get("Content-Disposition") || "";
     const encodedFilename = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];

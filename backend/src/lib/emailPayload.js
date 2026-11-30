@@ -1,12 +1,14 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { deriveEmailPayloadKey } from './passwordResetCrypto.js';
+import { deriveAdminStepUpEmailPayloadKey } from './adminFaceOtpCrypto.js';
 
 const ENCRYPTED_PREFIX = 'encrypted-v1:';
 
 export const protectEmailPayload = (emailType, payload) => {
-  if (emailType !== 'password_otp') return payload;
+  if (!['password_otp', 'admin_stepup_otp'].includes(emailType)) return payload;
   const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', deriveEmailPayloadKey(), iv);
+  const key = emailType === 'admin_stepup_otp' ? deriveAdminStepUpEmailPayloadKey() : deriveEmailPayloadKey();
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
   const ciphertext = Buffer.concat([
     cipher.update(JSON.stringify(payload), 'utf8'),
     cipher.final(),
@@ -20,22 +22,19 @@ export const protectEmailPayload = (emailType, payload) => {
 };
 
 export const revealEmailPayload = (emailType, payload) => {
-  if (emailType !== 'password_otp') return payload;
+  if (!['password_otp', 'admin_stepup_otp'].includes(emailType)) return payload;
   const encrypted = payload?.encrypted_payload;
   if (typeof encrypted !== 'string' || !encrypted.startsWith(ENCRYPTED_PREFIX)) {
-    throw new Error('Password reset email payload is not encrypted.');
+    throw new Error('One-time email payload is not encrypted.');
   }
   const [ivValue, tagValue, ciphertextValue, ...extra] = encrypted
     .slice(ENCRYPTED_PREFIX.length)
     .split('.');
   if (!ivValue || !tagValue || !ciphertextValue || extra.length) {
-    throw new Error('Password reset email payload is malformed.');
+    throw new Error('One-time email payload is malformed.');
   }
-  const decipher = createDecipheriv(
-    'aes-256-gcm',
-    deriveEmailPayloadKey(),
-    Buffer.from(ivValue, 'base64url'),
-  );
+  const key = emailType === 'admin_stepup_otp' ? deriveAdminStepUpEmailPayloadKey() : deriveEmailPayloadKey();
+  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(ivValue, 'base64url'));
   decipher.setAuthTag(Buffer.from(tagValue, 'base64url'));
   const plaintext = Buffer.concat([
     decipher.update(Buffer.from(ciphertextValue, 'base64url')),

@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { api, getFriendlyError } from "../../lib/api";
 import useManilaClock from "../../hooks/useManilaClock";
+import StepUpProvider from "../../context/StepUpProvider";
 import InlineError from "../ui/InlineError";
 import { useToast } from "../ui/toast/useToast";
 import { Skeleton } from "../ui/Skeleton";
@@ -217,6 +218,11 @@ export default function AdminLayout({ children }) {
                     label: "Settings & Maintenance",
                     icon: "fa-solid fa-gear",
                 },
+                {
+                    to: "/admin/security",
+                    label: "Security",
+                    icon: "fa-solid fa-shield-halved",
+                },
             ],
         },
         {
@@ -242,6 +248,7 @@ export default function AdminLayout({ children }) {
     ];
 
     return (
+        <StepUpProvider>
         <div className={styles.layoutWrapper}>
             {isSidebarOpen && (
                 <div className={styles.backdrop} onClick={closeSidebar}></div>
@@ -420,5 +427,6 @@ export default function AdminLayout({ children }) {
                 </div>
             )}
         </div>
+        </StepUpProvider>
     );
 }

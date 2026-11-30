@@ -45,6 +45,7 @@ import AdminAuditLogs from "./pages/admin/AdminAuditLogs";
 import AdminAnnouncements from "./pages/admin/AdminAnnouncements";
 import AdminVideoTutorials from "./pages/admin/AdminVideoTutorials";
 import AdminSettings from "./pages/admin/AdminSettings";
+import AdminSecurity from "./pages/admin/AdminSecurity";
 import AdminWalkInCustomers from "./pages/admin/AdminWalkInCustomers";
 import AdminAssistant from "./pages/admin/AdminAssistant";
 
@@ -250,6 +251,10 @@ export default function App() {
                                     <Route
                                         path="/admin/settings"
                                         element={<AdminSettings />}
+                                    />
+                                    <Route
+                                        path="/admin/security"
+                                        element={<AdminSecurity />}
                                     />
                                 </Route>
                             </Route>
