@@ -216,3 +216,13 @@
         grid-template-columns: repeat(7, 140px);
     }
 }
+
+/* added for system-wide table skeleton surfaces */
+.table.fm-skel-table {
+    --bs-table-bg: transparent;
+}
+
+.table.fm-skel-table > :not(caption) > * > * {
+    background-color: transparent;
+    box-shadow: none;
+}

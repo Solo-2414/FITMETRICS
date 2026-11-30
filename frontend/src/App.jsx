@@ -16,6 +16,7 @@ import Login from "./pages/Login";
 import ForgotPassword from "./pages/ForgotPassword";
 import { AuthProvider } from "./context/AuthContext";
 import ProtectedRoute from "./components/ProtectedRoute";
+import InlineError from "./components/ui/InlineError";
 import ToastProvider from "./components/ui/toast/ToastProvider";
 import ConfirmProvider from "./components/ui/toast/ConfirmProvider";
 import AdminLayout from "./components/admin/AdminLayout";
@@ -75,6 +76,7 @@ class RouteErrorBoundary extends React.Component {
 
     render() {
         if (this.state.hasError) {
+            if (this.props.fallback) return this.props.fallback;
             return (
                 <div className="p-5 text-center">
                     <h2>Something went wrong.</h2>
@@ -89,6 +91,23 @@ class RouteErrorBoundary extends React.Component {
         }
         return this.props.children;
     }
+}
+
+function PublicPageBoundary({ children }) {
+    return (
+        <RouteErrorBoundary
+            fallback={
+                <div className="p-5 text-center">
+                    <InlineError
+                        error="This page couldn't be loaded. Please try again."
+                        onRetry={() => window.location.reload()}
+                    />
+                </div>
+            }
+        >
+            {children}
+        </RouteErrorBoundary>
+    );
 }
 
 function Shell({ children }) {
@@ -143,13 +162,38 @@ export default function App() {
                     <ConfirmProvider>
                         <AOSRefresh />
                         <Routes>
-                            <Route path="/" element={<LandingPage />} />
-                            <Route path="/login" element={<Login />} />
+                            <Route
+                                path="/"
+                                element={
+                                    <PublicPageBoundary>
+                                        <LandingPage />
+                                    </PublicPageBoundary>
+                                }
+                            />
+                            <Route
+                                path="/login"
+                                element={
+                                    <PublicPageBoundary>
+                                        <Login />
+                                    </PublicPageBoundary>
+                                }
+                            />
                             <Route
                                 path="/forgot-password"
-                                element={<ForgotPassword />}
+                                element={
+                                    <PublicPageBoundary>
+                                        <ForgotPassword />
+                                    </PublicPageBoundary>
+                                }
                             />
-                            <Route path="/check-in" element={<CheckIn />} />
+                            <Route
+                                path="/check-in"
+                                element={
+                                    <PublicPageBoundary>
+                                        <CheckIn />
+                                    </PublicPageBoundary>
+                                }
+                            />
 
                             <Route
                                 element={<ProtectedRoute roles={["member"]} />}
