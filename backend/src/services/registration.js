@@ -1,10 +1,11 @@
 import crypto from 'node:crypto';
 import { supabaseAdmin } from '../config/supabase.js';
-import { createMembershipAndPayment, nextReceiptNumber } from './membership.js';
+import { createMembershipAndPayment, incrementPromo, nextReceiptNumber } from './membership.js';
 import { notifyStaff } from './notify.js';
 import { enqueueEmail } from './emailQueue.js';
 import { getGymSettings } from './maintenance.js';
 import { today } from '../utils/time.js';
+import { getCoachAddonAmount } from '../lib/coachPricing.js';
 
 const KEY_LENGTH = 32;
 const registrationKey = () => {
@@ -146,7 +147,7 @@ const cleanupAuthUser = async (id) => {
   if (result.error) console.error(`Could not compensate registration auth user ${id}: ${result.error.message}`);
 };
 
-export const completeRegistration = async ({ form, plan, coach, amount, grossAmount, discount, actorId, method, cashTendered, sendReceipt, providerPaymentId = null }) => {
+export const completeRegistration = async ({ form, plan, coach, amount, grossAmount, discount, actorId, method, cashTendered, sendReceipt, providerPaymentId = null, coachAddonAmount = getCoachAddonAmount(coach) }) => {
   const normalized = { ...form, email: normalizeEmail(form.email), phone: normalizePhone(form.phone), emergency_contact_phone: normalizePhone(form.emergency_contact_phone) };
   const { data: auth, error: authError } = await supabaseAdmin.auth.admin.createUser({
     email: normalized.email, password: normalized.password, email_confirm: true,
@@ -166,7 +167,7 @@ export const completeRegistration = async ({ form, plan, coach, amount, grossAmo
     });
     if (detailError) throw detailError;
     const result = await createMembershipAndPayment({
-      memberId, plan, coachId: coach?.id || null, coachAddonAmount: Number(coach?.addon_amount || coach?.monthly_price || 0),
+      memberId, plan, coachId: coach?.id || null, coachAddonAmount,
       amount, grossAmount, discount, method, actorId, cashTendered, sendReceipt,
       providerPaymentId,
     });
@@ -260,6 +261,13 @@ export const finalizeIntent = async (intent, {
     if (intent.kind === 'walkin') {
       const plan = await getPlan('session', { allowSession: true });
       const expected = Number(intent.amount_total);
+      const baseAmount = Number(form.gross_amount ?? (form.is_student && plan.student_price !== null ? plan.student_price : plan.price));
+      const discount = Number(form.discount || 0);
+      const coach = intent.coach_id ? await getCoach(intent.coach_id) : null;
+      const coachAddonAmount = expected + discount - baseAmount;
+      if (!Number.isFinite(coachAddonAmount) || coachAddonAmount < 0 || (!coach && coachAddonAmount !== 0)) {
+        throw Object.assign(new Error('The saved walk-in total no longer matches the membership price.'), { needsReview: true });
+      }
       if (paidAmount != null && Number(paidAmount) !== expected) {
         const { data, error } = await supabaseAdmin.from('registration_intents').update({ status: 'needs_review', form_encrypted: null }).eq('id', intent.id).select().single();
         if (error) throw error;
@@ -287,7 +295,9 @@ export const finalizeIntent = async (intent, {
       }).select().single();
       if (visit.error) throw visit.error;
       const payment = await supabaseAdmin.from('payments').insert({
-        walk_in_visit_id: visit.data.id, plan_id: plan.id, amount: expected, gross_amount: expected,
+        walk_in_visit_id: visit.data.id, plan_id: plan.id, amount: expected,
+        gross_amount: baseAmount + coachAddonAmount, discount, promo_id: form.promo_id || null,
+        coach_id: coach?.id || null, coach_addon_amount: coachAddonAmount,
         method: 'qrph', status: 'paid', received_by: intent.created_by, provider: 'paymongo',
         provider_intent_id: intent.provider_intent_id, provider_payment_id: providerPaymentId,
         receipt_number: await nextReceiptNumber(), paid_at: new Date().toISOString(),
@@ -312,7 +322,8 @@ export const finalizeIntent = async (intent, {
           payload: {
             memberName: form.full_name, memberEmail: email, receiptNumber: payment.data.receipt_number,
             dateTimePaid: new Date().toLocaleString('en-PH', { timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' }),
-            planName: plan.name, amount: expected, subtotal: expected, method: 'QR Ph',
+            planName: plan.name, amount: expected, subtotal: baseAmount + coachAddonAmount,
+            discount, coachName: coach?.display_name, coachAddon: coachAddonAmount, method: 'QR Ph',
             reference: providerPaymentId || intent.provider_intent_id, receivedBy: 'Front desk',
             validUntil: '11:59 PM', isWalkIn: true, gymName: settings.gym_name,
             businessLegalName: settings.business_legal_name, businessAddress: settings.business_address,
@@ -325,6 +336,7 @@ export const finalizeIntent = async (intent, {
         status: 'paid', form_encrypted: null, completed_at: new Date().toISOString(),
       }).eq('id', intent.id).eq('status', 'processing').select().single();
       if (paidIntent.error) throw paidIntent.error;
+      await incrementPromo(form.promo_id ? { id: form.promo_id } : null);
       await supabaseAdmin.from('audit_log').insert({ actor_id: actorId, action: 'walkin_payment_completed', entity_type: 'payment', entity_id: payment.data.id, details: { walk_in_visit_id: visit.data.id } });
       return { ...paidIntent.data, customer, visit: updatedVisit.data, payment: payment.data };
     }
@@ -332,9 +344,14 @@ export const finalizeIntent = async (intent, {
     if (conflict) throw Object.assign(new Error('A duplicate member was found after payment.'), { needsReview: true });
     const plan = await getPlan(form.plan_code);
     const coach = await getCoach(form.coach_id);
-    const pricing = Number(intent.amount_total);
+    const pricing = Number(form.is_student && plan.student_price !== null ? plan.student_price : plan.price);
+    const coachAddonAmount = Number(intent.amount_total) - pricing;
+    if (!Number.isFinite(coachAddonAmount) || coachAddonAmount < 0) {
+      throw Object.assign(new Error('The saved registration total no longer matches the membership price.'), { needsReview: true });
+    }
     const result = await completeRegistration({
-      form, plan, coach, amount: pricing, grossAmount: Number(plan.price) + Number(coach?.addon_amount || coach?.monthly_price || 0),
+      form, plan, coach, amount: pricing, coachAddonAmount,
+      grossAmount: Number(plan.price),
       discount: 0, actorId: intent.created_by, method: 'qrph', sendReceipt: intent.send_receipt, providerPaymentId,
     });
     const { data: paidIntent, error: paidError } = await supabaseAdmin.from('registration_intents').update({

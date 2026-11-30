@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { Skeleton, SkeletonKpiCards } from "../../components/ui/Skeleton";
 import styles from "./AdminMembershipPlans.module.css";
@@ -15,6 +15,7 @@ const emptyPlan = {
     price: "",
     student_price: "",
     description: "",
+    perks: [],
     account_eligible: true,
     active: true,
 };
@@ -32,6 +33,11 @@ export default function AdminMembershipPlans() {
     const [dashboard, setDashboard] = useState(null);
     const [promos, setPromos] = useState([]);
     const [coaches, setCoaches] = useState([]);
+    const [coachRateDrafts, setCoachRateDrafts] = useState({});
+    const [coachesLoading, setCoachesLoading] = useState(true);
+    const [coachesError, setCoachesError] = useState("");
+    const [savingCoachId, setSavingCoachId] = useState("");
+    const [coachDetailDrafts, setCoachDetailDrafts] = useState({});
     const [promoDraft, setPromoDraft] = useState({
         code: "",
         name: "",
@@ -46,7 +52,7 @@ export default function AdminMembershipPlans() {
         eligibility_note: "",
         active: true,
     });
-    const [coachDraft, setCoachDraft] = useState({ display_name: "", addon_amount: "", external_contact_url: "", active: true });
+    const [coachDraft, setCoachDraft] = useState({ display_name: "", addon_amount: "", external_contact_url: "", role_title: "", availability: "", specialties: [], session_price: "", active: true });
     const toast = useToast();
     const confirm = useConfirm();
     const dialogRef = useDialogA11y(showEditModal || showAddModal || showPromoModal, () => {
@@ -55,7 +61,7 @@ export default function AdminMembershipPlans() {
         setShowPromoModal(false);
     });
 
-    const loadPlans = async () => {
+    const loadPlans = useCallback(async () => {
         setLoading(true);
         try {
             setPlans(await api("/membership-plans"));
@@ -65,14 +71,33 @@ export default function AdminMembershipPlans() {
         } finally {
             setLoading(false);
         }
-    };
+    }, []);
+
+    const loadCoaches = useCallback(async () => {
+        setCoachesLoading(true);
+        setCoachesError("");
+        try {
+            const loaded = await api("/admin/coaches");
+            setCoaches(loaded);
+            setCoachDetailDrafts(Object.fromEntries(loaded.map((coach) => [coach.id, {
+                role_title: coach.role_title || "",
+                availability: coach.availability || "",
+                session_price: coach.session_price ?? "",
+                specialties: coach.specialties || [],
+            }])));
+        } catch (err) {
+            setCoachesError(err.message);
+        } finally {
+            setCoachesLoading(false);
+        }
+    }, []);
 
     useEffect(() => {
         Promise.resolve().then(loadPlans);
         api("/admin/dashboard").then(setDashboard).catch(() => {});
         api("/admin/promos").then(setPromos).catch(() => {});
-        api("/admin/coaches").then(setCoaches).catch(() => {});
-    }, []);
+        Promise.resolve().then(loadCoaches);
+    }, [loadCoaches, loadPlans]);
     const savePromo = async (event) => {
         event.preventDefault();
         try {
@@ -105,9 +130,11 @@ export default function AdminMembershipPlans() {
     const saveCoach = async (event) => {
         event.preventDefault();
         try {
+            setSavingCoachId("new");
             const created = await api("/admin/coaches", { method: "POST", body: coachDraft });
-            setCoaches((current) => [...current, created]); setCoachDraft({ display_name: "", addon_amount: "", external_contact_url: "", active: true }); toast.success("Coach added.");
+            setCoaches((current) => [...current, created]); setCoachesError(""); setCoachDraft({ display_name: "", addon_amount: "", external_contact_url: "", role_title: "", availability: "", specialties: [], session_price: "", active: true }); toast.success("Coach added.");
         } catch (err) { toast.error(toastError(err)); }
+        finally { setSavingCoachId(""); }
     };
     const togglePromo = async (promo) => {
         try {
@@ -124,22 +151,70 @@ export default function AdminMembershipPlans() {
             toast.success("Promo deleted.");
         } catch (err) { toast.error(toastError(err)); }
     };
+    const saveCoachDetails = async (coach) => {
+        const draftDetails = coachDetailDrafts[coach.id] || {};
+        if ((draftDetails.specialties || []).length > 8) {
+            toast.error("Use at most 8 specialties.");
+            return;
+        }
+        try {
+            setSavingCoachId(coach.id);
+            const updated = await api(`/admin/coaches/${coach.id}`, {
+                method: "PATCH",
+                body: {
+                    role_title: draftDetails.role_title || null,
+                    availability: draftDetails.availability || null,
+                    session_price: draftDetails.session_price === "" ? null : draftDetails.session_price,
+                    specialties: draftDetails.specialties || [],
+                },
+            });
+            setCoaches((current) => current.map((item) => item.id === updated.id ? updated : item));
+            toast.success("Coach details updated.");
+        } catch (err) {
+            toast.error(toastError(err));
+        } finally {
+            setSavingCoachId("");
+        }
+    };
+
     const toggleCoach = async (coach) => {
         try {
+            setSavingCoachId(coach.id);
             const updated = await api(`/admin/coaches/${coach.id}`, { method: "PATCH", body: { active: !coach.active } });
             setCoaches((current) => current.map((item) => item.id === updated.id ? updated : item));
             toast.success("Coach updated.");
         } catch (err) { toast.error(toastError(err)); }
+        finally { setSavingCoachId(""); }
+    };
+    const saveCoachRate = async (coach) => {
+        const amount = String(coachRateDrafts[coach.id] ?? coach.addon_amount ?? 0).trim();
+        if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(amount)) {
+            toast.error("Enter a non-negative coach rate with at most two decimal places.");
+            return;
+        }
+        try {
+            setSavingCoachId(coach.id);
+            const updated = await api(`/admin/coaches/${coach.id}`, { method: "PATCH", body: { addon_amount: amount } });
+            setCoaches((current) => current.map((item) => item.id === updated.id ? updated : item));
+            setCoachRateDrafts((current) => ({ ...current, [coach.id]: String(updated.addon_amount) }));
+            toast.success("Coach rate updated.");
+        } catch (err) { toast.error(toastError(err)); }
+        finally { setSavingCoachId(""); }
     };
 
     const updateDraft = (event) => {
         const { name, value, type, checked } = event.target;
-        setDraft((current) => ({ ...current, [name]: type === "checkbox" ? checked : value }));
+        setDraft((current) => ({
+            ...current,
+            [name]: name === "perks"
+                ? value.split("\n").map((item) => item.trim()).filter(Boolean)
+                : type === "checkbox" ? checked : value,
+        }));
     };
 
     const openEdit = (plan) => {
         setEditingPlan(plan);
-        setDraft({ ...plan, student_price: plan.student_price ?? "" });
+        setDraft({ ...plan, student_price: plan.student_price ?? "", perks: plan.perks || [] });
         setShowEditModal(true);
     };
 
@@ -147,6 +222,10 @@ export default function AdminMembershipPlans() {
         event.preventDefault();
         if (Number(draft.duration_days) < 1 || (draft.student_price !== "" && Number(draft.student_price) > Number(draft.price))) {
             setError("Duration must be at least 1 day and student rate cannot exceed the standard rate.");
+            return;
+        }
+        if (!Array.isArray(draft.perks) || draft.perks.length > 12 || draft.perks.some((perk) => perk.length > 160)) {
+            setError("Use at most 12 perks, 160 characters each.");
             return;
         }
         setSaving(true);
@@ -287,14 +366,42 @@ export default function AdminMembershipPlans() {
                         <h4 className={styles.planName}>Coaches</h4>
                         <form onSubmit={saveCoach} className="d-flex flex-column gap-2">
                             <input className={styles.formInput} placeholder="Coach name" value={coachDraft.display_name} onChange={(event) => setCoachDraft({ ...coachDraft, display_name: event.target.value })} required />
-                            <input className={styles.formInput} type="number" min="0" placeholder="Add-on amount" value={coachDraft.addon_amount} onChange={(event) => setCoachDraft({ ...coachDraft, addon_amount: event.target.value })} required />
+                            <input className={styles.formInput} type="number" min="0" step="0.01" placeholder="Add-on amount" value={coachDraft.addon_amount} onChange={(event) => setCoachDraft({ ...coachDraft, addon_amount: event.target.value })} required />
                             <input className={styles.formInput} placeholder="Contact URL (optional)" value={coachDraft.external_contact_url} onChange={(event) => setCoachDraft({ ...coachDraft, external_contact_url: event.target.value })} />
-                            <button className={styles.btnPrimaryModal}>Add Coach</button>
+                            <input className={styles.formInput} placeholder="Role title (optional)" value={coachDraft.role_title} maxLength={120} onChange={(event) => setCoachDraft({ ...coachDraft, role_title: event.target.value })} />
+                            <input className={styles.formInput} placeholder="Availability (optional)" value={coachDraft.availability} maxLength={160} onChange={(event) => setCoachDraft({ ...coachDraft, availability: event.target.value })} />
+                            <input className={styles.formInput} type="number" min="0" step="0.01" placeholder="Session price (optional)" value={coachDraft.session_price} onChange={(event) => setCoachDraft({ ...coachDraft, session_price: event.target.value })} />
+                            <textarea className={styles.formInput} rows="3" placeholder="Specialties (one per line, up to 8)" value={(coachDraft.specialties || []).join("\n")} onChange={(event) => setCoachDraft({ ...coachDraft, specialties: event.target.value.split("\n").map((item) => item.trim()).filter(Boolean) })} />
+                            <label className={styles.checkboxLabel}><input type="checkbox" checked={coachDraft.active} onChange={(event) => setCoachDraft({ ...coachDraft, active: event.target.checked })} /> Active coach</label>
+                            <button className={styles.btnPrimaryModal} disabled={savingCoachId === "new"}>{savingCoachId === "new" ? "Saving..." : "Add Coach"}</button>
                         </form>
+                        {coachesLoading && <p className="text-secondary">Loading coaches...</p>}
+                        {coachesError && <InlineError error={coachesError} onRetry={loadCoaches} />}
+                        {!coachesLoading && !coachesError && !coaches.length && <p className="text-secondary">No coaches configured.</p>}
                         {coaches.map((coach) => (
                             <div className={styles.coachRow} key={coach.id}>
                                 <span><strong>{coach.display_name}</strong><small>{coach.active ? "Active" : "Inactive"} · ₱{Number(coach.addon_amount).toLocaleString()}</small></span>
-                                <button type="button" className={`${styles.stateButton} ${coach.active ? styles.stateButtonDeactivate : styles.stateButtonActivate}`} onClick={() => toggleCoach(coach)}>{coach.active ? "Deactivate" : "Activate"}</button>
+                                <div className="d-flex flex-column gap-2" style={{ minWidth: 220 }}>
+                                    <input className={styles.formInput} placeholder="Role title" maxLength={120} value={coachDetailDrafts[coach.id]?.role_title ?? coach.role_title ?? ""} onChange={(event) => setCoachDetailDrafts((current) => ({ ...current, [coach.id]: { ...(current[coach.id] || {}), role_title: event.target.value } }))} />
+                                    <input className={styles.formInput} placeholder="Availability" maxLength={160} value={coachDetailDrafts[coach.id]?.availability ?? coach.availability ?? ""} onChange={(event) => setCoachDetailDrafts((current) => ({ ...current, [coach.id]: { ...(current[coach.id] || {}), availability: event.target.value } }))} />
+                                    <input className={styles.formInput} type="number" min="0" step="0.01" placeholder="Session price" value={coachDetailDrafts[coach.id]?.session_price ?? coach.session_price ?? ""} onChange={(event) => setCoachDetailDrafts((current) => ({ ...current, [coach.id]: { ...(current[coach.id] || {}), session_price: event.target.value } }))} />
+                                    <textarea className={styles.formInput} rows="2" placeholder="Specialties, one per line" value={(coachDetailDrafts[coach.id]?.specialties ?? coach.specialties ?? []).join("\n")} onChange={(event) => setCoachDetailDrafts((current) => ({ ...current, [coach.id]: { ...(current[coach.id] || {}), specialties: event.target.value.split("\n").map((item) => item.trim()).filter(Boolean) } }))} />
+                                    <button type="button" className={styles.stateButton} disabled={savingCoachId === coach.id} onClick={() => saveCoachDetails(coach)}>{savingCoachId === coach.id ? "Saving..." : "Save details"}</button>
+                                </div>
+                                <div className="d-flex flex-column flex-sm-row flex-wrap align-items-sm-center gap-2">
+                                    <input
+                                        aria-label={`Add-on rate for ${coach.display_name}`}
+                                        className={styles.formInput}
+                                        type="number"
+                                        min="0"
+                                        step="0.01"
+                                        value={coachRateDrafts[coach.id] ?? coach.addon_amount ?? 0}
+                                        style={{ maxWidth: 150 }}
+                                        onChange={(event) => setCoachRateDrafts((current) => ({ ...current, [coach.id]: event.target.value }))}
+                                    />
+                                    <button type="button" className={styles.stateButton} disabled={savingCoachId === coach.id} onClick={() => saveCoachRate(coach)}>{savingCoachId === coach.id ? "Saving..." : "Save rate"}</button>
+                                    <button type="button" disabled={savingCoachId === coach.id} className={`${styles.stateButton} ${coach.active ? styles.stateButtonDeactivate : styles.stateButtonActivate}`} onClick={() => toggleCoach(coach)}>{coach.active ? "Deactivate" : "Activate"}</button>
+                                </div>
                             </div>
                         ))}
                     </div>
@@ -316,6 +423,7 @@ export default function AdminMembershipPlans() {
                                 <div className="col-12 col-sm-4"><label className={styles.formLabel}>Student Rate (₱)</label><input name="student_price" type="number" min="0" step="0.01" value={draft.student_price} onChange={updateDraft} className={styles.formInput} /></div>
                             </div>
                             <div className="mb-3"><label className={styles.formLabel}>Description</label><textarea name="description" value={draft.description || ""} onChange={updateDraft} className={styles.formInput} rows="3" /></div>
+                            <div className="mb-3"><label className={styles.formLabel}>Perks (one per line, up to 12)</label><textarea name="perks" value={(draft.perks || []).join("\n")} onChange={updateDraft} className={styles.formInput} rows="4" maxLength={1920} /></div>
                             <div className="d-flex gap-4 mb-4"><label className={styles.checkboxLabel}><input name="account_eligible" type="checkbox" checked={draft.account_eligible} onChange={updateDraft} /> Account eligible</label><label className={styles.checkboxLabel}><input name="active" type="checkbox" checked={draft.active} onChange={updateDraft} /> Active</label></div>
                             <div className={styles.modalFooter}><button type="button" className={styles.btnCancel} onClick={() => { setShowAddModal(false); setShowEditModal(false); }}>Cancel</button><button disabled={saving} type="submit" className={styles.btnPrimaryModal}>{saving ? "Saving..." : "Save Changes"}</button></div>
                         </form>

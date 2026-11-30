@@ -53,6 +53,9 @@ export default function ClerkPayments() {
     const mode = isWalkIn ? "walkin" : "member";
     const [plans, setPlans] = useState({});
     const [members, setMembers] = useState([]);
+    const [coaches, setCoaches] = useState([]);
+    const [coachesLoading, setCoachesLoading] = useState(true);
+    const [coachesError, setCoachesError] = useState("");
     const [transactions, setTransactions] = useState([]);
     const [selectedTransactionId, setSelectedTransactionId] = useState("");
     const [receiptHtml, setReceiptHtml] = useState("");
@@ -61,6 +64,7 @@ export default function ClerkPayments() {
     const [stats, setStats] = useState(null);
     const [drawer, setDrawer] = useState(null);
     const [selectedPlan, setSelectedPlan] = useState("");
+    const [coachId, setCoachId] = useState("");
     const [selectedMemberId, setSelectedMemberId] = useState("");
     const [memberSearch, setMemberSearch] = useState("");
     const [guestPhone, setGuestPhone] = useState("");
@@ -70,6 +74,10 @@ export default function ClerkPayments() {
     const [promoResult, setPromoResult] = useState(null);
     const [promoLoading, setPromoLoading] = useState(false);
     const [promoError, setPromoError] = useState("");
+    const [priceQuote, setPriceQuote] = useState(null);
+    const [priceQuoteLoading, setPriceQuoteLoading] = useState(false);
+    const [priceQuoteError, setPriceQuoteError] = useState("");
+    const [priceQuoteRetry, setPriceQuoteRetry] = useState(0);
     const [isStudent, setIsStudent] = useState(false);
     const [studentIdChecked, setStudentIdChecked] = useState(false);
     const [checkInNow, setCheckInNow] = useState(true);
@@ -127,6 +135,20 @@ export default function ClerkPayments() {
             })
             .catch((err) => { setError(err.message); setLoading(false); });
     }, []);
+    const loadCoaches = useCallback(async () => {
+        setCoachesError("");
+        try {
+            const rows = await api("/clerk/coaches");
+            setCoaches(rows);
+        } catch (err) {
+            setCoachesError(err.message);
+        } finally {
+            setCoachesLoading(false);
+        }
+    }, []);
+    useEffect(() => {
+        loadCoaches();
+    }, [loadCoaches]);
     useEffect(() => {
         setStats(dashboard);
         setDrawer(cashDrawer);
@@ -134,6 +156,7 @@ export default function ClerkPayments() {
 
     useEffect(() => {
         setSelectedPlan("");
+        setCoachId("");
         setSelectedMemberId("");
         setMemberSearch("");
         if (pendingPayment) return undefined;
@@ -175,8 +198,43 @@ export default function ClerkPayments() {
         : [];
     const activePlan = plans[isWalkIn ? "session" : selectedPlan];
     const basePrice = activePlan ? Number(isStudent && activePlan.student_price != null ? activePlan.student_price : activePlan.price) : 0;
-    const promoMatches = promoResult?.code === promoCode.trim().toUpperCase() && promoResult?.planCode === activePlan?.code && promoResult?.isStudent === isStudent;
-    const currentPrice = promoMatches ? Number(promoResult.total) : basePrice;
+    const promoMatches = promoResult?.code === promoCode.trim().toUpperCase() && promoResult?.planCode === activePlan?.code && promoResult?.isStudent === isStudent && promoResult?.coachId === coachId;
+    const selectedCoach = coaches.find((coach) => coach.id === coachId) || null;
+    const coachAddonAmount = Number(selectedCoach?.addon_amount || 0);
+    useEffect(() => {
+        if (!activePlan) {
+            setPriceQuote(null);
+            setPriceQuoteLoading(false);
+            setPriceQuoteError("");
+            return undefined;
+        }
+        let current = true;
+        const quotePromo = promoMatches ? promoCode.trim() : null;
+        setPriceQuoteLoading(true);
+        setPriceQuoteError("");
+        const timer = window.setTimeout(async () => {
+            try {
+                const quote = await api("/clerk/payments/quote", {
+                    method: "POST",
+                    body: { plan_code: activePlan.code, is_student: isStudent, coach_id: coachId || null, promo_code: quotePromo },
+                });
+                if (current) setPriceQuote({ ...quote, planCode: activePlan.code, isStudent, coachId, promoCode: quotePromo });
+            } catch (err) {
+                if (current) {
+                    setPriceQuote(null);
+                    setPriceQuoteError(err.message);
+                }
+            } finally {
+                if (current) setPriceQuoteLoading(false);
+            }
+        }, 200);
+        return () => {
+            current = false;
+            window.clearTimeout(timer);
+        };
+    }, [activePlan, coachId, isStudent, priceQuoteRetry, promoCode, promoMatches]);
+    const quoteMatches = priceQuote?.planCode === activePlan?.code && priceQuote?.isStudent === isStudent && priceQuote?.coachId === coachId && priceQuote?.promoCode === (promoMatches ? promoCode.trim() : null);
+    const currentPrice = quoteMatches ? Number(priceQuote.total) : promoMatches ? Number(promoResult.total) : basePrice + coachAddonAmount;
     const change = Math.max(0, Number(cashTendered || 0) - currentPrice);
     const selectedTransaction = transactions.find((item) => item.id === selectedTransactionId);
     useEffect(() => {
@@ -203,9 +261,9 @@ export default function ClerkPayments() {
         try {
             const result = await api("/clerk/promos/validate", {
                 method: "POST",
-                body: { code, plan_code: activePlan.code, is_student: isStudent },
+                body: { code, plan_code: activePlan.code, is_student: isStudent, coach_id: coachId || null },
             });
-            setPromoResult({ ...result, code, planCode: activePlan.code, isStudent });
+            setPromoResult({ ...result, code, planCode: activePlan.code, isStudent, coachId });
         } catch (err) {
             setPromoResult(null);
             setPromoError(err.message);
@@ -214,7 +272,7 @@ export default function ClerkPayments() {
         }
     };
     const completeCustomer = isWalkIn ? memberSearch.trim().length >= 2 && guestPhone.trim().length >= 11 : Boolean(selectedMember);
-    const canSubmit = !pendingPayment && completeCustomer && Boolean(activePlan) && (!promoCode.trim() || promoMatches) && (paymentMethod === "qrph" || Number(cashTendered) >= currentPrice);
+    const canSubmit = !pendingPayment && completeCustomer && Boolean(activePlan) && quoteMatches && !priceQuoteLoading && !priceQuoteError && (!promoCode.trim() || promoMatches) && (paymentMethod === "qrph" || Number(cashTendered) >= currentPrice);
 
     const setFieldError = (field, message) => setFieldErrors((current) => ({ ...current, [field]: message }));
     const validateWalkIn = () => {
@@ -276,7 +334,7 @@ export default function ClerkPayments() {
                 phone: isWalkIn ? guestPhone.trim() : undefined, guest_phone: isWalkIn ? guestPhone.trim() : undefined,
                 email: isWalkIn ? guestEmail.trim() : undefined, guest_email: isWalkIn ? guestEmail.trim() : undefined,
                 notes: isWalkIn ? guestNotes.trim() : undefined, is_student: isStudent, check_in_now: checkInNow,
-                payment_method: paymentMethod, promo_code: promoCode || null, cash_tendered: paymentMethod === "cash" ? Number(cashTendered) : undefined, send_receipt: sendReceipt,
+                payment_method: paymentMethod, promo_code: promoCode || null, coach_id: coachId || null, cash_tendered: paymentMethod === "cash" ? Number(cashTendered) : undefined, send_receipt: sendReceipt,
             };
             const endpoint = isWalkIn ? `/clerk/walkins/${paymentMethod}` : "/clerk/memberships";
             const result = await api(endpoint, { method: "POST", body });
@@ -307,7 +365,7 @@ export default function ClerkPayments() {
                 phone: validation.values.phone, guest_phone: validation.values.phone, email: validation.values.email || undefined,
                 guest_email: validation.values.email || undefined, notes: validation.values.notes || undefined,
                 is_student: validation.values.is_student, student_id_checked: validation.values.student_id_checked,
-                check_in_now: checkInNow, payment_method: paymentMethod, promo_code: validation.values.promo_code,
+                check_in_now: checkInNow, payment_method: paymentMethod, promo_code: validation.values.promo_code, coach_id: coachId || null,
                 cash_tendered: paymentMethod === "cash" ? Number(cashTendered) : undefined, send_receipt: sendReceipt,
             };
             const result = await api(`/clerk/walkins/${paymentMethod}`, { method: "POST", body });
@@ -405,16 +463,28 @@ export default function ClerkPayments() {
                 <StepCard number={isWalkIn ? "2" : "2"} title="Plan" hint={isWalkIn ? "A day pass is valid today until 11:59 PM." : "Choose the plan to add to this member."} complete={Boolean(activePlan)}>
                     <div className={styles.planList}>{Object.entries(plans).filter(([code]) => isWalkIn ? code === "session" : code !== "session").map(([code, plan]) => <PlanCard key={code} plan={plan} selected={selectedPlan === code || (isWalkIn && code === "session")} student={isStudent} onSelect={() => { setSelectedPlan(code); setPromoResult(null); setPromoError(""); }} />)}</div><label>Promo code optional<div className={styles.promoControls}><input className={styles.input} value={promoCode} onChange={(event) => { setPromoCode(event.target.value.toUpperCase()); setPromoResult(null); setPromoError(""); }} placeholder="Enter code" /><button type="button" className={styles.validatePromoButton} onClick={validatePromo} disabled={promoLoading || !promoCode.trim() || !activePlan}>{promoLoading ? "Checking..." : "Validate"}</button></div>{promoError && <small className={styles.fieldError}>{promoError}</small>}{promoMatches && <small className={styles.promoSuccess}>Promo applied: {money(promoResult.discount)} off</small>}</label>
                 </StepCard>
-                {!isWalkIn && <StepCard number="3" title="Coach" hint="Optional coaching add-on." complete><p className={styles.muted}>No coach selected. You can continue without an add-on.</p></StepCard>}
+                <StepCard number="3" title="Coach" hint="Optional coaching add-on." complete>
+                    {isWalkIn ? coachesLoading
+                        ? <p className={styles.muted}>Loading coaches...</p>
+                        : coachesError
+                            ? <InlineError error={coachesError} onRetry={loadCoaches} />
+                            : <label>Coach optional<select className={styles.select} value={coachId} onChange={(event) => { setCoachId(event.target.value); setPromoResult(null); }}>
+                                <option value="">No coach</option>
+                                {coaches.map((coach) => <option key={coach.id} value={coach.id}>{coach.display_name} · {money(coach.addon_amount)}</option>)}
+                            </select>{coaches.length === 0 && <small className={styles.muted}>No active coaches yet. You can continue without an add-on.</small>}</label>
+                        : <p className={styles.muted}>No coach selected. You can continue without an add-on.</p>}
+                </StepCard>
             </div>
 
             <aside className={styles.summaryCard}>
                 <div className={styles.cardHeading}><div><span className={styles.eyebrow}>CHECKOUT</span><h2>Summary &amp; Payment</h2></div><span className={styles.neutralBadge}>{paymentMethod === "cash" ? "Cash" : "QR Ph"}</span></div>
-                <div className={styles.summaryLines}><div><span>{activePlan?.name || "No plan selected"}</span><strong>{activePlan ? money(basePrice) : "—"}</strong></div>{promoMatches && <div><span>Promo discount</span><strong>-{money(promoResult.discount)}</strong></div>}</div>
-                <div className={styles.totalLine}><span>Total payable</span><strong>{money(currentPrice)}</strong></div>
+                <div className={styles.summaryLines}><div><span>{activePlan?.name || "No plan selected"}</span><strong>{activePlan ? money(basePrice) : "—"}</strong></div>{promoMatches && <div><span>Promo discount</span><strong>-{money(promoResult.discount)}</strong></div>}{isWalkIn && selectedCoach && <div><span>{selectedCoach.display_name} add-on</span><strong>{money(coachAddonAmount)}</strong></div>}</div>
+                {priceQuoteLoading && <p className={styles.muted}>Updating total...</p>}
+                {priceQuoteError && <InlineError error={priceQuoteError} onRetry={() => setPriceQuoteRetry((value) => value + 1)} />}
+                <div className={styles.totalLine}><span>Total payable</span><strong>{quoteMatches ? money(currentPrice) : "—"}</strong></div>
                 <p className={styles.infoLine}><i className="fa-regular fa-calendar"></i>{isWalkIn ? "Valid today until 11:59 PM" : "Starts today or after the current plan ends"}</p>
                 <div className={styles.paymentMethods}><button type="button" className={paymentMethod === "cash" ? styles.methodActive : ""} onClick={() => setPaymentMethod("cash")}><i className="fa-solid fa-money-bill"></i> Cash</button><button type="button" className={paymentMethod === "qrph" ? styles.methodActive : ""} onClick={() => setPaymentMethod("qrph")}><i className="fa-solid fa-qrcode"></i> QR Ph</button></div>
-                {paymentMethod === "cash" && <div className={styles.cashGrid}><label>Cash tendered<input className={styles.input} value={cashTendered} onChange={(event) => setCashTendered(sanitizeDecimal(event.target.value))} type="number" inputMode="decimal" step="0.01" min="0" placeholder="₱ 0.00" /></label><div><span>Change</span><strong className={change >= 0 && Number(cashTendered) >= currentPrice ? styles.change : styles.changeMuted}>{money(change)}</strong></div></div>}
+                {paymentMethod === "cash" && <div className={styles.cashGrid}><label>Cash tendered<input className={styles.input} value={cashTendered} onChange={(event) => setCashTendered(sanitizeDecimal(event.target.value))} type="number" inputMode="decimal" step="0.01" min="0" placeholder="₱ 0.00" /></label><div><span>Change</span><strong className={change >= 0 && quoteMatches && Number(cashTendered) >= currentPrice ? styles.change : styles.changeMuted}>{quoteMatches ? money(change) : "—"}</strong></div></div>}
                 {paymentMethod === "cash" && <div className={styles.quickAmounts}>{[currentPrice, 500, 1000].filter((amount, index, list) => amount > 0 && list.indexOf(amount) === index).map((amount) => <button type="button" key={amount} onClick={() => setCashTendered(String(amount))}>{money(amount)}</button>)}</div>}
                 <label className={styles.receiptCheck}><input type="checkbox" checked={sendReceipt} onChange={(event) => setSendReceipt(event.target.checked)} /> Send receipt {isWalkIn ? guestEmail || "when an email is provided" : selectedMember?.email || "to member email"}</label>
                 {validationMessage && <InlineError error={validationMessage} />}

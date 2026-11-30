@@ -1,9 +1,14 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
-import { checkinQrExpiry, createCheckinToken } from '../lib/checkinQr.js';
+import {
+  checkinQrExpiry, checkinQrStatus, createCheckinToken, decryptSavedCheckinToken,
+  encryptSavedCheckinToken,
+} from '../lib/checkinQr.js';
 import { qrPaymentResponse } from '../lib/qrPayment.js';
 import { paymentMethodError } from '../lib/paymentModes.js';
 import { addDays } from '../lib/time.js';
+import { evaluateCheckinEligibility } from '../lib/checkinEligibility.js';
+import { getCoachAddonAmount } from '../lib/coachPricing.js';
 import { supabaseAdmin } from '../config/supabase.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { createMembershipAndPayment, expirePendingQrPayments, nextReceiptNumber, queueReceiptEmail, startClerkPayment } from '../services/membership.js';
@@ -86,12 +91,27 @@ const findExistingMember = async ({ email, phone, username }) => {
 
 const getCoach = async (coachId) => {
   if (!coachId) return null;
-  const { data, error } = await supabaseAdmin.from('coaches').select('*').eq('id', coachId).eq('active', true).single();
+  const { data, error } = await supabaseAdmin.from('coaches')
+    .select('id, display_name, addon_amount, external_contact_url, notes')
+    .eq('id', coachId).eq('active', true).single();
   if (error || !data) throw new Error('The selected coach is unavailable.');
   return data;
 };
 
-const createWalkInPayment = async ({ plan, guestName, guestPhone, guestEmail, isStudent, notes, amount, grossAmount, discount, promoId, method, cashTendered, checkInNow, actorId }) => {
+const publicCheckinBase = () => {
+  const configured = process.env.PUBLIC_APP_URL;
+  if (!configured) return null;
+  try {
+    const url = new URL(configured);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) return null;
+    if (['localhost', '127.0.0.1', '::1'].includes(url.hostname)) return null;
+    return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return null;
+  }
+};
+
+const createWalkInPayment = async ({ plan, guestName, guestPhone, guestEmail, isStudent, notes, amount, grossAmount, discount, promoId, coachId, coachAddonAmount, method, cashTendered, checkInNow, actorId }) => {
   const phone = normalizePhone(guestPhone);
   const email = normalizeEmail(guestEmail);
   const customerQuery = phone
@@ -124,6 +144,8 @@ const createWalkInPayment = async ({ plan, guestName, guestPhone, guestEmail, is
     gross_amount: Number(grossAmount ?? amount),
     discount: Number(discount || 0),
     promo_id: promoId || null,
+    coach_id: coachId || null,
+    coach_addon_amount: Number(coachAddonAmount || 0),
     method,
     status: 'paid',
     received_by: actorId,
@@ -267,11 +289,11 @@ router.post('/clerk/payments/quote', async (req, res, next) => {
   try {
     const { plan_code, is_student = false, promo_code = null, coach_id = null } = req.body || {};
     if (!plan_code) return res.status(400).json({ error: 'A payment plan is required.' });
-    const plan = await getPlan(plan_code);
+    const plan = await getPlan(plan_code, { allowSession: plan_code === 'session' });
     const coach = await getCoach(coach_id);
     const promo = await getPromo(promo_code, plan.id);
     const pricing = priceFor(plan, Boolean(is_student), promo);
-    const coachAddonAmount = Number(coach?.addon_amount || coach?.monthly_price || 0);
+    const coachAddonAmount = getCoachAddonAmount(coach);
     const studentDiscount = Boolean(is_student) && plan.student_price !== null
       ? Math.max(0, Number(plan.price) - Number(plan.student_price))
       : 0;
@@ -281,19 +303,24 @@ router.post('/clerk/payments/quote', async (req, res, next) => {
 
 router.post('/clerk/promos/validate', async (req, res, next) => {
   try {
-    const { code, plan_code, is_student = false } = req.body || {};
+    const { code, plan_code, is_student = false, coach_id = null } = req.body || {};
     if (!String(code || '').trim() || !plan_code) return res.status(422).json({ error: 'Promo code and plan are required.' });
-    const plan = await getPlan(plan_code);
+    const plan = await getPlan(plan_code, { allowSession: plan_code === 'session' });
     const promo = await getPromo(code, plan.id);
     if (!promo) return res.status(422).json({ error: 'This promo code is invalid or expired.' });
+    const coach = await getCoach(coach_id);
     const pricing = priceFor(plan, Boolean(is_student), promo);
-    res.json({ code: promo.code, discount: pricing.discount, total: pricing.amount });
+    const coachAddonAmount = getCoachAddonAmount(coach);
+    res.json({ code: promo.code, discount: pricing.discount, coachAddonAmount, total: pricing.amount + coachAddonAmount });
   } catch (error) { next(error); }
 });
 
 router.get('/clerk/coaches', async (_req, res, next) => {
   try {
-    const { data, error } = await supabaseAdmin.from('coaches').select('*').eq('active', true).order('display_name');
+    const fields = _req.query.details === 'true'
+      ? 'id, display_name, addon_amount, external_contact_url, notes'
+      : 'id, display_name, addon_amount';
+    const { data, error } = await supabaseAdmin.from('coaches').select(fields).eq('active', true).order('display_name');
     if (error) return next(error);
     res.json(data);
   } catch (error) { next(error); }
@@ -501,17 +528,21 @@ router.post('/clerk/walkins/cash', async (req, res, next) => {
     const validation = validateWalkInCustomer(body, { plan });
     if (!validation.valid) return res.status(422).json(walkInValidationResponse(validation.errors));
     const promo = await getPromo(body.promo_code || null, plan.id);
+    const coach = await getCoach(body.coach_id);
+    const coachAddonAmount = getCoachAddonAmount(coach);
     const pricing = priceFor(plan, Boolean(body.is_student), promo);
+    const total = pricing.amount + coachAddonAmount;
     const tendered = Number(body.cash_tendered);
-    if (!Number.isFinite(tendered) || tendered < pricing.amount) return res.status(422).json({ error: 'Cash tendered must cover the total amount due.' });
+    if (!Number.isFinite(tendered) || tendered < total) return res.status(422).json({ error: 'Cash tendered must cover the total amount due.' });
     const result = await createWalkInPayment({
       plan, guestName: validation.values.full_name, guestPhone: validation.values.phone, guestEmail: validation.values.email,
-      isStudent: validation.values.is_student, notes: validation.values.notes, amount: pricing.amount, grossAmount: pricing.gross,
+      isStudent: validation.values.is_student, notes: validation.values.notes, amount: total, grossAmount: pricing.gross + coachAddonAmount,
+      coachId: coach?.id, coachAddonAmount,
       discount: pricing.discount, promoId: promo?.id, method: 'cash', cashTendered: tendered,
       checkInNow: body.check_in_now !== false, actorId: req.user.id,
     });
     await auditPayment(req.user.id, 'walkin_payment_created', result.payment.id, { method: 'cash', walk_in_visit_id: result.visit.id });
-    res.status(201).json({ ...result, change: Math.round((tendered - pricing.amount) * 100) / 100, receipt_number: result.payment.receipt_number });
+    res.status(201).json({ ...result, change: Math.round((tendered - total) * 100) / 100, receipt_number: result.payment.receipt_number });
   } catch (error) { next(error); }
 });
 
@@ -524,20 +555,27 @@ router.post('/clerk/walkins/qrph', async (req, res, next) => {
     const plan = await getWalkInPlan();
     const validation = validateWalkInCustomer(body, { plan });
     if (!validation.valid) return res.status(422).json(walkInValidationResponse(validation.errors));
+    const coach = await getCoach(body.coach_id);
+    const coachAddonAmount = getCoachAddonAmount(coach);
+    const promo = await getPromo(body.promo_code || null, plan.id);
     const { full_name, phone, email } = validation.values;
-    const pricing = priceFor(plan, Boolean(body.is_student), null);
+    const pricing = priceFor(plan, Boolean(body.is_student), promo);
+    const total = pricing.amount + coachAddonAmount;
     const { data, error } = await supabaseAdmin.from('registration_intents').insert({
       kind: 'walkin', email_normalized: email || `${phone}@walkin.invalid`, phone_normalized: phone,
-      plan_id: plan.id, is_student: Boolean(body.is_student), amount_total: pricing.amount, method: 'qrph',
-      form_encrypted: encryptFormForIntent({ ...body, full_name, phone, email }),
+      plan_id: plan.id, coach_id: coach?.id || null, is_student: Boolean(body.is_student), amount_total: total, method: 'qrph',
+      form_encrypted: encryptFormForIntent({
+        ...body, full_name, phone, email, coach_id: coach?.id || null,
+        promo_id: promo?.id || null, discount: pricing.discount, gross_amount: pricing.gross,
+      }),
       expires_at: new Date(Date.now() + 300000).toISOString(), created_by: req.user.id,
     }).select().single();
     if (error) return next(error);
     intent = data;
-    const qr = await createQrphPayment({ payment: intent, amount: pricing.amount, description: `FITMETRICS day pass - ${plan.name}`, metadata: { walkin_intent_id: intent.id }, expirySeconds: 300 });
+    const qr = await createQrphPayment({ payment: intent, amount: total, description: `FITMETRICS day pass - ${plan.name}`, metadata: { walkin_intent_id: intent.id }, expirySeconds: 300 });
     const updated = await supabaseAdmin.from('registration_intents').update({ provider_intent_id: qr.intentId, expires_at: qr.expiresAt }).eq('id', intent.id).select().single();
     if (updated.error) throw updated.error;
-    res.status(201).json(qrPaymentResponse({ paymentId: intent.id, qrImageUrl: qr.imageUrl, expiresAt: qr.expiresAt, amountTotal: pricing.amount, simulationEnabled: process.env.NODE_ENV !== 'production' && process.env.ALLOW_PAYMENT_SIMULATION === 'true' }));
+    res.status(201).json(qrPaymentResponse({ paymentId: intent.id, qrImageUrl: qr.imageUrl, expiresAt: qr.expiresAt, amountTotal: total, simulationEnabled: process.env.NODE_ENV !== 'production' && process.env.ALLOW_PAYMENT_SIMULATION === 'true' }));
   } catch (error) {
     if (intent?.id) await supabaseAdmin.from('registration_intents').delete().eq('id', intent.id);
     next(error);
@@ -806,10 +844,10 @@ router.post('/clerk/register/cash', async (req, res, next) => {
     const plan = await getPlan(body.plan_code);
     const coach = await getCoach(body.coach_id);
     const pricing = priceFor(plan, Boolean(body.is_student), null);
-    const coachAmount = Number(coach?.addon_amount || coach?.monthly_price || 0);
+    const coachAmount = getCoachAddonAmount(coach);
     const total = pricing.amount + coachAmount;
     if (Number(body.cash_tendered) < total) return res.status(422).json({ errors: [{ field: 'cash_tendered', message: 'Cash tendered must cover the total amount due.' }] });
-    const result = await completeRegistration({ form: body, plan, coach, amount: pricing.amount + coachAmount, grossAmount: pricing.gross + coachAmount, discount: pricing.discount, actorId: req.user.id, method: 'cash', cashTendered: Number(body.cash_tendered), sendReceipt: body.send_receipt !== false });
+    const result = await completeRegistration({ form: body, plan, coach, amount: pricing.amount, grossAmount: pricing.gross, discount: pricing.discount, actorId: req.user.id, method: 'cash', cashTendered: Number(body.cash_tendered), sendReceipt: body.send_receipt !== false });
     await auditPayment(req.user.id, 'registration_completed', result.payment.id, { method: 'cash' });
     res.status(201).json({ ...result, receipt_number: result.payment.receipt_number });
   } catch (error) { next(error); }
@@ -829,7 +867,7 @@ router.post('/clerk/register/qrph', async (req, res, next) => {
     const plan = await getPlan(body.plan_code);
     const coach = await getCoach(body.coach_id);
     const pricing = priceFor(plan, Boolean(body.is_student), null);
-    const coachAmount = Number(coach?.addon_amount || coach?.monthly_price || 0);
+    const coachAmount = getCoachAddonAmount(coach);
     const total = pricing.amount + coachAmount;
     const { data, error } = await supabaseAdmin.from('registration_intents').insert({
       email_normalized: normalizeEmail(body.email), phone_normalized: normalizePhone(body.phone), plan_id: plan.id,
@@ -909,7 +947,7 @@ router.post('/clerk/memberships', async (req, res, next) => {
     const coach = await getCoach(coach_id);
     const promo = await getPromo(promo_code, plan.id);
     const pricing = priceFor(plan, Boolean(req.body?.is_student), promo);
-    const coachAddonAmount = Number(coach?.addon_amount || coach?.monthly_price || 0);
+    const coachAddonAmount = getCoachAddonAmount(coach);
     const total = pricing.amount + coachAddonAmount;
     if (payment_method === 'cash' && (!Number.isFinite(Number(cash_tendered)) || Number(cash_tendered) < total)) {
       return res.status(422).json({ error: 'Cash tendered must cover the total amount due.' });
@@ -1006,16 +1044,39 @@ router.post('/clerk/attendance', async (req, res, next) => {
           .filter((member, index, rows) => rows.findIndex((item) => item.id === member.id) === index)
           .slice(0, 8);
         const ids = members.map((member) => member.id);
-        const states = await getMembershipState(ids);
+        const now = new Date();
+        const currentDate = today(now);
+        const [states, sameDayResult, openResult] = await Promise.all([
+          getMembershipState(ids),
+          ids.length
+            ? supabaseAdmin.from('attendance').select('member_id, check_out_at, status')
+              .in('member_id', ids).neq('status', 'cancelled')
+              .gte('check_in_at', dayStart(now)).lt('check_in_at', nextDayStart(now))
+            : { data: [], error: null },
+          ids.length
+            ? supabaseAdmin.from('attendance').select('member_id, check_out_at, status')
+              .in('member_id', ids).eq('status', 'open').is('check_out_at', null)
+            : { data: [], error: null },
+        ]);
+        if (sameDayResult.error) return next(sameDayResult.error);
+        if (openResult.error) return next(openResult.error);
+        const attendanceByMember = new Map(ids.map((id) => [id, []]));
+        for (const row of [...(openResult.data || []), ...(sameDayResult.data || [])]) {
+          attendanceByMember.get(row.member_id)?.push(row);
+        }
         return res.json((members || []).map((member) => {
           const state = states.get(member.id) || { current: null, queued: [], last_expired: null };
           const membership = state.current || state.queued[0] || state.last_expired;
-          const status = member.status === 'suspended' ? 'suspended'
-            : state.current ? (new Date(`${state.current.end_date}T00:00:00+08:00`) - new Date()) < 7 * 86400000 ? 'expiring' : 'active'
-              : state.queued[0] ? 'no_plan' : state.last_expired ? 'expired' : 'no_plan';
+          const eligibility = evaluateCheckinEligibility({
+            member,
+            memberships: [state.current, ...state.queued, state.last_expired].filter(Boolean),
+            attendance: attendanceByMember.get(member.id) || [],
+            currentDate,
+          });
           return {
             id: member.id, full_name: member.full_name, member_code: member.member_details?.member_code || null,
-            status, plan_name: membership?.membership_plans?.name || null, valid_until: membership?.end_date || null,
+            status: eligibility.status, checkin_eligible: eligibility.eligible, checkin_reason: eligibility.reason,
+            plan_name: membership?.membership_plans?.name || null, valid_until: membership?.end_date || null,
             email: member.email, phone: member.phone,
           };
         }));
@@ -1112,9 +1173,30 @@ router.post('/clerk/attendance', async (req, res, next) => {
 
     router.get('/clerk/attendance/qr-codes', async (_req, res, next) => {
       try {
-        const { data, error } = await supabaseAdmin.from('checkin_qr_codes').select('id, label, expires_at, revoked_at, created_at, last_used_at, scan_count').order('created_at', { ascending: false });
+        const { data, error } = await supabaseAdmin.from('checkin_qr_codes')
+          .select('id, label, token_enc, expires_at, revoked_at, created_at, last_used_at, scan_count')
+          .order('created_at', { ascending: false });
         if (error) return next(error);
-        return res.json(data || []);
+        const base = publicCheckinBase();
+        const secret = process.env.CHECKIN_CONFIRM_SECRET;
+        const ready = Boolean(base && secret);
+        const codes = (data || []).map((code) => {
+          const token = ready && code.token_enc ? decryptSavedCheckinToken(code.token_enc, secret) : null;
+          return {
+            id: code.id,
+            label: code.label,
+            expires_at: code.expires_at,
+            revoked_at: code.revoked_at,
+            created_at: code.created_at,
+            last_used_at: code.last_used_at,
+            scan_count: code.scan_count,
+            status: checkinQrStatus(code),
+            token_saved: Boolean(code.token_enc),
+            token_available: Boolean(token),
+            ...(token ? { url: `${base}/check-in?t=${encodeURIComponent(token)}` } : {}),
+          };
+        });
+        return res.json({ codes, phone_checkin_ready: ready });
       } catch (error) { return next(error); }
     });
 
@@ -1123,28 +1205,52 @@ router.post('/clerk/attendance', async (req, res, next) => {
         const label = String(req.body?.label || '').trim();
         const validFor = String(req.body?.valid_for || 'until_revoked');
         if (!label || label.length > 80 || !['day', '7d', '30d', 'until_revoked'].includes(validFor)) return res.status(422).json({ error: 'Enter a label and valid QR duration.' });
-        const base = process.env.PUBLIC_APP_URL;
-        if (!base || /^https?:\/\/(localhost|127\.0\.0\.1)(?::\d+)?$/i.test(base)) {
-          return res.status(503).json({ error: 'Public app URL is not configured for phone check-in QR codes.' });
-        }
+        const base = publicCheckinBase();
         const secret = process.env.CHECKIN_CONFIRM_SECRET;
-        if (!secret) return res.status(503).json({ error: 'Check-in QR security is not configured.' });
+        if (!base || !secret) return res.status(503).json({ error: "Phone check-in isn't set up yet. Ask the admin to finish setup." });
         const token = crypto.randomBytes(32).toString('base64url');
         const expires = validFor === 'until_revoked' ? null
           : validFor === 'day' ? nextDayStart()
             : new Date(Date.now() + ({ '7d': 604800000, '30d': 2592000000 }[validFor])).toISOString();
-        const { data, error } = await supabaseAdmin.from('checkin_qr_codes').insert({ label, token_hash: crypto.createHash('sha256').update(`${secret}:${token}`).digest('hex'), expires_at: expires, created_by: req.user.id }).select('id, label, expires_at, created_at').single();
+        const { data, error } = await supabaseAdmin.from('checkin_qr_codes').insert({
+          label,
+          token_hash: crypto.createHash('sha256').update(`${secret}:${token}`).digest('hex'),
+          token_enc: encryptSavedCheckinToken(token, secret),
+          expires_at: expires,
+          created_by: req.user.id,
+        }).select('id, label, expires_at, created_at').single();
         if (error) return next(error);
-        await supabaseAdmin.from('audit_log').insert({ actor_id: req.user.id, action: 'attendance_qr_created', entity_type: 'checkin_qr_code', entity_id: data.id, details: { label, valid_for: validFor } });
-        return res.status(201).json({ ...data, token, url: `${base}/check-in?t=${encodeURIComponent(token)}` });
+        const { error: auditError } = await supabaseAdmin.from('audit_log').insert({
+          actor_id: req.user.id, action: 'attendance_qr_created', entity_type: 'checkin_qr_code',
+          entity_id: data.id, details: { label, valid_for: validFor },
+        });
+        if (auditError) return next(auditError);
+        return res.status(201).json({
+          ...data, token, token_available: true, status: 'active',
+          url: `${base}/check-in?t=${encodeURIComponent(token)}`,
+        });
       } catch (error) { return next(error); }
     });
 
     router.post('/clerk/attendance/qr-codes/:id/revoke', async (req, res, next) => {
       try {
-        const { data, error } = await supabaseAdmin.from('checkin_qr_codes').update({ revoked_at: new Date().toISOString() }).eq('id', req.params.id).is('revoked_at', null).select('id').single();
-        if (error) return res.status(404).json({ error: 'QR code not found or already revoked.' });
-        await supabaseAdmin.from('audit_log').insert({ actor_id: req.user.id, action: 'attendance_qr_revoked', entity_type: 'checkin_qr_code', entity_id: data.id, details: {} });
+        if (!MEMBER_ID_PATTERN.test(req.params.id)) return res.status(400).json({ error: 'Select a valid QR code.' });
+        const { data: current, error: findError } = await supabaseAdmin.from('checkin_qr_codes')
+          .select('id, expires_at, revoked_at').eq('id', req.params.id).maybeSingle();
+        if (findError) return next(findError);
+        if (!current) return res.status(404).json({ error: 'QR code not found.' });
+        if (checkinQrStatus(current) !== 'active') return res.status(409).json({ error: 'Only active QR codes can be revoked.' });
+        let update = supabaseAdmin.from('checkin_qr_codes').update({ revoked_at: new Date().toISOString() })
+          .eq('id', req.params.id).is('revoked_at', null);
+        update = current.expires_at ? update.gt('expires_at', new Date().toISOString()) : update.is('expires_at', null);
+        const { data, error } = await update.select('id').maybeSingle();
+        if (error) return next(error);
+        if (!data) return res.status(409).json({ error: 'This QR code is no longer active.' });
+        const { error: auditError } = await supabaseAdmin.from('audit_log').insert({
+          actor_id: req.user.id, action: 'attendance_qr_revoked', entity_type: 'checkin_qr_code',
+          entity_id: data.id, details: {},
+        });
+        if (auditError) return next(auditError);
         return res.json({ revoked: true });
       } catch (error) { return next(error); }
     });

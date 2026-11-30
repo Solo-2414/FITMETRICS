@@ -31,3 +31,11 @@ export const formatDurationMinutes = (value) => {
     if (hourText && minuteText) return `${hourText} and ${minuteText}`;
     return hourText || minuteText || "0 min";
 };
+
+export const formatMoney = (value) =>
+    new Intl.NumberFormat("en-PH", {
+        style: "currency",
+        currency: "PHP",
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    }).format(Number(value) || 0);

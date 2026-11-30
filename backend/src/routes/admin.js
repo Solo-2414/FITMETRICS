@@ -139,6 +139,36 @@ const range = (query) => {
   return { start, end };
 };
 const reportTypes = new Set(['sales', 'collections', 'attendance', 'members']);
+const COACH_AMOUNT_PATTERN = /^\d{1,10}(?:\.\d{1,2})?$/;
+
+const parseCoachAmount = (value) => {
+  if (!['string', 'number'].includes(typeof value) || !COACH_AMOUNT_PATTERN.test(String(value).trim())) return null;
+  const amount = Number(value);
+  return Number.isFinite(amount) && amount >= 0 ? amount : null;
+};
+
+const parseCoachUrl = (value) => {
+  if (value === undefined || value === null || value === '') return { valid: true, value: null };
+  if (typeof value !== 'string' || value.trim().length > 2048) return { valid: false };
+  try {
+    const url = new URL(value.trim());
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return { valid: false };
+    return { valid: true, value: url.toString() };
+  } catch {
+    return { valid: false };
+  }
+};
+
+const auditCoachChange = async (actorId, action, coach, details) => {
+  const { error } = await supabaseAdmin.from('audit_log').insert({
+    actor_id: actorId,
+    action,
+    entity_type: 'coach',
+    entity_id: coach.id,
+    details,
+  });
+  if (error) throw error;
+};
 const reportShifts = new Set(['all', 'morning', 'evening']);
 const reportTypeNames = {
   sales: 'Monthly Sales Summary',
@@ -716,23 +746,103 @@ router.post('/admin/churn/:memberId/reminder', async (req, res, next) => {
 
     router.post('/admin/coaches', async (req, res, next) => {
       try {
-        const { display_name, addon_amount = 0, external_contact_url = '', active = true } = req.body || {};
-        if (!String(display_name || '').trim() || Number(addon_amount) < 0) return res.status(400).json({ error: 'Coach name and a valid add-on amount are required.' });
-        const { data, error } = await supabaseAdmin.from('coaches').insert({ display_name: String(display_name).trim(), addon_amount: Number(addon_amount), external_contact_url: String(external_contact_url || '').trim() || null, active: Boolean(active) }).select().single();
-        if (error) return res.status(400).json({ error: error.message });
+        const body = req.body;
+        if (!body || typeof body !== 'object' || Array.isArray(body)) return res.status(422).json({ error: 'Enter valid coach details.' });
+        const displayName = typeof body.display_name === 'string' ? body.display_name.trim() : '';
+        const addonAmount = parseCoachAmount(body.addon_amount === undefined ? 0 : body.addon_amount);
+        const externalContact = parseCoachUrl(body.external_contact_url);
+        const roleTitle = typeof body.role_title === 'string' ? body.role_title.trim() : null;
+        const availability = typeof body.availability === 'string' ? body.availability.trim() : null;
+        const specialties = body.specialties == null ? [] : body.specialties;
+        const sessionPrice = body.session_price == null || body.session_price === '' ? null : parseCoachAmount(body.session_price);
+        const active = body.active === undefined ? true : body.active;
+        if (!displayName || displayName.length > 80
+          || addonAmount === null || !externalContact.valid || typeof active !== 'boolean'
+          || (roleTitle && roleTitle.length > 120)
+          || (availability && availability.length > 160)
+          || !Array.isArray(specialties) || specialties.length > 8
+          || specialties.some((item) => typeof item !== 'string' || !item.trim() || item.trim().length > 80)
+          || (body.session_price != null && body.session_price !== '' && sessionPrice === null)) {
+          return res.status(422).json({ error: 'Enter valid coach details: name, non-negative rates, role/availability lengths, and up to 8 specialties.' });
+        }
+        const { data, error } = await supabaseAdmin.from('coaches').insert({
+          display_name: displayName,
+          addon_amount: addonAmount,
+          external_contact_url: externalContact.value,
+          role_title: roleTitle,
+          availability,
+          specialties: specialties.map((item) => item.trim()),
+          session_price: sessionPrice,
+          active,
+        }).select().single();
+        if (error) return next(error);
+        await auditCoachChange(req.user.id, 'coach_created', data, {
+          display_name: data.display_name, addon_amount: data.addon_amount, active: data.active,
+        });
         res.status(201).json(data);
       } catch (error) { next(error); }
     });
 
     router.patch('/admin/coaches/:id', async (req, res, next) => {
       try {
+        const body = req.body;
+        if (!body || typeof body !== 'object' || Array.isArray(body)) return res.status(422).json({ error: 'Enter valid coach details.' });
         const updates = {};
-        if (req.body?.display_name !== undefined) updates.display_name = String(req.body.display_name).trim();
-        if (req.body?.addon_amount !== undefined) updates.addon_amount = Number(req.body.addon_amount);
-        if (req.body?.external_contact_url !== undefined) updates.external_contact_url = String(req.body.external_contact_url || '').trim() || null;
-        if (req.body?.active !== undefined) updates.active = Boolean(req.body.active);
+        if (body.display_name !== undefined) {
+          if (typeof body.display_name !== 'string' || !body.display_name.trim() || body.display_name.trim().length > 80) {
+            return res.status(422).json({ error: 'Coach name must be between 1 and 80 characters.' });
+          }
+          updates.display_name = body.display_name.trim();
+        }
+        if (body.addon_amount !== undefined) {
+          const addonAmount = parseCoachAmount(body.addon_amount);
+          if (addonAmount === null) return res.status(422).json({ error: 'Coach rate must be non-negative with at most two decimal places.' });
+          updates.addon_amount = addonAmount;
+        }
+        if (body.external_contact_url !== undefined) {
+          const externalContact = parseCoachUrl(body.external_contact_url);
+          if (!externalContact.valid) return res.status(422).json({ error: 'Enter a valid contact URL.' });
+          updates.external_contact_url = externalContact.value;
+        }
+        if (body.role_title !== undefined) {
+          if (body.role_title !== null && (typeof body.role_title !== 'string' || body.role_title.trim().length > 120)) {
+            return res.status(422).json({ error: 'Coach role title must be at most 120 characters.' });
+          }
+          updates.role_title = body.role_title == null ? null : body.role_title.trim();
+        }
+        if (body.availability !== undefined) {
+          if (body.availability !== null && (typeof body.availability !== 'string' || body.availability.trim().length > 160)) {
+            return res.status(422).json({ error: 'Coach availability must be at most 160 characters.' });
+          }
+          updates.availability = body.availability == null ? null : body.availability.trim();
+        }
+        if (body.specialties !== undefined) {
+          if (!Array.isArray(body.specialties) || body.specialties.length > 8 || body.specialties.some((item) => typeof item !== 'string' || !item.trim() || item.trim().length > 80)) {
+            return res.status(422).json({ error: 'Specialties must contain at most 8 items of 80 characters each.' });
+          }
+          updates.specialties = body.specialties.map((item) => item.trim());
+        }
+        if (body.session_price !== undefined) {
+          if (body.session_price === null || body.session_price === '') {
+            updates.session_price = null;
+          } else {
+            const sessionPrice = parseCoachAmount(body.session_price);
+            if (sessionPrice === null) return res.status(422).json({ error: 'Session price must be non-negative with at most two decimal places.' });
+            updates.session_price = sessionPrice;
+          }
+        }
+        if (body.active !== undefined) {
+          if (typeof body.active !== 'boolean') return res.status(422).json({ error: 'Coach active status must be true or false.' });
+          updates.active = body.active;
+        }
+        if (!Object.keys(updates).length) return res.status(422).json({ error: 'Choose at least one coach field to update.' });
         const { data, error } = await supabaseAdmin.from('coaches').update(updates).eq('id', req.params.id).select().single();
-        if (error) return res.status(400).json({ error: error.message });
+        if (error) return next(error);
+        const auditedChanges = { ...updates };
+        delete auditedChanges.external_contact_url;
+        await auditCoachChange(req.user.id, 'coach_updated', data, {
+          changes: auditedChanges,
+        });
         res.json(data);
       } catch (error) { next(error); }
     });

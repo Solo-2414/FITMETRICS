@@ -5,6 +5,9 @@ import InlineError from "../../components/ui/InlineError";
 import { api } from "../../lib/api";
 import { useToast } from "../../components/ui/toast/useToast";
 import { SkeletonMemberWorkoutPlan } from "../../components/ui/Skeleton";
+import { useConfirm } from "../../components/ui/toast/useConfirm";
+import useDialogA11y from "../../hooks/useDialogA11y";
+import { exerciseMatchesSplit, exerciseSuggestions, getSplitMuscles } from "../../lib/workoutSplit";
 
 const DAYS = [
     "Sunday",
@@ -391,6 +394,7 @@ const emptyDays = () =>
 
 export default function MemberWorkoutPlans() {
     const toast = useToast();
+    const confirm = useConfirm();
     const today = DAYS[new Date().getDay()];
     const [activeDay, setActiveDay] = useState(today);
     const [showSplitModal, setShowSplitModal] = useState(false);
@@ -411,6 +415,8 @@ export default function MemberWorkoutPlans() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [saving, setSaving] = useState(false);
+    const exerciseDialogRef = useDialogA11y(showExerciseModal, () => setShowExerciseModal(false));
+    const splitDialogRef = useDialogA11y(showSplitModal, () => setShowSplitModal(false));
 
     const updateExerciseNumber = (field) => (event) => {
         const value = event.target.value;
@@ -475,48 +481,96 @@ export default function MemberWorkoutPlans() {
 
     const handleSplitUpdate = (event) => {
         event.preventDefault();
-        setPlan((current) => ({
-            ...(current || {}),
+        const nextPlan = {
+            ...(plan || {}),
             title: TEMPLATES[templateKey].title,
-            days: splitDraft,
-        }));
-        setShowSplitModal(false);
+            days: splitDraft.map((day, index) => ({
+                ...day,
+                day_of_week: index,
+                exercises: (plan?.days?.find((item) => item.day_of_week === index)?.exercises
+                    || day.exercises
+                    || []),
+            })),
+        };
+        setSaving(true);
+        setError("");
+        api("/member/workout-plan", {
+            method: "PUT",
+            body: { title: nextPlan.title, days: nextPlan.days },
+        })
+            .then((result) => {
+                setPlan(result.plan);
+                setShowSplitModal(false);
+                toast.success("Workout split updated.");
+            })
+            .catch((err) => {
+                toast.error(err.message);
+                setError(err.message);
+            })
+            .finally(() => setSaving(false));
     };
 
-    const handleExerciseAdd = (event) => {
+    const handleExerciseAdd = async (event) => {
         event.preventDefault();
-        const sets = Number(exerciseForm.sets);
-        const weight = Number(exerciseForm.weight);
-        const restSeconds = Number(exerciseForm.rest_seconds);
+        const name = exerciseForm.name.trim();
+        const setsText = String(exerciseForm.sets).trim();
+        const weightText = String(exerciseForm.weight).trim();
+        const restText = String(exerciseForm.rest_seconds).trim();
+        const sets = setsText === "" ? null : Number(setsText);
+        const weight = weightText === "" ? null : Number(weightText);
+        const restSeconds = restText === "" ? null : Number(restText);
         const reps = exerciseForm.reps.trim();
-        const validReps =
-            /^\d+(?:\s*-\s*\d+)?$/.test(reps) &&
-            reps
-                .split("-")
-                .every((value) => Number(value.trim()) >= 1);
+        const validReps = reps.length <= 40;
         if (
+            !name ||
+            name.length > 120 ||
             !Number.isInteger(sets) ||
             sets < 1 ||
-            !Number.isFinite(weight) ||
-            weight < 0 ||
-            !Number.isInteger(restSeconds) ||
-            restSeconds < 0 ||
+            sets > 100 ||
+            (weight !== null && (!Number.isFinite(weight) || weight < 0 || weight > 10000)) ||
+            (restSeconds !== null && (!Number.isInteger(restSeconds) || restSeconds < 0 || restSeconds > 3600)) ||
+            reps.length > 40 ||
             !validReps
         ) {
             setExerciseFormError(
-                "Use at least 1 set, non-negative weight and rest values, and reps such as 8-12.",
+                "Enter a name (up to 120 characters), 1–100 whole sets, reps such as 8-12, weight 0–10000, and rest 0–3600 seconds.",
             );
             return;
         }
+        if ((selectedDay.exercises || []).length >= 15) {
+            setExerciseFormError("At most 15 exercises are allowed per day.");
+            return;
+        }
+        if ((selectedDay.exercises || []).some((item) => item.name.trim().toLowerCase() === name.toLowerCase())) {
+            setExerciseFormError("This exercise name is already on the same day.");
+            return;
+        }
+        if (!exerciseMatchesSplit(exerciseForm.target_muscle, selectedDay.title, selectedDay.focus)) {
+            const confirmed = await confirm({
+                title: "Muscle mismatch",
+                message: `This doesn't match your ${selectedDay.title}. Add it anyway?`,
+                confirmText: "Add anyway",
+            });
+            if (!confirmed) return;
+        }
+        if (selectedDay.is_rest) {
+            const confirmed = await confirm({
+                title: "Turn rest day into training?",
+                message: `${activeDay} is a rest day. Turn it into a training day and add this exercise?`,
+                confirmText: "Add to training day",
+            });
+            if (!confirmed) return;
+        }
         const newExercise = {
             ...exerciseForm,
-            id: `draft-${exerciseForm.name}-${activeDay}-${selectedDay.exercises?.length || 0}`,
+            id: `draft-${name}-${activeDay}-${selectedDay.exercises?.length || 0}`,
             day_of_week: DAYS.indexOf(activeDay),
             sets,
             weight,
             rest_seconds: restSeconds,
             position: selectedDay.exercises?.length || 0,
         };
+        const previousPlan = plan;
         setPlan((current) => ({
             ...(current || {}),
             title: current?.title || "Custom Program",
@@ -531,20 +585,45 @@ export default function MemberWorkoutPlans() {
                     : day,
             ),
         }));
-        setExerciseForm({
-            name: "",
-            target_muscle: "",
-            sets: "",
-            reps: "",
-            weight: "",
-            unit: "kg",
-            rest_seconds: "",
-        });
-        setExerciseFormError("");
-        setShowExerciseModal(false);
+        try {
+            const saved = await api("/member/workout-plan/exercises", {
+                    method: "POST",
+                    body: { ...exerciseForm, name, sets, weight, rest_seconds: restSeconds, day_of_week: DAYS.indexOf(activeDay) },
+            });
+            setPlan((current) => ({
+                    ...(current || {}),
+                    days: (current?.days || activePlanDays).map((day) =>
+                        day.day_of_week === DAYS.indexOf(activeDay)
+                            ? {
+                                ...day,
+                                is_rest: false,
+                                title: day.title === "Rest" ? "Workout" : day.title,
+                                exercises: (day.exercises || []).map((item) => item.id === newExercise.id ? saved : item),
+                            }
+                            : day,
+                    ),
+            }));
+            setExerciseForm({ name: "", target_muscle: "", sets: "", reps: "", weight: "", unit: "kg", rest_seconds: "" });
+            setExerciseFormError("");
+            setShowExerciseModal(false);
+            toast.success("Exercise added.");
+        } catch (err) {
+            setPlan(previousPlan);
+            setExerciseFormError(err.message);
+            toast.error(err.message);
+        }
     };
 
-    const handleDeleteExercise = (id) => {
+    const handleDeleteExercise = async (id) => {
+        const exercise = activePlanDays.flatMap((day) => day.exercises || []).find((item) => item.id === id);
+        const accepted = await confirm({
+            title: "Delete exercise?",
+            message: `Remove ${exercise?.name || "this exercise"} from your routine?`,
+            danger: true,
+            confirmText: "Delete",
+        });
+        if (!accepted) return;
+        const previousPlan = plan;
         try {
             setPlan((current) => ({
                 ...current,
@@ -555,8 +634,12 @@ export default function MemberWorkoutPlans() {
                     ),
                 })),
             }));
+            await api(`/member/workout-plan/exercises/${encodeURIComponent(id)}`, { method: "DELETE" });
+            toast.success("Exercise deleted.");
         } catch (err) {
+            setPlan(previousPlan);
             setError(err.message);
+            toast.error(err.message);
         }
     };
 
@@ -809,6 +892,11 @@ export default function MemberWorkoutPlans() {
                                                     {ex.target_muscle ||
                                                         "Target muscle not specified"}
                                                 </p>
+                                                {!exerciseMatchesSplit(ex.target_muscle, selectedDay.title, selectedDay.focus) && (
+                                                    <span className="text-warning" style={{ fontSize: "0.75rem" }}>
+                                                        Outside this day&apos;s split
+                                                    </span>
+                                                )}
                                             </div>
                                         </div>
                                         <button
@@ -1068,9 +1156,10 @@ export default function MemberWorkoutPlans() {
 
             {showSplitModal && (
                 <div className={styles.modalOverlay}>
-                    <div className={styles.modalContent}>
+                    <div className={styles.modalContent} ref={splitDialogRef} role="dialog" aria-modal="true" aria-labelledby="split-modal-title">
                         <div className="d-flex justify-content-between align-items-center p-4 border-bottom border-secondary">
                             <h3
+                                id="split-modal-title"
                                 className="text-white m-0"
                                 style={{
                                     fontFamily: "var(--heading-font)",
@@ -1102,12 +1191,7 @@ export default function MemberWorkoutPlans() {
                                                 TEMPLATES[nextKey].days.map(
                                                     (day) => ({
                                                         ...day,
-                                                        exercises:
-                                                            day.exercises.map(
-                                                                (exercise) => ({
-                                                                    ...exercise,
-                                                                }),
-                                                            ),
+                                                        exercises: [],
                                                     }),
                                                 ),
                                             );
@@ -1252,9 +1336,10 @@ export default function MemberWorkoutPlans() {
 
             {showExerciseModal && (
                 <div className={styles.modalOverlay}>
-                    <div className={styles.modalContent}>
+                    <div className={styles.modalContent} ref={exerciseDialogRef} role="dialog" aria-modal="true" aria-labelledby="exercise-modal-title">
                         <div className="d-flex justify-content-between align-items-center p-4 border-bottom border-secondary">
                             <h3
+                                id="exercise-modal-title"
                                 className="text-white m-0"
                                 style={{
                                     fontFamily: "var(--heading-font)",
@@ -1280,6 +1365,8 @@ export default function MemberWorkoutPlans() {
                                     className={styles.formInput}
                                     placeholder="e.g. Barbell Squat"
                                     required
+                                    maxLength={120}
+                                    list="exercise-name-suggestions"
                                     value={exerciseForm.name}
                                     onChange={(event) =>
                                         setExerciseForm((current) => ({
@@ -1288,15 +1375,18 @@ export default function MemberWorkoutPlans() {
                                         }))
                                     }
                                 />
+                                <datalist id="exercise-name-suggestions">
+                                    {exerciseSuggestions(exerciseForm.target_muscle).map((name) => (
+                                        <option value={name} key={name} />
+                                    ))}
+                                </datalist>
                             </div>
                             <div className="mb-3">
                                 <label className={styles.formLabel}>
-                                    Target Muscle / Notes
+                                    Target Muscle · {selectedDay.title}
                                 </label>
-                                <input
-                                    type="text"
+                                <select
                                     className={styles.formInput}
-                                    placeholder="e.g. Primary Quads"
                                     required
                                     value={exerciseForm.target_muscle}
                                     onChange={(event) =>
@@ -1305,7 +1395,19 @@ export default function MemberWorkoutPlans() {
                                             target_muscle: event.target.value,
                                         }))
                                     }
-                                />
+                                >
+                                    <option value="">Select target muscle</option>
+                                    {[...getSplitMuscles(selectedDay.title, selectedDay.focus), "Other"].map((muscle) => (
+                                        <option value={muscle} key={muscle}>
+                                            {muscle.charAt(0).toUpperCase() + muscle.slice(1)}
+                                        </option>
+                                    ))}
+                                </select>
+                                {exerciseForm.target_muscle && !exerciseMatchesSplit(exerciseForm.target_muscle, selectedDay.title, selectedDay.focus) && (
+                                    <p className="text-warning mt-2 mb-0" style={{ fontSize: "0.8rem" }}>
+                                        This doesn't match your {selectedDay.title}. You will be asked to confirm.
+                                    </p>
+                                )}
                             </div>
                             <div className="row g-3 mb-4">
                                 <div className="col-6">
@@ -1333,7 +1435,6 @@ export default function MemberWorkoutPlans() {
                                         inputMode="numeric"
                                         className={styles.formInput}
                                         placeholder="8-12"
-                                        required
                                         value={exerciseForm.reps}
                                         onKeyDown={(event) => {
                                             if (
@@ -1357,7 +1458,6 @@ export default function MemberWorkoutPlans() {
                                             step="any"
                                             className={styles.formInput}
                                             placeholder="50"
-                                            required
                                             value={exerciseForm.weight}
                                             onKeyDown={preventNegativeNumberInput}
                                             onChange={updateExerciseNumber("weight")}
@@ -1388,7 +1488,6 @@ export default function MemberWorkoutPlans() {
                                         step="1"
                                         className={styles.formInput}
                                         placeholder="60"
-                                        required
                                         value={exerciseForm.rest_seconds}
                                         onKeyDown={preventNegativeNumberInput}
                                         onChange={updateExerciseNumber("rest_seconds")}

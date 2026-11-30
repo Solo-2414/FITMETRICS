@@ -13,6 +13,9 @@
     "test:identity-verification": "node scripts/test-identity-verification.mjs",
     "test:password-reset": "node scripts/test-password-reset.mjs",
     "test:maintenance": "node scripts/test-maintenance.mjs",
+    "test:quick-checkin": "node scripts/test-quick-checkin.mjs",
+    "test:coach-pricing": "node scripts/test-coach-pricing.mjs",
+    "test:saved-checkin-qr": "node scripts/test-saved-checkin-qr.mjs",
     "preview:reports": "node scripts/preview-reports.mjs"
   },
   "dependencies": {

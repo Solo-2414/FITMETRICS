@@ -171,7 +171,10 @@ router.post('/public/checkin/lookup', async (req, res, next) => {
     const payload = { member_id: member.id, qr_id: qr.id, action: open ? 'check_out' : 'check_in', exp: Date.now() + 120000, nonce: crypto.randomBytes(12).toString('hex') };
     const confirmToken = sign(payload);
     await recordAttempt({ qrId: qr.id, phoneHash, ipHash, outcome: 'confirm_issued', confirmTokenHash: hash(confirmToken) });
-    await supabaseAdmin.from('checkin_qr_codes').update({ last_used_at: new Date().toISOString(), scan_count: (qr.scan_count || 0) + 1 }).eq('id', qr.id);
+    const { error: usageError } = await supabaseAdmin.from('checkin_qr_codes')
+      .update({ last_used_at: new Date().toISOString(), scan_count: (qr.scan_count || 0) + 1 })
+      .eq('id', qr.id);
+    if (usageError) return next(usageError);
     return res.json({
       status, display_name: displayName(member.full_name), plan_name: current?.membership_plans?.name || 'Current plan',
       valid_until: current?.end_date || null, check_in_at: open?.check_in_at || null, confirm_token: confirmToken, action: payload.action,

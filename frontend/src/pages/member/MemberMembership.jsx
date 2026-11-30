@@ -3,145 +3,42 @@ import MemberLayout from "../../components/member/MemberLayout";
 import styles from "./MemberMembership.module.css";
 import InlineError from "../../components/ui/InlineError";
 import { api } from "../../lib/api";
-import { formatManilaDate } from "../../lib/formatters";
+import { formatManilaDate, formatMoney } from "../../lib/formatters";
 import { SkeletonMemberMembership } from "../../components/ui/Skeleton";
 
-const MEMBERSHIP_PLANS = [
-    {
-        name: "Session / Walk-In",
-        matchKeys: ["session", "walk-in", "walk in"],
-        icon: "fa-solid fa-ticket",
-        desc: "1 Day complete gym floor access",
-        price: "₱90",
-        unit: "/ day",
-        subNote: "Student Rate: ₱70",
-        subNoteType: "student",
-        features: [
-            "Full access to gym equipment",
-            "Locker availability (bring your own lock)",
-            "Unlimited duration within operating hours",
-        ],
-    },
-    {
-        name: "Weekly Pass",
-        matchKeys: ["weekly"],
-        icon: "fa-regular fa-calendar",
-        desc: "7 consecutive days unlimited access",
-        price: "₱270",
-        unit: "/ 7 days",
-        subNote: "No lock-in · Start any day",
-        subNoteType: "transparent",
-        features: [
-            "Great for short trips or targeted 1-week programs",
-            "Free locker usage",
-            "Full gym privileges",
-        ],
-    },
-    {
-        name: "Two Weeks Pass",
-        matchKeys: ["two weeks", "2 weeks", "14 days"],
-        icon: "fa-solid fa-calendar-days",
-        desc: "14 consecutive days access",
-        price: "₱540",
-        unit: "/ 14 days",
-        subNote: "Two full weeks of continuous training",
-        subNoteType: "transparent",
-        features: [
-            "Excellent for mid-term habits",
-            "No signup fees",
-            "Free hydration requests",
-        ],
-    },
-    {
-        name: "Monthly Regular",
-        matchKeys: ["monthly"],
-        icon: "fa-solid fa-star",
-        desc: "Full 30-day access",
-        price: "₱990",
-        unit: "/ 30 days",
-        subNote: "Student Rate: ₱750 / month",
-        subNoteType: "highlight",
-        features: [
-            "Full 30-day unrestricted access",
-            "Eligible for dedicated coach programs",
-            "Priority staff support & advice",
-        ],
-    },
-];
-
-const COACHES_LIST = [
-    {
-        initials: "CA",
-        role: "Head Coach & Founder",
-        name: "Coach Analyn",
-        matchKey: "analyn",
-        availability: "Morning & Afternoon Sessions",
-        monthlyPrice: "+₱600",
-        sessionPrice: "₱100",
-        focus: [
-            "Functional Strength",
-            "Form Correction",
-            "Mobility",
-            "Beginner Friendly",
-        ],
-    },
-    {
-        initials: "CM",
-        role: "Strength & Conditioning Coach",
-        name: "Coach Mark",
-        matchKey: "mark",
-        availability: "Afternoon & Evening Sessions",
-        monthlyPrice: "+₱500",
-        sessionPrice: "₱80",
-        focus: [
-            "Barbell Mechanics",
-            "Powerlifting",
-            "Hypertrophy Isolation",
-            "Muscle Building",
-        ],
-    },
-];
 
 export default function MemberMembership() {
     const [data, setData] = useState(null);
     const [error, setError] = useState("");
+    const [loading, setLoading] = useState(true);
+
+    const loadMembership = () => {
+        setLoading(true);
+        setError("");
+        api("/member/membership")
+            .then(setData)
+            .catch((err) => setError(err.message))
+            .finally(() => setLoading(false));
+    };
 
     useEffect(() => {
         api("/member/membership")
             .then(setData)
-            .catch((err) => setError(err.message));
+            .catch((err) => setError(err.message))
+            .finally(() => setLoading(false));
     }, []);
 
     const current = data?.current;
     const currentPlan = current?.membership_plans;
+    const nextMembership = data?.next_membership;
 
-    // Normalize strings for reliable matching against DB values
-    const activePlanName = (currentPlan?.name || "").toLowerCase().trim();
-    const activeCoachName = (current?.coaches?.display_name || "")
-        .toLowerCase()
-        .trim();
-
-    const isPlanActive = (plan) => {
-        if (!activePlanName) return false;
-        return (
-            activePlanName === plan.name.toLowerCase() ||
-            plan.matchKeys.some((key) => activePlanName.includes(key))
-        );
-    };
-
-    const isCoachActive = (coach) => {
-        if (!activeCoachName) return false;
-        return (
-            activeCoachName === coach.name.toLowerCase() ||
-            activeCoachName.includes(coach.matchKey) ||
-            coach.name.toLowerCase().includes(activeCoachName)
-        );
-    };
+    const isPlanActive = (plan) => current?.plan_id === plan.id;
+    const isCoachActive = (coach) => current?.coach_id === coach.id;
 
     return (
         <MemberLayout>
-            {error && <InlineError error={error} />}
-            {!data ? (
+            {error && <InlineError error={error} onRetry={loadMembership} />}
+            {loading ? (
                 <SkeletonMemberMembership />
             ) : (
                 <>
@@ -178,7 +75,7 @@ export default function MemberMembership() {
                                     <span className={styles.validityBadge}>
                                         {current
                                             ? `${current.status.charAt(0).toUpperCase()}${current.status.slice(1)} · Valid until ${formatManilaDate(current.end_date)}`
-                                            : "Loading membership..."}
+                                            : "No active membership"}
                                     </span>
                                 </div>
 
@@ -208,15 +105,12 @@ export default function MemberMembership() {
                                         </p>
                                     </div>
                                     <div className={styles.subPrice}>
-                                        <h3>
-                                            ₱
-                                            {currentPlan
-                                                ? Number(
-                                                      currentPlan.price,
-                                                  ).toLocaleString()
-                                                : "..."}
-                                        </h3>
-                                        <span>/ month</span>
+                                        <h3>{currentPlan ? formatMoney(currentPlan.price) : "—"}</h3>
+                                        <span>
+                                            {currentPlan?.duration_days
+                                                ? `/ ${currentPlan.duration_days} days`
+                                                : ""}
+                                        </span>
                                     </div>
                                 </div>
 
@@ -249,7 +143,9 @@ export default function MemberMembership() {
                                                 </h5>
                                             </div>
                                             <div className={styles.addonPrice}>
-                                                +₱500 / mo
+                                                {current?.coaches
+                                                    ? `+${formatMoney(current.coach_addon_amount ?? current.coaches.addon_amount ?? 0)} / mo`
+                                                    : ""}
                                             </div>
                                         </div>
                                     </div>
@@ -286,6 +182,15 @@ export default function MemberMembership() {
                                         </div>
                                     </div>
                                 </div>
+
+                                {nextMembership?.membership_plans && (
+                                    <div className="mb-4 p-3 rounded border border-primary">
+                                        <span className={styles.addonLabel}>Queued next membership</span>
+                                        <h5 className="text-white mt-1 mb-0">
+                                            {nextMembership.membership_plans.name} · Starts {formatManilaDate(nextMembership.start_date)}
+                                        </h5>
+                                    </div>
+                                )}
 
                                 <div className="pt-3 border-top border-secondary">
                                     <div
@@ -329,19 +234,12 @@ export default function MemberMembership() {
                     </div>
 
                     <div className="row g-4 mb-5">
-                        {MEMBERSHIP_PLANS.map((plan, index) => {
+                        {(data?.plans || []).map((plan, index) => {
                             const active = isPlanActive(plan);
-
-                            const subNoteClass =
-                                plan.subNoteType === "student"
-                                    ? styles.studentRate
-                                    : plan.subNoteType === "highlight"
-                                      ? styles.studentRateHighlight
-                                      : styles.studentRateTransparent;
 
                             return (
                                 <div
-                                    key={plan.name}
+                                    key={plan.id}
                                     className="col-12 col-md-6 col-xl-3"
                                     data-aos="fade-up"
                                     data-aos-delay={(index + 1) * 100}
@@ -368,26 +266,22 @@ export default function MemberMembership() {
                                             >
                                                 {plan.name}
                                             </span>
-                                            <i
-                                                className={`${plan.icon} ${
-                                                    active
-                                                        ? "text-primary"
-                                                        : "text-secondary"
-                                                }`}
-                                            ></i>
+                                            <i className={`${active ? "text-primary" : "text-secondary"} fa-solid fa-ticket`} />
                                         </div>
                                         <p className={styles.rateDesc}>
-                                            {plan.desc}
+                                            {plan.description || ""}
                                         </p>
                                         <div className={styles.ratePrice}>
-                                            <h3>{plan.price}</h3>
-                                            <span>{plan.unit}</span>
+                                            <h3>{formatMoney(plan.price)}</h3>
+                                            <span>/ {plan.duration_days} days</span>
                                         </div>
-                                        <div className={subNoteClass}>
-                                            {plan.subNote}
-                                        </div>
+                                        {plan.student_price != null && (
+                                            <div className={styles.studentRate}>
+                                                Student Rate: {formatMoney(plan.student_price)}
+                                            </div>
+                                        )}
                                         <ul className={styles.rateFeatures}>
-                                            {plan.features.map((feat) => (
+                                            {(plan.perks || []).map((feat) => (
                                                 <li key={feat}>
                                                     <i className="fa-regular fa-circle-check"></i>{" "}
                                                     {feat}
@@ -398,6 +292,9 @@ export default function MemberMembership() {
                                 </div>
                             );
                         })}
+                        {(data?.plans || []).length === 0 && (
+                            <div className="col-12 text-secondary">No plans available yet</div>
+                        )}
                     </div>
 
                     {/* PERSONAL GUIDANCE & FORM CORRECTION */}
@@ -429,12 +326,12 @@ export default function MemberMembership() {
                     </div>
 
                     <div className="row g-4">
-                        {COACHES_LIST.map((coach, index) => {
+                        {(data?.coaches || []).map((coach, index) => {
                             const active = isCoachActive(coach);
 
                             return (
                                 <div
-                                    key={coach.name}
+                                    key={coach.id}
                                     className="col-12 col-lg-6"
                                     data-aos="fade-up"
                                     data-aos-delay={(index + 1) * 100}
@@ -457,14 +354,19 @@ export default function MemberMembership() {
                                                         : styles.coachAvatar
                                                 }
                                             >
-                                                {coach.initials}
+                                                {String(coach.display_name || "")
+                                                    .split(/\s+/)
+                                                    .map((part) => part[0])
+                                                    .join("")
+                                                    .slice(0, 2)
+                                                    .toUpperCase()}
                                             </div>
                                             <div>
-                                                <span
-                                                    className={styles.coachRole}
-                                                >
-                                                    {coach.role}
-                                                </span>
+                                                {coach.role_title && (
+                                                    <span className={styles.coachRole}>
+                                                        {coach.role_title}
+                                                    </span>
+                                                )}
                                                 <h3
                                                     className="text-white my-1"
                                                     style={{
@@ -474,16 +376,14 @@ export default function MemberMembership() {
                                                         fontWeight: "600",
                                                     }}
                                                 >
-                                                    {coach.name}
+                                                    {coach.display_name}
                                                 </h3>
-                                                <span
-                                                    className={
-                                                        styles.coachAvailability
-                                                    }
-                                                >
-                                                    <i className="fa-regular fa-clock"></i>{" "}
-                                                    {coach.availability}
-                                                </span>
+                                                {coach.availability && (
+                                                    <span className={styles.coachAvailability}>
+                                                        <i className="fa-regular fa-clock"></i>{" "}
+                                                        {coach.availability}
+                                                    </span>
+                                                )}
                                             </div>
                                         </div>
 
@@ -505,7 +405,7 @@ export default function MemberMembership() {
                                                         fontWeight: "700",
                                                     }}
                                                 >
-                                                    {coach.monthlyPrice}{" "}
+                                                    +{formatMoney(coach.addon_amount)}{" "}
                                                     <span
                                                         className="text-secondary"
                                                         style={{
@@ -519,7 +419,7 @@ export default function MemberMembership() {
                                                     </span>
                                                 </h4>
                                             </div>
-                                            <div className="text-end">
+                                            {coach.session_price != null && <div className="text-end">
                                                 <span
                                                     className={
                                                         styles.pricingLabel
@@ -536,7 +436,7 @@ export default function MemberMembership() {
                                                         fontWeight: "700",
                                                     }}
                                                 >
-                                                    {coach.sessionPrice}{" "}
+                                                    {coach.session_price == null ? "" : formatMoney(coach.session_price)}{" "}
                                                     <span
                                                         className="text-secondary"
                                                         style={{
@@ -549,15 +449,16 @@ export default function MemberMembership() {
                                                         / session
                                                     </span>
                                                 </h4>
-                                            </div>
+                                            </div>}
                                         </div>
 
+                                        {(coach.specialties || []).length > 0 && (
                                         <div className={styles.coachFocus}>
                                             <span className={styles.focusLabel}>
                                                 COACHING FOCUS:
                                             </span>
                                             <div className="d-flex flex-wrap gap-2">
-                                                {coach.focus.map((tag) => (
+                                                {(coach.specialties || []).map((tag) => (
                                                     <span
                                                         key={tag}
                                                         className="bg-secondary bg-opacity-25 text-secondary px-2 py-1 rounded"
@@ -570,10 +471,14 @@ export default function MemberMembership() {
                                                 ))}
                                             </div>
                                         </div>
+                                        )}
                                     </div>
                                 </div>
                             );
                         })}
+                        {(data?.coaches || []).length === 0 && (
+                            <div className="col-12 text-secondary">No coaches available yet</div>
+                        )}
                     </div>
                 </>
             )}

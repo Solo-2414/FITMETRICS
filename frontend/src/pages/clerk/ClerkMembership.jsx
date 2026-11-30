@@ -24,7 +24,7 @@ const initials = (name = "") => name.split(/\s+/).filter(Boolean).slice(0, 2).ma
 const statusNames = ["", "active", "expiring", "expired", "upcoming", "no-membership", "suspended"];
 const statusLabels = { "": "All", active: "Active", expiring: "Expiring", expired: "Expired", upcoming: "Upcoming", "no-membership": "No plan", suspended: "Suspended" };
 const genericCoachNote = "External coach contact; communicate through the provided external platform";
-const coachAmount = (coach) => Number(coach?.addon_amount ?? coach?.monthly_price ?? coach?.price ?? 0);
+const coachAmount = (coach) => Number(coach?.addon_amount ?? 0);
 
 function relativeExpiry(value) {
     if (!value) return "No expiry";
@@ -136,6 +136,8 @@ export default function ClerkMembership() {
     const planRef = useRef(null);
     const [plans, setPlans] = useState([]);
     const [coaches, setCoaches] = useState([]);
+    const [coachesLoading, setCoachesLoading] = useState(true);
+    const [coachesError, setCoachesError] = useState("");
     const [paymentModes, setPaymentModes] = useState(null);
     const [tableRows, setTableRows] = useState([]);
     const [quickPicks, setQuickPicks] = useState([]);
@@ -166,6 +168,17 @@ export default function ClerkMembership() {
     const [tableFilters, setTableFilters] = useState({ search: "", status: "", plan: "", sort: "status", order: "asc", page: 1, limit: 10 });
     const [highlightedId, setHighlightedId] = useState("");
     const showToast = useCallback((next) => globalToast[next.type](next.error ? getFriendlyError(next.error) : next.message), [globalToast]);
+    const loadCoaches = useCallback(async () => {
+        setCoachesLoading(true);
+        setCoachesError("");
+        try {
+            setCoaches(await api("/clerk/coaches?details=true"));
+        } catch (err) {
+            setCoachesError(err.message);
+        } finally {
+            setCoachesLoading(false);
+        }
+    }, []);
 
     const loadTable = useCallback(async (filters = tableFilters) => {
         const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== ""));
@@ -200,10 +213,10 @@ export default function ClerkMembership() {
         setQuickPicks(merged.filter((row, index, rows) => rows.findIndex((item) => item.id === row.id) === index).slice(0, 5));
     }, []);
     useEffect(() => {
-        Promise.all([api("/clerk/plans"), api("/clerk/coaches"), api("/clerk/settings"), loadTable({ ...tableFilters, page: 1 }), loadQuickPicks()])
-            .then(([planRows, coachRows, settings]) => {
+        loadCoaches();
+        Promise.all([api("/clerk/plans"), api("/clerk/settings"), loadTable({ ...tableFilters, page: 1 }), loadQuickPicks()])
+            .then(([planRows, settings]) => {
                 setPlans(planRows.filter((plan) => plan.code !== "session"));
-                setCoaches(coachRows);
                 setPaymentModes(Array.isArray(settings.payment_modes) ? settings.payment_modes : []);
                 const initialMemberId = params.get("member");
                 if (initialMemberId) api(`/clerk/members?search=${encodeURIComponent(initialMemberId)}&page=1&limit=8`).then((result) => {
@@ -362,6 +375,9 @@ export default function ClerkMembership() {
                     {missing.plan && <small className={styles.fieldError}>Select a plan.</small>}
                 </StepCard>
                 <StepCard number="3" title="Coach (optional)" hint="Add personal coaching or continue without one." complete={coachId !== ""}>
+                    {coachesLoading && <p className={styles.mutedHint}>Loading coaches...</p>}
+                    {coachesError && <InlineError error={coachesError} onRetry={loadCoaches} />}
+                    {!coachesLoading && !coachesError && !coaches.length && <p className={styles.mutedHint}>No active coaches yet.</p>}
                     <div className={styles.coachGrid}><CoachCard selected={!coachId} onSelect={() => setCoachId("")} disabled={Boolean(payment)} />{coaches.map((coach) => <CoachCard key={coach.id} coach={coach} selected={coach.id === coachId} onSelect={setCoachId} disabled={Boolean(payment)} />)}</div>
                 </StepCard>
             </div>

@@ -1,5 +1,6 @@
 import { supabaseAdmin } from '../config/supabase.js';
-import { dayStart, today } from '../utils/time.js';
+import { dayStart, nextDayStart, today } from '../utils/time.js';
+import { evaluateCheckinEligibility } from '../lib/checkinEligibility.js';
 import { notifyStaff } from './notify.js';
 
 export const getOpenMemberAttendanceCount = async () => {
@@ -16,6 +17,8 @@ export const getOpenMemberAttendanceCount = async () => {
 export const checkInMember = async ({
   memberId, method, recordedBy = null, deviceId = null, ipHash = null, userAgent = null, sourceQrId = null,
 }) => {
+  const now = new Date();
+  const currentDate = today(now);
   const { data: member, error: memberError } = await supabaseAdmin.from('profiles')
     .select('id, full_name, email, role, status')
     .eq('id', memberId)
@@ -26,64 +29,63 @@ export const checkInMember = async ({
     error.statusCode = 404;
     throw error;
   }
-  if (member.status !== 'active') {
-    const error = new Error('This member account is not active.');
-    error.statusCode = 400;
-    throw error;
-  }
+  const [membershipResult, sameDayResult, openResult] = await Promise.all([
+    supabaseAdmin.from('memberships')
+      .select('id, start_date, end_date, status, membership_plans(name)')
+      .eq('member_id', memberId)
+      .order('end_date', { ascending: false }),
+    supabaseAdmin.from('attendance')
+      .select('id, check_out_at, status')
+      .eq('member_id', memberId)
+      .neq('status', 'cancelled')
+      .gte('check_in_at', dayStart(now))
+      .lt('check_in_at', nextDayStart(now)),
+    supabaseAdmin.from('attendance')
+      .select('id, check_out_at, status')
+      .eq('member_id', memberId)
+      .eq('status', 'open')
+      .is('check_out_at', null),
+  ]);
+  if (membershipResult.error) throw membershipResult.error;
+  if (sameDayResult.error) throw sameDayResult.error;
+  if (openResult.error) throw openResult.error;
 
-  const { data: membership, error: membershipError } = await supabaseAdmin.from('memberships')
-    .select('id, end_date, status, membership_plans(name)')
-    .eq('member_id', memberId)
-    .eq('status', 'active')
-    .lte('start_date', today())
-    .gte('end_date', today())
-    .order('end_date', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (membershipError) throw membershipError;
-  if (!membership) {
-    const error = new Error('This member does not have a current active membership.');
-    error.statusCode = 400;
+  const eligibility = evaluateCheckinEligibility({
+    member,
+    memberships: membershipResult.data || [],
+    attendance: [...(openResult.data || []), ...(sameDayResult.data || [])],
+    currentDate,
+  });
+  if (!eligibility.eligible) {
+    const error = new Error(eligibility.reason);
+    error.statusCode = ['already_in', 'checked_in_today'].includes(eligibility.status) ? 409 : 400;
     throw error;
   }
-  const utcDate = new Date().toISOString().slice(0, 10);
-  const utcDateEnd = new Date(`${utcDate}T00:00:00.000Z`);
-  utcDateEnd.setUTCDate(utcDateEnd.getUTCDate() + 1);
-  const { data: sameDayCheckIn, error: sameDayError } = await supabaseAdmin.from('attendance')
-    .select('id')
-    .eq('member_id', memberId)
-    .neq('status', 'cancelled')
-    .gte('check_in_at', `${utcDate}T00:00:00.000Z`)
-    .lt('check_in_at', utcDateEnd.toISOString())
-    .limit(1)
-    .maybeSingle();
-  if (sameDayError) throw sameDayError;
-  if (sameDayCheckIn) {
-    const error = new Error('This member already has a check-in for today.');
-    error.statusCode = 409;
-    throw error;
-  }
-
-  const { data: openCheckIn, error: openError } = await supabaseAdmin.from('attendance')
-    .select('id').eq('member_id', memberId).is('check_out_at', null).eq('status', 'open').limit(1).maybeSingle();
-  if (openError) throw openError;
-  if (openCheckIn) {
-    const error = new Error('This member already has an open check-in.');
-    error.statusCode = 409;
-    throw error;
-  }
+  const membership = eligibility.membership;
   const { data, error } = await supabaseAdmin.from('attendance').insert({
     member_id: memberId, membership_id: membership.id, method, recorded_by: recordedBy,
     device_id: deviceId, ip_hash: ipHash, user_agent: userAgent, source_qr_id: sourceQrId,
   }).select().single();
-  if (error) throw error;
-  await notifyStaff({
-    type: 'system',
-    title: 'Member checked in',
-    message: `A member checked in using ${method === 'qr_phone' ? 'phone QR check-in' : method === 'qr' ? 'the gym QR code' : 'the front desk'}.`,
-    meta: { member_id: memberId },
-  });
+  if (error) {
+    if (error.code === 'P0001' && /already has (?:an open check-in|a check-in for this date)/i.test(error.message || '')) {
+      const conflict = new Error(/open check-in/i.test(error.message)
+        ? 'This member already has an open check-in.'
+        : 'This member already has a check-in today.');
+      conflict.statusCode = 409;
+      throw conflict;
+    }
+    throw error;
+  }
+  try {
+    await notifyStaff({
+      type: 'system',
+      title: 'Member checked in',
+      message: `A member checked in using ${method === 'qr_phone' ? 'phone QR check-in' : method === 'qr' ? 'the gym QR code' : 'the front desk'}.`,
+      meta: { member_id: memberId },
+    });
+  } catch (notificationError) {
+    console.error(`Attendance ${data.id} was recorded, but staff notification failed (${notificationError.name || 'Error'}).`);
+  }
   return {
     ...data,
     member: { id: member.id, full_name: member.full_name, email: member.email },

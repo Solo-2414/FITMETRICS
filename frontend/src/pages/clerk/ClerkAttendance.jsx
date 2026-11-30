@@ -5,6 +5,7 @@ import { formatDurationMinutes } from "../../lib/formatters";
 import { toastError, useToast } from "../../components/ui/toast/useToast";
 import { useConfirm } from "../../components/ui/toast/useConfirm";
 import InlineError from "../../components/ui/InlineError";
+import ClerkModal from "../../components/clerk/ClerkModal";
 import styles from "./ClerkAttendance.module.css";
 import QRCode from "qrcode";
 import { SkeletonAttendance } from "../../components/ui/Skeleton";
@@ -22,6 +23,15 @@ const time = (value) =>
               minute: "2-digit",
           }).format(new Date(value))
         : "-";
+const dateTime = (value) =>
+    value
+        ? new Intl.DateTimeFormat("en-PH", {
+              timeZone: "Asia/Manila",
+              dateStyle: "medium",
+              timeStyle: "short",
+          }).format(new Date(value))
+        : "Never";
+const qrStatusLabel = { active: "Active", expired: "Expired", revoked: "Revoked" };
 
 export default function ClerkAttendance() {
     const toast = useToast();
@@ -35,7 +45,10 @@ export default function ClerkAttendance() {
     const [stats, setStats] = useState(null);
     const [log, setLog] = useState({ rows: [], total: 0 });
     const [qrCodes, setQrCodes] = useState([]);
+    const [qrCodesLoading, setQrCodesLoading] = useState(true);
+    const [phoneCheckinReady, setPhoneCheckinReady] = useState(null);
     const [qr, setQr] = useState(null);
+    const [savedQrView, setSavedQrView] = useState(null);
     const [validFor, setValidFor] = useState("day");
     const [logSearch, setLogSearch] = useState("");
     const [error, setError] = useState("");
@@ -54,12 +67,14 @@ export default function ClerkAttendance() {
                 setLive(floor);
                 setStats(dayStats);
                 setLog(dayLog);
-                setQrCodes(codes);
+                setQrCodes(codes.codes || []);
+                setPhoneCheckinReady(codes.phone_checkin_ready);
                 setError("");
             } catch (requestError) {
                 setError(requestError.message);
             } finally {
                 setLoading(false);
+                setQrCodesLoading(false);
             }
         },
         [date],
@@ -164,9 +179,10 @@ export default function ClerkAttendance() {
                     margin: 4,
                 }),
             });
+            toast.success("QR code generated and saved.");
             await load();
         } catch (requestError) {
-            setError(requestError.message);
+            toast.error(toastError(requestError));
         } finally {
             setBusy(false);
         }
@@ -207,6 +223,74 @@ export default function ClerkAttendance() {
             "fitmetrics-checkin-front-door-poster.png",
         );
     };
+    const showSavedQr = async (code) => {
+        if (!code.url) {
+            setSavedQrView({ code, image: null });
+            return;
+        }
+        try {
+            setSavedQrView({
+                code,
+                image: await QRCode.toDataURL(code.url, { width: 1024, margin: 4 }),
+            });
+        } catch (requestError) {
+            toast.error(toastError(requestError));
+        }
+    };
+    const downloadSavedQr = async (code) => {
+        try {
+            const image = await QRCode.toDataURL(code.url, { width: 1024, margin: 4 });
+            const filename = `${String(code.label || "checkin-qr").trim().replace(/[^a-z0-9_-]+/gi, "-").toLowerCase() || "checkin-qr"}.png`;
+            download(image, filename);
+        } catch (requestError) {
+            toast.error(toastError(requestError));
+        }
+    };
+    const printSavedQr = async (code) => {
+        try {
+            const image = await QRCode.toDataURL(code.url, { width: 1024, margin: 4 });
+            const printWindow = window.open("", "_blank");
+            if (!printWindow) throw new Error("Allow pop-ups to print this QR code.");
+            printWindow.opener = null;
+            const heading = printWindow.document.createElement("h1");
+            heading.textContent = code.label;
+            const qrImage = printWindow.document.createElement("img");
+            qrImage.alt = `${code.label} QR code`;
+            const style = printWindow.document.createElement("style");
+            style.textContent = "body{font-family:Arial,sans-serif;text-align:center;padding:32px}img{width:min(80vw,480px)}";
+            printWindow.document.head.replaceChildren(style);
+            printWindow.document.body.replaceChildren(heading, qrImage);
+            qrImage.onload = () => {
+                printWindow.focus();
+                printWindow.print();
+            };
+            qrImage.src = image;
+        } catch (requestError) {
+            toast.error(toastError(requestError));
+        }
+    };
+    const copySavedQrLink = async (code) => {
+        try {
+            await navigator.clipboard.writeText(code.url);
+            toast.success("QR check-in link copied.");
+        } catch (requestError) {
+            toast.error(toastError(requestError));
+        }
+    };
+    const revokeSavedQr = async (code) => {
+        if (!(await confirm({
+            title: "Revoke saved QR code?",
+            message: `Revoke "${code.label}"? Anyone with this code will no longer be able to check in.`,
+            danger: true,
+        }))) return;
+        try {
+            await api(`/clerk/attendance/qr-codes/${code.id}/revoke`, { method: "POST" });
+            toast.success("QR code revoked.");
+            await load();
+        } catch (requestError) {
+            toast.error(toastError(requestError));
+        }
+    };
     const filteredLogRows = log.rows.filter(
         (row) =>
             !logSearch.trim() ||
@@ -217,7 +301,7 @@ export default function ClerkAttendance() {
 
     return (
         <>
-            {error && <InlineError error={error} />}
+            {error && <InlineError error={error} onRetry={() => load()} />}
             {loading ? <>
                 <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-start mb-4 gap-3">
                     <div><h1 className={styles.pageTitle}>Attendance</h1><p className={styles.pageDesc}>Fast check-in, live floor, QR station and today&apos;s log</p></div>
@@ -301,11 +385,16 @@ export default function ClerkAttendance() {
                             <button
                                 className={styles.btnPrimaryFull}
                                 onClick={generateQr}
-                                disabled={busy}
+                                disabled={busy || phoneCheckinReady !== true}
                             >
                                 Generate
                             </button>
                         </div>
+                        {phoneCheckinReady === false && (
+                            <p className={styles.qrWarning}>
+                                Phone check-in isn&apos;t set up yet. Ask the admin to finish setup.
+                            </p>
+                        )}
                         <p className={styles.qrWarning}>
                             Printed QR codes can be photographed and shared.
                             Trusted-device verification protects against that.
@@ -357,14 +446,15 @@ export default function ClerkAttendance() {
                                     <p className="text-secondary mb-2">
                                         {selected.plan_name || "No current plan"} · {selected.valid_until || "No expiry"}
                                     </p>
-                                    {!["active", "expiring"].includes(selected.status) ? (
+                                    {!selected.checkin_eligible ? (
                                         <p className="text-warning mb-0">
-                                            This member cannot check in. Please renew or see the front desk.
+                                            {selected.checkin_reason || "This member cannot check in."}
                                         </p>
                                     ) : (
                                         <button
                                             type="button"
-                                            disabled={busy}
+                                            disabled={busy || !selected.checkin_eligible}
+                                            title={!selected.checkin_eligible ? selected.checkin_reason : undefined}
                                             className={styles.btnPrimaryFull}
                                             onClick={checkIn}
                                         >
@@ -594,38 +684,71 @@ export default function ClerkAttendance() {
             </div>
             <div className={`${styles.savedQrSection} mt-4`}>
                 <h3 className={styles.cardTitle}>Saved QR codes</h3>
-                {qrCodes.map((code) => (
+                {qrCodesLoading && <p className="text-secondary mb-0">Loading saved QR codes...</p>}
+                {!qrCodesLoading && !error && !qrCodes.length && <p className="text-secondary mb-0">No saved QR codes yet. Generate one above.</p>}
+                {!qrCodesLoading && !error && qrCodes.map((code) => (
                     <div
                         className={styles.savedQrRow}
                         key={code.id}
                     >
-                        <span className={styles.savedQrLabel}>
-                            {code.label}{" "}
-                            <small className="text-secondary">
-                                · {code.scan_count} scans
-                            </small>
-                        </span>
-                        <button
-                            className={styles.btnOutlineAction}
-                            onClick={async () => {
-                                try {
-                                    await api(
-                                        `/clerk/attendance/qr-codes/${code.id}/revoke`,
-                                        { method: "POST" },
-                                    );
-                                    toast.success("QR code revoked.");
-                                    await load();
-                                } catch (requestError) {
-                                    setError(requestError.message);
-                                }
-                            }}
-                        >
-                            Revoke
-                        </button>
+                        <div className={styles.savedQrLabel}>
+                            <strong>{code.label}</strong>{" "}
+                            <span className={code.status === "active" ? styles.badgeSuccessOutline : styles.badgeOutline}>
+                                {qrStatusLabel[code.status] || "Unknown"}
+                            </span>
+                            <div className="d-flex flex-wrap gap-2 mt-2 text-secondary">
+                                <small>Created {dateTime(code.created_at)}</small>
+                                <small>Expires {code.expires_at ? dateTime(code.expires_at) : "Never"}</small>
+                                <small>Last used {dateTime(code.last_used_at)}</small>
+                                <small>{code.scan_count || 0} scans</small>
+                            </div>
+                            {code.status === "active" && !code.token_available && (
+                                <small className="d-block text-secondary mt-2">
+                                    {!code.token_saved
+                                        ? "Created before saving was enabled. Generate a new code to print it."
+                                        : phoneCheckinReady === false
+                                            ? "Phone check-in isn’t set up yet. Ask the admin to finish setup."
+                                            : "This QR code cannot currently be displayed. Ask the admin to check the phone check-in setup."}
+                                </small>
+                            )}
+                        </div>
+                        <div className="d-flex flex-wrap gap-2">
+                            {code.status === "active" && code.token_available && <>
+                                <button type="button" className={styles.btnOutlineActionCompact} onClick={() => showSavedQr(code)}>View QR</button>
+                                <button type="button" className={styles.btnOutlineActionCompact} onClick={() => downloadSavedQr(code)}>Download PNG</button>
+                                <button type="button" className={styles.btnOutlineActionCompact} onClick={() => printSavedQr(code)}>Print</button>
+                                <button type="button" className={styles.btnOutlineActionCompact} onClick={() => copySavedQrLink(code)}>Copy link</button>
+                            </>}
+                            {code.status === "active" && (
+                                <button type="button" className={styles.btnOutlineActionCompact} onClick={() => revokeSavedQr(code)}>Revoke</button>
+                            )}
+                        </div>
                     </div>
                 ))}
             </div>
             </>
+            )}
+            {savedQrView && (
+                <ClerkModal
+                    title={savedQrView.code.label}
+                    icon="fa-qrcode"
+                    labelledBy="saved-qr-preview-title"
+                    onClose={() => setSavedQrView(null)}
+                    footer={<button type="button" className={styles.btnOutlineActionCompact} onClick={() => setSavedQrView(null)}>Close</button>}
+                >
+                    {savedQrView.image ? (
+                        <div className="text-center">
+                            <img src={savedQrView.image} alt={`${savedQrView.code.label} QR code`} className={styles.qrPreview} />
+                            <p className="text-secondary text-break mt-3 mb-0">{savedQrView.code.url}</p>
+                        </div>
+                    ) : (
+                        <p className="text-secondary mb-0">
+                            {!savedQrView.code.token_saved
+                                ? "Created before saving was enabled. Generate a new code to print it."
+                                : "Phone check-in isn’t set up yet. Ask the admin to finish setup."}
+                        </p>
+                    )}
+                </ClerkModal>
             )}
         </>
     );

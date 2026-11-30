@@ -31,7 +31,7 @@ const exerciseInput = (value) => {
   const sets = source.sets == null || source.sets === '' ? null : Number(source.sets);
   const weight = source.weight == null || source.weight === '' ? null : Number(source.weight);
   const rest_seconds = source.rest_seconds == null || source.rest_seconds === '' ? null : Number(source.rest_seconds);
-  if (sets !== null && (!Number.isInteger(sets) || sets < 1 || sets > 100)) {
+  if (sets === null || !Number.isInteger(sets) || sets < 1 || sets > 100) {
     const error = new Error('Sets must be a whole number from 1 to 100.');
     error.statusCode = 422;
     throw error;
@@ -148,6 +148,15 @@ router.put('/member/workout-plan', async (req, res, next) => {
       return res.status(422).json({ error: 'Exactly seven workout days are required.' });
     }
     const days = req.body.days.map((day, index) => dayInput(day, index));
+    for (const day of days) {
+      if (!day.is_rest && day.exercises.length > 15) {
+        return res.status(422).json({ error: `At most 15 exercises are allowed per day (${day.title || 'Workout'}).` });
+      }
+      const names = day.exercises.map((exercise) => exercise.name.trim().toLowerCase());
+      if (new Set(names).size !== names.length) {
+        return res.status(422).json({ error: 'Duplicate exercise names are not allowed on the same day.' });
+      }
+    }
     const uniqueDays = new Set(days.map((day) => day.day_of_week));
     if (uniqueDays.size !== DAY_COUNT) {
       return res.status(422).json({ error: 'Each day of the week must be included once.' });
@@ -199,10 +208,33 @@ router.post('/member/workout-plan/exercises', async (req, res, next) => {
     if (!Number.isInteger(dayOfWeek) || dayOfWeek < 0 || dayOfWeek >= DAY_COUNT) {
       return res.status(422).json({ error: 'A valid day of week is required.' });
     }
-    const plan = await getActivePlan(req.user.id);
-    const day = plan?.days.find((item) => item.day_of_week === dayOfWeek);
-    if (!day) return res.status(404).json({ error: 'Workout day not found.' });
+    let plan = await getActivePlan(req.user.id);
+    if (!plan) plan = await ensurePlan(req.user.id, 'Custom Program');
+    let day = plan?.days.find((item) => item.day_of_week === dayOfWeek);
+    if (!day) {
+      const { data: savedDay, error: dayError } = await supabaseAdmin
+        .from('workout_plan_days')
+        .insert({
+          plan_id: plan.id,
+          day_of_week: dayOfWeek,
+          title: 'Workout',
+          focus: null,
+          is_rest: true,
+        })
+        .select('id, plan_id, day_of_week, title, focus, is_rest')
+        .single();
+      if (dayError) throw dayError;
+      day = { ...savedDay, exercises: [] };
+      plan.days = [...(plan.days || []), day];
+    }
     const exercise = exerciseInput(req.body);
+    if (day.exercises.length >= 15) {
+      return res.status(422).json({ error: 'At most 15 exercises are allowed per day.' });
+    }
+    const duplicate = day.exercises.some((item) => item.name.trim().toLowerCase() === exercise.name.trim().toLowerCase());
+    if (duplicate) {
+      return res.status(422).json({ error: 'This exercise is already on the same day.' });
+    }
     if (day.is_rest) {
       const { error: dayError } = await supabaseAdmin
         .from('workout_plan_days')

@@ -3,6 +3,7 @@ import { enqueueEmail } from './emailQueue.js';
 import { today } from '../utils/time.js';
 import { notifyStaff } from './notify.js';
 import { getGymSettings } from './maintenance.js';
+import { getCoachAddonAmount } from '../lib/coachPricing.js';
 
 const addDays = (date, days) => {
   const result = new Date(`${date}T00:00:00Z`);
@@ -19,7 +20,7 @@ const priceForPlan = (plan, isStudent, promo) => {
   return { gross, discount, amount: Math.max(0, gross - discount) };
 };
 
-const incrementPromo = async (promo) => {
+export const incrementPromo = async (promo) => {
   if (!promo?.id) return;
   const { data } = await supabaseAdmin.from('promos').select('usage_count').eq('id', promo.id).single();
   if (data) await supabaseAdmin.from('promos').update({ usage_count: Number(data.usage_count || 0) + 1 }).eq('id', promo.id);
@@ -127,7 +128,7 @@ export const startClerkPayment = async ({
   promo = null, coach = null, method, actorId, createCheckout = null, cashTendered = null,
 }) => {
   const pricing = priceForPlan(plan, isStudent, promo);
-  const coachAddonAmount = Number(coach?.addon_amount || coach?.monthly_price || 0);
+  const coachAddonAmount = getCoachAddonAmount(coach);
   const total = pricing.amount + coachAddonAmount;
   if (total <= 0) throw new Error('The payment amount must be greater than zero.');
   if (method === 'qrph') throw new Error('QR Ph payments must use the dedicated QR flow.');

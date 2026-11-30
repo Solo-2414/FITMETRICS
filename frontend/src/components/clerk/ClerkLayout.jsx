@@ -58,6 +58,10 @@ export default function ClerkLayout({ children }) {
     const handleCheckInSubmit = async (e) => {
         e.preventDefault();
         if (!checkInMember || checkInSaving) return;
+        if (!checkInMember.checkin_eligible) {
+            toast.warning(checkInMember.checkin_reason || "This member cannot check in.");
+            return;
+        }
         setCheckInSaving(true);
         try {
             await api("/clerk/attendance", { method: "POST", body: { member_id: checkInMember.id, method: "manual" } });
@@ -66,10 +70,10 @@ export default function ClerkLayout({ children }) {
             notifyAttendanceChanged();
             if (preferences.autoClearCheckinSearch) {
                 setCheckInSearch("");
-                setCheckInMatches([]);
-                setCheckInMember(null);
             }
-        } catch (error) { toast.error(error.message); } finally { setCheckInSaving(false); }
+            setCheckInMatches([]);
+            setCheckInMember(null);
+        } catch (error) { toast.error(toastError(error)); } finally { setCheckInSaving(false); }
     };
     useEffect(() => {
         if (!showFastCheckInModal || checkInMode !== "manual" || checkInSearch.trim().length < 2) {
@@ -84,7 +88,7 @@ export default function ClerkLayout({ children }) {
                 const matches = await api(`/clerk/members/lookup?q=${encodeURIComponent(checkInSearch.trim())}`);
                 if (requestId === lookupRequestRef.current) setCheckInMatches(matches.slice(0, 8));
             } catch (error) {
-                if (requestId === lookupRequestRef.current) toast.error(error.message);
+                if (requestId === lookupRequestRef.current) toast.error(toastError(error));
             } finally {
                 if (requestId === lookupRequestRef.current) setCheckInLoading(false);
             }
@@ -118,11 +122,7 @@ export default function ClerkLayout({ children }) {
             row.email?.toLowerCase() === normalized,
         );
         if (!member) throw new Error("No member matches this QR code.");
-        if (!["active", "expiring"].includes(member.status)) {
-            throw new Error(member.status === "suspended"
-                ? "This member is suspended."
-                : "This member does not have a current active membership.");
-        }
+        if (!member.checkin_eligible) throw new Error(member.checkin_reason || "This member cannot check in.");
 
         setCheckInSaving(true);
         try {
@@ -154,6 +154,7 @@ export default function ClerkLayout({ children }) {
                     const rows = await api(`/clerk/members/lookup?q=${encodeURIComponent(code)}`);
                     const member = rows.find((row) => row.member_code === code);
                     if (!member) throw new Error("No member matches this scan.");
+                    if (!member.checkin_eligible) throw new Error(member.checkin_reason || "This member cannot check in.");
                     await api("/clerk/attendance", { method: "POST", body: { member_id: member.id, method: "manual" } });
                     toast.success(`${member.full_name || "Member"} checked in.`);
                     notifyAttendanceChanged();
@@ -335,7 +336,7 @@ export default function ClerkLayout({ children }) {
                 <ClerkModal title="Fast Check-In" icon="fa-user-check" labelledBy="fast-check-in-title" onClose={() => setShowFastCheckInModal(false)} footer={
                     <div className={styles.modalFooter}>
                         <button type="button" className={styles.btnCancel} onClick={() => setShowFastCheckInModal(false)}>Cancel</button>
-                        {checkInMode === "manual" && <button type="submit" form="fast-check-in-form" className={styles.btnPrimaryModal} disabled={!checkInMember || !["active", "expiring"].includes(checkInMember?.status) || checkInSaving}>
+                        {checkInMode === "manual" && <button type="submit" form="fast-check-in-form" className={styles.btnPrimaryModal} disabled={!checkInMember || !checkInMember.checkin_eligible || checkInSaving} title={checkInMember && !checkInMember.checkin_eligible ? checkInMember.checkin_reason : undefined}>
                             {checkInSaving ? "Checking in..." : "Log Check-In"}
                         </button>}
                     </div>
@@ -377,8 +378,8 @@ export default function ClerkLayout({ children }) {
                                 {!checkInLoading && checkInSearch.trim().length >= 2 && !checkInMatches.length && <p className="text-secondary mt-2 mb-0">No members found</p>}
                                 {!checkInMember && checkInMatches.length > 0 && <div className="d-flex flex-column gap-2 mt-2">{checkInMatches.map((member) => <button type="button" className="btn btn-outline-secondary text-start" key={member.id} onClick={() => setCheckInMember(member)}><strong>{member.full_name}</strong><small className="d-block text-secondary">{member.member_code || member.email || "No member code"} · {member.status}</small></button>)}</div>}
                                 {checkInMember && <p className="text-success">Selected: {checkInMember.full_name || checkInMember.email}</p>}
-                                {/* field-error: membership eligibility status */}
-                                {checkInMember && !["active", "expiring"].includes(checkInMember.status) && <p className="text-danger mb-0">{checkInMember.status === "suspended" ? "This member is suspended." : checkInMember.status === "expired" ? "This member's membership has expired." : "This member does not have a current active membership."}</p>}
+                                {/* field-error: check-in eligibility status */}
+                                {checkInMember && !checkInMember.checkin_eligible && <p className="text-danger mb-0">{checkInMember.checkin_reason}</p>}
                             </div>
 
                             <div

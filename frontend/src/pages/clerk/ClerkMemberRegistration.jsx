@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
 import { normalizeQrPayment } from "../../lib/qrPayment";
@@ -58,6 +58,8 @@ export default function ClerkMemberRegistration() {
     const [countdown, setCountdown] = useState(null);
     const [saving, setSaving] = useState(false);
     const [loading, setLoading] = useState(true);
+    const [coachesLoading, setCoachesLoading] = useState(true);
+    const [coachesError, setCoachesError] = useState("");
     const [error, setError] = useState("");
     const [success, setSuccess] = useState(null);
     const [requiredIssues, setRequiredIssues] = useState([]);
@@ -67,15 +69,25 @@ export default function ClerkMemberRegistration() {
     const successRef = useRef(null);
     latestFormRef.current = form;
 
+    const loadCoaches = useCallback(async () => {
+        setCoachesLoading(true);
+        setCoachesError("");
+        try {
+            setCoaches(await api("/clerk/coaches"));
+        } catch (err) {
+            setCoachesError(err.message);
+        } finally {
+            setCoachesLoading(false);
+        }
+    }, []);
+
     useEffect(() => {
-        Promise.all([api("/clerk/plans"), api("/clerk/coaches")])
-            .then(([loadedPlans, loadedCoaches]) => {
-                setPlans(loadedPlans);
-                setCoaches(loadedCoaches);
-            })
+        api("/clerk/plans")
+            .then(setPlans)
             .catch((err) => setError(err.message))
             .finally(() => setLoading(false));
-    }, []);
+        Promise.resolve().then(loadCoaches);
+    }, [loadCoaches]);
 
     useEffect(() => {
         sessionStorage.setItem(draftKey, JSON.stringify({
@@ -178,13 +190,13 @@ export default function ClerkMemberRegistration() {
     const coach = coaches.find((item) => item.id === coachId);
     const quoteMatches = quote?.plan_code === selectedPlan && quote?.is_student === isStudent && quote?.coach_id === (addCoach ? coachId : null);
     const basePrice = Number(quoteMatches ? quote.amount : (isStudent && plan?.student_price != null ? plan.student_price : plan?.price || 0));
-    const coachAmount = Number(quoteMatches ? quote.coachAddonAmount : coach?.addon_amount ?? coach?.monthly_price ?? 0);
+    const coachAmount = Number(quoteMatches ? quote.coachAddonAmount : coach?.addon_amount ?? 0);
     const totalDue = Number(quoteMatches ? quote.total : basePrice + (addCoach ? coachAmount : 0));
     const tendered = Number(cashTendered);
     const shortBy = paymentMethod === "cash" && cashTendered !== "" && tendered < totalDue ? totalDue - tendered : 0;
     const change = paymentMethod === "cash" && tendered >= totalDue ? Math.round((tendered - totalDue) * 100) / 100 : 0;
     const validationErrors = validateRegistration({ ...form, plan_code: selectedPlan });
-    const invalid = Object.keys(validationErrors).length > 0 || !plan || (addCoach && !coachId) || (paymentMethod === "cash" && (cashTendered === "" || tendered < totalDue));
+    const invalid = Object.keys(validationErrors).length > 0 || !plan || (addCoach && (!coachId || !coach)) || (paymentMethod === "cash" && (cashTendered === "" || tendered < totalDue));
 
     const update = (key) => (event) => {
         const value = ["phone", "emergency_contact_phone"].includes(key)
@@ -337,7 +349,11 @@ export default function ClerkMemberRegistration() {
                     </div>
                     <div className={`${styles.panelCard} ${styles.equalHeightCard}`} data-aos="fade-right" data-aos-delay="400">
                         <div className={styles.panelHeader}><i className="fa-solid fa-user-tie text-primary"></i><span>Optional Coach Assistance</span></div>
-                        <div className={styles.panelBody}><div className={styles.coachToggleBox}><label className={styles.checkboxLabel}><input type="checkbox" className={styles.customCheckbox} checked={addCoach} onChange={(event) => { setAddCoach(event.target.checked); setCoachId(""); setCashTendered(""); }} /><div><span className={styles.planName}>Add Coach Assistance</span><span className={styles.planDuration}>Adds personal guidance for fitness routines</span></div></label><select className={styles.formSelect} disabled={!addCoach || saving} value={coachId} onChange={(event) => setCoachId(event.target.value)} style={{ width: "200px" }}><option value="">Select Coach</option>{coaches.map((item) => <option value={item.id} key={item.id}>{item.display_name} (+{money(item.addon_amount || item.monthly_price)})</option>)}</select></div></div>
+                        <div className={styles.panelBody}><div className={styles.coachToggleBox}><label className={styles.checkboxLabel}><input type="checkbox" className={styles.customCheckbox} checked={addCoach} onChange={(event) => { setAddCoach(event.target.checked); setCoachId(""); setCashTendered(""); }} /><div><span className={styles.planName}>Add Coach Assistance</span><span className={styles.planDuration}>Adds personal guidance for fitness routines</span></div></label><select className={styles.formSelect} aria-label="Select coach assistance" disabled={!addCoach || saving || coachesLoading || Boolean(coachesError) || !coaches.length} value={coachId} onChange={(event) => setCoachId(event.target.value)} style={{ width: "200px" }}><option value="">Select Coach</option>{coaches.map((item) => <option value={item.id} key={item.id}>{item.display_name} (+{money(item.addon_amount)} / month)</option>)}</select></div>
+                            {coachesLoading && <p className="text-secondary mt-2 mb-0">Loading coaches...</p>}
+                            {coachesError && <InlineError error={coachesError} onRetry={loadCoaches} />}
+                            {!coachesLoading && !coachesError && !coaches.length && <p className="text-secondary mt-2 mb-0">No active coaches yet.</p>}
+                        </div>
                     </div>
                 </div>
                 <div className="col-12 col-xl-4 d-flex flex-column gap-4">
