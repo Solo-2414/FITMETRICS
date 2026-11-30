@@ -370,3 +370,9 @@ input:checked + .toggleSlider:before {
     font-size: 0.75rem;
     font-weight: 600;
 }
+
+/* added for admin settings UI clipping fix */
+.businessDetailsCard {
+    height: auto;
+    flex: 0 0 auto;
+}

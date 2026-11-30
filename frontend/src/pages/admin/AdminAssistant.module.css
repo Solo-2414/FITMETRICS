@@ -935,3 +935,46 @@
         animation: none;
     }
 }
+
+/* added for task 37 admin AI assistant */
+.historyControls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 0 4px 10px;
+}
+
+.historyToolButton {
+    padding: 6px 8px;
+    font-size: .7rem;
+}
+
+.selectionCount {
+    color: var(--text-color);
+    font-size: .7rem;
+    white-space: nowrap;
+}
+
+.historyRow {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 6px;
+}
+
+.historyRow > .historyItem {
+    flex: 1;
+}
+
+.historyCheckbox {
+    width: 16px;
+    height: 16px;
+    flex: 0 0 16px;
+    accent-color: var(--primary-color);
+    cursor: pointer;
+}
+
+.historyCheckbox:disabled {
+    cursor: not-allowed;
+}

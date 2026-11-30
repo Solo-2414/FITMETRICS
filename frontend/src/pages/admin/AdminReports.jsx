@@ -34,6 +34,7 @@ export default function AdminReports() {
     const [customStart, setCustomStart] = useState(() => `${today().slice(0, 7)}-01`);
     const [customEnd, setCustomEnd] = useState(() => today());
     const [showSelectiveExport, setShowSelectiveExport] = useState(false);
+    const [selectiveExporting, setSelectiveExporting] = useState(false);
     const [selectedSections, setSelectedSections] = useState({
         sales: true,
         membership: true,
@@ -140,12 +141,14 @@ export default function AdminReports() {
             collections: "Sales & Revenue",
             attendance: "Attendance & Check-Ins",
             members: "Membership & Plans",
+            selective: "Selective Export",
         };
         const reportNames = {
             sales: "Sales Summary",
             collections: "Collections Log",
             attendance: "Attendance Summary",
             members: "Member Status List",
+            selective: "Selective Report Summary",
         };
         const rows = downloads.map((download) => {
             const planId = download.filters?.plan;
@@ -243,6 +246,7 @@ export default function AdminReports() {
             collections: "Sales & Revenue",
             attendance: "Attendance & Check-Ins",
             members: "Membership & Plans",
+            selective: "Selective Exports",
         };
         for (const download of downloads) {
             const label = labelByType[download.report_type] || "Other";
@@ -291,140 +295,40 @@ export default function AdminReports() {
         return sections;
     };
 
-    const escapeCsv = (value) => `"${String(value ?? "").replaceAll('"', '""')}"`;
-
-    const downloadSelectiveCsv = () => {
+    const downloadSelectiveExport = async (format) => {
         const sections = getSelectiveSections();
         if (!sections) return;
-        const csvRows = [
-            ["FITMETRICS", "Selective Report Summary"],
-            ["Period", periodLabel],
-            ["Category Filter", category],
-            ["Status Filter", statusFilter],
-            [],
-        ];
-        const sectionLabels = {
-            sales: "Monthly Sales Summary",
-            membership: "Daily Cash & GCash Collection Log",
-            attendance: "Member Attendance Summary",
-            inactive: "Expired & Inactive Member List",
-        };
-        sections.forEach((section) => {
-            csvRows.push([sectionLabels[section]]);
-            csvRows.push(["Metric", "Value"]);
-            if (section === "sales") {
-                csvRows.push(["Total Revenue", `₱${Number(revenue.total || 0).toLocaleString("en-PH", { minimumFractionDigits: 2 })}`]);
-                csvRows.push(["Discounts", `₱${money(revenue.discounts)}`]);
-                csvRows.push(["Paid Transactions", Number(revenue.cashCount || 0) + Number(revenue.onlineCount || 0)]);
-            } else if (section === "membership") {
-                csvRows.push(["Cash Collected", `₱${money(revenue.cash)}`]);
-                csvRows.push(["GCash / Online Collected", `₱${money(revenue.online)}`]);
-                csvRows.push(["Paid Transactions", Number(revenue.cashCount || 0) + Number(revenue.onlineCount || 0)]);
-            } else if (section === "attendance") {
-                csvRows.push(["Total Visits", attendance.total || 0]);
-                csvRows.push(["Average Per Day", attendance.averagePerDay || 0]);
-                csvRows.push(["Peak Window", attendance.peak ? `${attendance.peak.startHour}:00 - ${attendance.peak.endHour}:00` : "No data"]);
-            } else {
-                csvRows.push(["Expired in Last 7 Days", members.expiredLast7Days || 0]);
-                csvRows.push(["Expiring Within 48 Hours", members.expiringWithin48Hours || 0]);
-                csvRows.push(["Inactive Members", members.inactive || 0]);
-            }
-            csvRows.push([]);
-        });
-        const csv = csvRows.map((row) => row.map(escapeCsv).join(",")).join("\r\n");
-        const blob = new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = `reports-summary-${period.start}-to-${period.end}.csv`;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        URL.revokeObjectURL(url);
-        setShowSelectiveExport(false);
-        toast.success("Selective report CSV downloaded.");
-    };
-
-    const downloadSelectivePdf = async () => {
-        const sections = getSelectiveSections();
-        if (!sections) return;
-        const escapeHtml = (value) => String(value ?? "")
-            .replaceAll("&", "&amp;")
-            .replaceAll("<", "&lt;")
-            .replaceAll(">", "&gt;");
-        const sectionHtml = sections.map((section) => {
-            const labels = {
-                sales: "Monthly Sales Summary",
-                membership: "Daily Cash & GCash Collection Log",
-                attendance: "Member Attendance Summary",
-                inactive: "Expired & Inactive Member List",
-            };
-            let rows = [];
-            if (section === "sales") rows = [
-                ["Total Revenue", `₱${money(revenue.total)}`],
-                ["Discounts", `₱${money(revenue.discounts)}`],
-                ["Paid Transactions", String(Number(revenue.cashCount || 0) + Number(revenue.onlineCount || 0))],
-            ];
-            if (section === "membership") rows = [
-                ["Cash Collected", `₱${money(revenue.cash)}`],
-                ["GCash / Online Collected", `₱${money(revenue.online)}`],
-                ["Paid Transactions", String(Number(revenue.cashCount || 0) + Number(revenue.onlineCount || 0))],
-            ];
-            if (section === "attendance") rows = [
-                ["Total Visits", String(attendance.total || 0)],
-                ["Average Per Day", String(attendance.averagePerDay || 0)],
-                ["Peak Window", attendance.peak ? `${attendance.peak.startHour}:00 - ${attendance.peak.endHour}:00` : "No data"],
-            ];
-            if (section === "inactive") rows = [
-                ["Expired in Last 7 Days", String(members.expiredLast7Days || 0)],
-                ["Expiring Within 48 Hours", String(members.expiringWithin48Hours || 0)],
-                ["Inactive Members", String(members.inactive || 0)],
-            ];
-            return `<section><h2>${labels[section]}</h2><table><thead><tr><th>Metric</th><th>Value</th></tr></thead><tbody>
-                ${rows.map((row) => `<tr><td>${escapeHtml(row[0])}</td><td>${escapeHtml(row[1])}</td></tr>`).join("")}
-            </tbody></table></section>`;
-        }).join("");
-        const html = `<div style="font-family:Arial,sans-serif;color:#1e293b;padding:28px">
-            <style>
-                section{margin-top:18px;page-break-inside:avoid}
-                table{width:100%;border-collapse:collapse;margin-top:8px}
-                th,td{border:1px solid #cbd5e1;padding:7px;text-align:left;font-size:11px}
-                th{background:#f1f5f9}
-            </style>
-            <h1 style="margin:0 0 6px">FITMETRICS Reports Summary</h1>
-            <p><strong>Period:</strong> ${escapeHtml(periodLabel)}</p>
-            ${sectionHtml}
-        </div>`;
+        setSelectiveExporting(true);
         try {
-            const html2pdfModule = await import("html2pdf.js").catch(() => null);
-            const html2pdf = html2pdfModule?.default || html2pdfModule;
-            if (html2pdf) {
-                const wrapper = document.createElement("div");
-                wrapper.innerHTML = html;
-                await html2pdf().set({
-                    margin: 10,
-                    filename: `reports-summary-${period.start}-to-${period.end}.pdf`,
-                    image: { type: "jpeg", quality: 0.98 },
-                    html2canvas: { scale: 2, useCORS: true },
-                    jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
-                }).from(wrapper).save();
-                setShowSelectiveExport(false);
-                toast.success("Selective report PDF downloaded.");
-            } else {
-                const printWindow = window.open("", "_blank");
-                if (!printWindow) {
-                    toast.warning("Please allow popups to download the PDF.");
-                    return;
-                }
-                printWindow.document.write(`<!doctype html><html><head><title>FITMETRICS Reports Summary</title><style>body{font-family:Arial,sans-serif;color:#1e293b;padding:24px}table{width:100%;border-collapse:collapse;margin:12px 0 24px}th,td{border:1px solid #cbd5e1;padding:8px;text-align:left;font-size:12px}th{background:#f1f5f9}section{page-break-inside:avoid}</style></head><body>${html}</body></html>`);
-                printWindow.document.close();
-                printWindow.focus();
-                printWindow.print();
-                setShowSelectiveExport(false);
-                toast.success("Printable report opened for PDF download.");
+            const query = new URLSearchParams({
+                format,
+                start: period.start,
+                end: period.end,
+                plan,
+                shift,
+                sections: sections.join(","),
+            });
+            const { blob, filename } = await downloadApi(`/admin/reports/selective-export?${query}`);
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = filename || `fitmetrics-selective-summary-${period.start}-to-${period.end}.${format}`;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            window.setTimeout(() => URL.revokeObjectURL(url), 0);
+            setShowSelectiveExport(false);
+            toast.success(`Selective report ${format.toUpperCase()} downloaded.`);
+            try {
+                const reportData = await api("/admin/reports");
+                setDownloads(reportData.downloads || []);
+            } catch (refreshError) {
+                toast.error(`The export downloaded, but report history could not be refreshed. ${toastError(refreshError)}`);
             }
         } catch (err) {
             toast.error(toastError(err));
+        } finally {
+            setSelectiveExporting(false);
         }
     };
     return (
@@ -478,6 +382,7 @@ export default function AdminReports() {
                             <option>Membership & Plans</option>
                             <option>Attendance & Check-Ins</option>
                             <option>Churn & Retention Summary</option>
+                            <option>Selective Export</option>
                         </select>
                         <select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setReportPage(1); }}>
                             <option>All Statuses</option>
@@ -616,10 +521,10 @@ export default function AdminReports() {
                             ))}
                         </div>
                         <div className={styles.selectiveExportButtons}>
-                            <button className={styles.btnExportPrimary} type="button" onClick={downloadSelectivePdf}>
+                            <button className={styles.btnExportPrimary} type="button" disabled={selectiveExporting} onClick={() => downloadSelectiveExport("pdf")}>
                                 <i className="fa-solid fa-file-pdf"></i> Download PDF
                             </button>
-                            <button className={styles.btnExportSecondary} type="button" onClick={downloadSelectiveCsv}>
+                            <button className={styles.btnExportSecondary} type="button" disabled={selectiveExporting} onClick={() => downloadSelectiveExport("csv")}>
                                 <i className="fa-solid fa-file-csv"></i> Download CSV
                             </button>
                         </div>
@@ -973,7 +878,7 @@ export default function AdminReports() {
                             {!filteredDownloads.length && <tr><td colSpan="6" className="text-center text-secondary py-4">No audit downloads match the selected filters.</td></tr>}
                             {visibleDownloads.map((download) => (
                                 <tr key={download.id}>
-                                    <td><div className="d-flex align-items-center gap-2 text-white fw-bold"><i className="fa-solid fa-file-invoice text-secondary"></i>{download.report_type}</div></td>
+                                    <td><div className="d-flex align-items-center gap-2 text-white fw-bold"><i className="fa-solid fa-file-invoice text-secondary"></i>{download.report_type === "selective" ? "Selective Export" : download.report_type}</div></td>
                                     <td>{download.period_start} - {download.period_end}</td>
                                     <td>{download.generated_by_name}</td>
                                     <td><span className={download.format === "pdf" ? styles.formatBadgePrimary : styles.formatBadgeSuccess}>.{download.format.toUpperCase()}</span></td>

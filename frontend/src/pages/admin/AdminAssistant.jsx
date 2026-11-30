@@ -237,10 +237,16 @@ export default function AdminAssistant() {
     const [historyOpen, setHistoryOpen] = useState(false);
     const [copiedMessageId, setCopiedMessageId] = useState(null);
     const [removingChatId, setRemovingChatId] = useState(null);
+    const [selectMode, setSelectMode] = useState(false);
+    const [selectedConversationIds, setSelectedConversationIds] = useState([]);
+    const [deletingSelected, setDeletingSelected] = useState(false);
     const [isAtLatest, setIsAtLatest] = useState(true);
     const threadRef = useRef(null);
     const composerInputRef = useRef(null);
     const newChatButtonRef = useRef(null);
+    const activeConversationIdRef = useRef(null);
+    const newChatDraftRef = useRef(false);
+    const navigationVersionRef = useRef(0);
     const localMessageSequence = useRef(0);
     const isAtLatestRef = useRef(true);
     const copyTimerRef = useRef(null);
@@ -250,6 +256,7 @@ export default function AdminAssistant() {
     const isRateLimited = rateLimitSeconds > 0;
 
     const loadHistory = useCallback(async () => {
+        const navigationVersion = navigationVersionRef.current;
         setLoading(true);
         setError("");
         try {
@@ -259,11 +266,15 @@ export default function AdminAssistant() {
             ]);
             setConversations(result.conversations || []);
             setQuota(quotaResult);
-            if (isNewChat) return;
-            if (conversationId && result.conversations?.some((item) => item.id === conversationId)) return;
+            if (newChatDraftRef.current || navigationVersion !== navigationVersionRef.current) return;
+            if (activeConversationIdRef.current && result.conversations?.some((item) => item.id === activeConversationIdRef.current)) return;
             if (result.conversations?.[0]) {
                 const detail = await api(`/admin/ai/conversations/${result.conversations[0].id}`);
+                if (newChatDraftRef.current || navigationVersion !== navigationVersionRef.current) return;
+                activeConversationIdRef.current = detail.conversation.id;
+                newChatDraftRef.current = false;
                 setConversationId(detail.conversation.id);
+                setIsNewChat(false);
                 setMessages((detail.messages || []).map((message) => ({ ...message, ...(message.metadata || {}) })));
             }
         } catch (err) {
@@ -272,7 +283,7 @@ export default function AdminAssistant() {
             setLoading(false);
             setHistoryLoaded(true);
         }
-    }, [conversationId, isNewChat]);
+    }, []);
 
     useEffect(() => {
         const timer = window.setTimeout(() => { loadHistory(); }, 0);
@@ -309,6 +320,17 @@ export default function AdminAssistant() {
         if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
     }, []);
 
+    useEffect(() => {
+        if (!selectMode) return undefined;
+        const onKeyDown = (event) => {
+            if (event.key !== "Escape") return;
+            setSelectMode(false);
+            setSelectedConversationIds([]);
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, [selectMode]);
+
     const onThreadScroll = () => {
         const thread = threadRef.current;
         if (!thread) return;
@@ -318,19 +340,36 @@ export default function AdminAssistant() {
     };
 
     const selectConversation = async (id) => {
+        if (isNewChat && input.trim()) {
+            const confirmed = await confirm({
+                title: "Discard draft?",
+                message: "Your unsent draft will be discarded. Continue?",
+                confirmLabel: "Discard draft",
+                danger: true,
+            });
+            if (!confirmed) return;
+        }
+        navigationVersionRef.current += 1;
+        const navigationVersion = navigationVersionRef.current;
+        activeConversationIdRef.current = id;
+        newChatDraftRef.current = false;
         setConversationId(id);
         setIsNewChat(false);
+        setInput("");
+        setError("");
+        setMessages([]);
         setLoadingConversation(true);
         setHistoryOpen(false);
         isAtLatestRef.current = true;
         setIsAtLatest(true);
         try {
             const result = await api(`/admin/ai/conversations/${id}`);
+            if (navigationVersion !== navigationVersionRef.current) return;
             setMessages((result.messages || []).map((message) => ({ ...message, ...(message.metadata || {}) })));
         } catch (err) {
-            toast.error(toastError(err));
+            if (navigationVersion === navigationVersionRef.current) toast.error(toastError(err));
         } finally {
-            setLoadingConversation(false);
+            if (navigationVersion === navigationVersionRef.current) setLoadingConversation(false);
         }
     };
 
@@ -350,6 +389,8 @@ export default function AdminAssistant() {
                 method: "POST",
                 body: { conversationId, message: message.trim() },
             });
+            activeConversationIdRef.current = result.conversationId;
+            newChatDraftRef.current = false;
             setConversationId(result.conversationId);
             setIsNewChat(false);
             setRateLimitSeconds(0);
@@ -371,7 +412,7 @@ export default function AdminAssistant() {
                 const existing = current.find((item) => item.id === result.conversationId);
                 return [{
                     id: result.conversationId,
-                    title: existing?.title || message.trim().slice(0, 80),
+                    title: existing?.title || message.trim().slice(0, 60),
                     updated_at: new Date().toISOString(),
                 }, ...current.filter((item) => item.id !== result.conversationId)];
             });
@@ -405,13 +446,21 @@ export default function AdminAssistant() {
     };
 
     const newChat = () => {
+        navigationVersionRef.current += 1;
+        activeConversationIdRef.current = null;
+        newChatDraftRef.current = true;
         setConversationId(null);
         setIsNewChat(true);
         setMessages([]);
         setInput("");
         setError("");
+        setLoadingConversation(false);
+        setSelectMode(false);
+        setSelectedConversationIds([]);
+        setHistoryOpen(true);
         isAtLatestRef.current = true;
         setIsAtLatest(true);
+        composerInputRef.current?.focus();
     };
 
     const deleteChat = async () => {
@@ -433,8 +482,47 @@ export default function AdminAssistant() {
             }, 180);
             newChat();
             newChatButtonRef.current?.focus();
+            toast.success("Conversation deleted.");
         } catch (err) {
             toast.error(toastError(err));
+        }
+    };
+
+    const toggleConversationSelection = (id) => {
+        setSelectedConversationIds((current) => current.includes(id)
+            ? current.filter((selectedId) => selectedId !== id)
+            : [...current, id]);
+    };
+
+    const deleteSelectedChats = async () => {
+        if (!selectedConversationIds.length || deletingSelected || sending) return;
+        const ids = [...selectedConversationIds];
+        const confirmed = await confirm({
+            title: "Delete selected conversations?",
+            message: `Delete ${ids.length} conversations? This cannot be undone.`,
+            confirmLabel: "Delete selected",
+            danger: true,
+        });
+        if (!confirmed) return;
+        setDeletingSelected(true);
+        try {
+            const result = await api("/admin/ai/conversations", {
+                method: "DELETE",
+                body: { ids },
+            });
+            setConversations((current) => current.filter((item) => !ids.includes(item.id)));
+            setSelectedConversationIds([]);
+            setSelectMode(false);
+            if (ids.includes(conversationId)) newChat();
+            const skippedText = result.skipped
+                ? ` ${result.skipped} unavailable conversation${result.skipped === 1 ? " was" : "s were"} skipped.`
+                : "";
+            if (result.deleted > 0) toast.success(`Deleted ${result.deleted} conversation${result.deleted === 1 ? "" : "s"}.${skippedText}`);
+            else toast.info(`No conversations were deleted.${skippedText}`);
+        } catch (err) {
+            toast.error(toastError(err));
+        } finally {
+            setDeletingSelected(false);
         }
     };
 
@@ -454,6 +542,9 @@ export default function AdminAssistant() {
         () => conversations.find((item) => item.id === conversationId)?.title || "New conversation",
         [conversations, conversationId],
     );
+    const historyCount = conversations.length + (isNewChat ? 1 : 0);
+    const allConversationsSelected = conversations.length > 0
+        && conversations.every((item) => selectedConversationIds.includes(item.id));
     const usedQuota = quota ? Math.max(0, quota.dailyLimit - quota.remainingQuota) : 0;
     const quotaPercent = quota?.dailyLimit ? Math.min(100, (usedQuota / quota.dailyLimit) * 100) : 0;
     const quotaIsNearLimit = quotaPercent >= 80;
@@ -481,7 +572,7 @@ export default function AdminAssistant() {
                         className={styles.dangerButton}
                         type="button"
                         onClick={deleteChat}
-                        disabled={!conversationId || sending}
+                        disabled={!conversationId || sending || deletingSelected}
                     >
                         <i className="fa-regular fa-trash-can" aria-hidden="true"></i> Delete
                     </button>
@@ -494,7 +585,7 @@ export default function AdminAssistant() {
                 <aside className={styles.history} aria-label="Conversation history">
                     <div className={styles.historyHeading}>
                         <span>Conversations</span>
-                        <span className={styles.count}>{conversations.length}</span>
+                        <span className={styles.count}>{historyCount}</span>
                     </div>
                     <button
                         className={styles.historyToggle}
@@ -503,9 +594,63 @@ export default function AdminAssistant() {
                         aria-controls="assistant-history-list"
                         onClick={() => setHistoryOpen((open) => !open)}
                     >
-                        <span>Conversations <span className={styles.count}>{conversations.length}</span></span>
+                        <span>Conversations <span className={styles.count}>{historyCount}</span></span>
                         <i className="fa-solid fa-chevron-down" aria-hidden="true"></i>
                     </button>
+                    <div className={styles.historyControls}>
+                        {!selectMode ? (
+                            <button
+                                className={`${styles.secondaryButton} ${styles.historyToolButton}`}
+                                type="button"
+                                onClick={() => {
+                                    setSelectedConversationIds([]);
+                                    setSelectMode(true);
+                                }}
+                                disabled={sending || deletingSelected || conversations.length === 0}
+                            >
+                                Select
+                            </button>
+                        ) : (
+                            <>
+                                <span className={styles.selectionCount}>{selectedConversationIds.length} selected</span>
+                                <button
+                                    className={`${styles.secondaryButton} ${styles.historyToolButton}`}
+                                    type="button"
+                                    onClick={() => setSelectedConversationIds(conversations.map((item) => item.id))}
+                                    disabled={deletingSelected || allConversationsSelected || conversations.length === 0}
+                                >
+                                    Select all
+                                </button>
+                                <button
+                                    className={`${styles.secondaryButton} ${styles.historyToolButton}`}
+                                    type="button"
+                                    onClick={() => setSelectedConversationIds([])}
+                                    disabled={deletingSelected || selectedConversationIds.length === 0}
+                                >
+                                    Clear
+                                </button>
+                                <button
+                                    className={`${styles.dangerButton} ${styles.historyToolButton}`}
+                                    type="button"
+                                    onClick={deleteSelectedChats}
+                                    disabled={deletingSelected || sending || selectedConversationIds.length === 0}
+                                >
+                                    {deletingSelected ? "Deleting..." : "Delete selected"}
+                                </button>
+                                <button
+                                    className={`${styles.secondaryButton} ${styles.historyToolButton}`}
+                                    type="button"
+                                    onClick={() => {
+                                        setSelectMode(false);
+                                        setSelectedConversationIds([]);
+                                    }}
+                                    disabled={deletingSelected}
+                                >
+                                    Cancel
+                                </button>
+                            </>
+                        )}
+                    </div>
                     <div id="assistant-history-list" className={`${styles.historyList} ${historyOpen ? "" : styles.collapsed}`}>
                         {showHistorySkeleton ? (
                             <SkeletonRegion label="Loading conversations" className={styles.historySkeleton}>
@@ -516,18 +661,47 @@ export default function AdminAssistant() {
                                     </div>
                                 ))}
                             </SkeletonRegion>
-                        ) : conversations.length ? conversations.map((item) => (
-                            <button
-                                className={`${styles.historyItem} ${item.id === conversationId ? styles.selected : ""} ${item.id === removingChatId ? styles.removing : ""}`}
-                                type="button"
-                                key={item.id}
-                                onClick={() => selectConversation(item.id)}
-                                disabled={sending || loadingConversation || item.id === removingChatId}
-                            >
-                                <strong>{item.title || "Untitled conversation"}</strong>
-                                <small>{formatDate(item.updated_at)}</small>
-                            </button>
-                        )) : <p className={styles.muted}>No conversations yet.</p>}
+                        ) : (
+                            <>
+                                {isNewChat && (
+                                    <div className={styles.historyRow}>
+                                        <button
+                                            className={`${styles.historyItem} ${styles.selected}`}
+                                            type="button"
+                                            aria-current="page"
+                                            onClick={() => composerInputRef.current?.focus()}
+                                        >
+                                            <strong>New conversation</strong>
+                                            <small>Unsaved draft</small>
+                                        </button>
+                                    </div>
+                                )}
+                                {conversations.map((item) => (
+                                    <div className={styles.historyRow} key={item.id}>
+                                        {selectMode && (
+                                            <input
+                                                className={styles.historyCheckbox}
+                                                type="checkbox"
+                                                aria-label={`Select ${item.title || "untitled conversation"}`}
+                                                checked={selectedConversationIds.includes(item.id)}
+                                                onChange={() => toggleConversationSelection(item.id)}
+                                                disabled={sending || loadingConversation || deletingSelected || item.id === removingChatId}
+                                            />
+                                        )}
+                                        <button
+                                            className={`${styles.historyItem} ${item.id === conversationId ? styles.selected : ""} ${item.id === removingChatId ? styles.removing : ""}`}
+                                            type="button"
+                                            onClick={() => selectConversation(item.id)}
+                                            disabled={sending || loadingConversation || deletingSelected || item.id === removingChatId}
+                                        >
+                                            <strong>{item.title || "Untitled conversation"}</strong>
+                                            <small>{formatDate(item.updated_at)}</small>
+                                        </button>
+                                    </div>
+                                ))}
+                                {!conversations.length && !isNewChat && <p className={styles.muted}>No conversations yet.</p>}
+                            </>
+                        )}
                     </div>
                 </aside>
 

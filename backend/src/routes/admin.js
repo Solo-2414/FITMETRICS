@@ -12,12 +12,14 @@ import { fanoutAnnouncement } from '../services/announcements.js';
 import { sendEmail } from '../services/mailer.js';
 import { getOpenMemberAttendanceCount } from '../services/attendance.js';
 import { buildReportCsv, buildReportPdf, buildReportXlsx, formatPeriod, reportFileName } from '../lib/reports/index.js';
+import { buildSelectiveReportSpec, SELECTIVE_REPORT_SECTIONS } from '../lib/reports/selectiveReport.js';
 import { getActiveMemberCount, getMembershipState, getQueuedMemberIds } from '../services/membershipState.js';
 
 const router = Router();
 router.use('/admin', requireAuth, requireRole('admin'));
 const backupLimiter = rateLimit({ windowMs: 60 * 60_000, limit: 3, message: { error: 'Export limit reached. Try again later.' } });
 const PAYMENT_MODES = ['cash', 'qrph'];
+class SettingsValidationError extends Error {}
 const UUID_PATTERN = /^[0-9a-f-]{36}$/i;
 const TIME_RE = /^\d{2}:\d{2}(?::\d{2})?$/;
 const timeValue = (value) => {
@@ -67,29 +69,29 @@ router.get('/admin/walk-ins/:id', async (req, res, next) => {
 const validateSettings = (body, current = {}) => {
   const allowed = ['gym_name', 'address', 'phone', 'email', 'monday_saturday_open', 'monday_saturday_close', 'sunday_open', 'sunday_close', 'expiry_reminder_days', 'notifications', 'maintenance_enabled', 'maintenance_message', 'payment_modes', 'allow_member_registrations', 'show_live_capacity', 'maintenance_starts_at', 'business_legal_name', 'business_address', 'business_tin', 'vat_status', 'receipt_series_prefix', 'bir_permit_note', 'receipt_footer_note', 'support_email', 'support_phone', 'churn_reminder_message'];
   const updates = Object.fromEntries(allowed.filter((key) => Object.hasOwn(body || {}, key)).map((key) => [key, body[key]]));
-  if (Object.hasOwn(updates, 'gym_name') && (typeof updates.gym_name !== 'string' || updates.gym_name.trim().length < 1 || updates.gym_name.length > 100)) throw new Error('Gym name must be 1-100 characters.');
-  if (Object.hasOwn(updates, 'email') && updates.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(updates.email)) throw new Error('Contact email must be valid or empty.');
-  if (Object.hasOwn(updates, 'phone') && (typeof updates.phone !== 'string' || updates.phone.length > 30)) throw new Error('Contact phone must be at most 30 characters.');
+  if (Object.hasOwn(updates, 'gym_name') && (typeof updates.gym_name !== 'string' || updates.gym_name.trim().length < 1 || updates.gym_name.length > 100)) throw new SettingsValidationError('Gym name must be 1-100 characters.');
+  if (Object.hasOwn(updates, 'email') && updates.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(updates.email)) throw new SettingsValidationError('Contact email must be valid or empty.');
+  if (Object.hasOwn(updates, 'phone') && (typeof updates.phone !== 'string' || updates.phone.length > 30)) throw new SettingsValidationError('Contact phone must be at most 30 characters.');
   for (const [label, pair] of [['Monday to Saturday', ['monday_saturday_open', 'monday_saturday_close']], ['Sunday', ['sunday_open', 'sunday_close']]]) {
     if (pair.some((key) => Object.hasOwn(updates, key))) {
       const opening = updates[pair[0]] ?? current[pair[0]];
       const closing = updates[pair[1]] ?? current[pair[1]];
       const openingMinutes = timeValue(opening);
       const closingMinutes = timeValue(closing);
-      if (openingMinutes === null || closingMinutes === null) throw new Error(`${label}: enter opening and closing times in a valid time format.`);
-      if (closingMinutes <= openingMinutes) throw new Error(`${label}: closing time must be later than opening time.`);
+      if (openingMinutes === null || closingMinutes === null) throw new SettingsValidationError(`${label}: enter opening and closing times in a valid time format.`);
+      if (closingMinutes <= openingMinutes) throw new SettingsValidationError(`${label}: closing time must be later than opening time.`);
     }
   }
-  if (Object.hasOwn(updates, 'expiry_reminder_days') && (!Number.isInteger(updates.expiry_reminder_days) || updates.expiry_reminder_days < 1 || updates.expiry_reminder_days > 30)) throw new Error('Expiration reminder days must be an integer from 1 to 30.');
-  if (Object.hasOwn(updates, 'payment_modes') && (!Array.isArray(updates.payment_modes) || !updates.payment_modes.every((mode) => PAYMENT_MODES.includes(mode)) || updates.payment_modes.length === 0)) throw new Error('Select at least one valid payment mode.');
-  if (Object.hasOwn(updates, 'vat_status') && !['vat', 'non_vat', 'unregistered'].includes(updates.vat_status)) throw new Error('VAT status is invalid.');
+  if (Object.hasOwn(updates, 'expiry_reminder_days') && (!Number.isInteger(updates.expiry_reminder_days) || updates.expiry_reminder_days < 1 || updates.expiry_reminder_days > 30)) throw new SettingsValidationError('Expiration reminder days must be an integer from 1 to 30.');
+  if (Object.hasOwn(updates, 'payment_modes') && (!Array.isArray(updates.payment_modes) || !updates.payment_modes.every((mode) => PAYMENT_MODES.includes(mode)) || updates.payment_modes.length === 0)) throw new SettingsValidationError('Select at least one valid payment mode.');
+  if (Object.hasOwn(updates, 'vat_status') && !['vat', 'non_vat', 'unregistered'].includes(updates.vat_status)) throw new SettingsValidationError('VAT status is invalid.');
   for (const key of ['business_legal_name', 'business_address', 'business_tin', 'receipt_series_prefix', 'bir_permit_note', 'receipt_footer_note', 'support_email', 'support_phone']) {
-    if (Object.hasOwn(updates, key) && typeof updates[key] !== 'string') throw new Error(`${key} must be text.`);
+    if (Object.hasOwn(updates, key) && typeof updates[key] !== 'string') throw new SettingsValidationError(`${key} must be text.`);
   }
-  for (const key of ['maintenance_enabled', 'allow_member_registrations', 'show_live_capacity']) if (Object.hasOwn(updates, key) && typeof updates[key] !== 'boolean') throw new Error(`${key} must be a boolean.`);
-  if (Object.hasOwn(updates, 'maintenance_message') && (typeof updates.maintenance_message !== 'string' || updates.maintenance_message.length > 300)) throw new Error('Maintenance message must be at most 300 characters.');
-  if (Object.hasOwn(updates, 'churn_reminder_message') && (typeof updates.churn_reminder_message !== 'string' || updates.churn_reminder_message.trim().length < 1 || updates.churn_reminder_message.length > 500)) throw new Error('Churn reminder message must be 1-500 characters.');
-  if (Object.hasOwn(updates, 'maintenance_starts_at') && updates.maintenance_starts_at !== null && Number.isNaN(Date.parse(updates.maintenance_starts_at))) throw new Error('Maintenance start time must be a valid date.');
+  for (const key of ['maintenance_enabled', 'allow_member_registrations', 'show_live_capacity']) if (Object.hasOwn(updates, key) && typeof updates[key] !== 'boolean') throw new SettingsValidationError(`${key} must be a boolean.`);
+  if (Object.hasOwn(updates, 'maintenance_message') && (typeof updates.maintenance_message !== 'string' || updates.maintenance_message.length > 300)) throw new SettingsValidationError('Maintenance message must be at most 300 characters.');
+  if (Object.hasOwn(updates, 'churn_reminder_message') && (typeof updates.churn_reminder_message !== 'string' || updates.churn_reminder_message.trim().length < 1 || updates.churn_reminder_message.length > 500)) throw new SettingsValidationError('Churn reminder message must be 1-500 characters.');
+  if (Object.hasOwn(updates, 'maintenance_starts_at') && updates.maintenance_starts_at !== null && Number.isNaN(Date.parse(updates.maintenance_starts_at))) throw new SettingsValidationError('Maintenance start time must be a valid date.');
   return updates;
 };
 const crcTable = Array.from({ length: 256 }, (_, n) => {
@@ -994,6 +996,69 @@ router.get('/admin/reports/export', async (req, res, next) => {
   }
 });
 
+router.get('/admin/reports/selective-export', async (req, res, next) => {
+  try {
+    const format = String(req.query.format || '');
+    if (!['csv', 'pdf'].includes(format)) return res.status(400).json({ error: 'Invalid selective report format.' });
+    const filters = reportFilters({ ...req.query, type: 'sales', format });
+    const requestedSections = String(req.query.sections || '').split(',');
+    const sections = [...new Set(requestedSections)];
+    if (!sections.length || requestedSections.some((section) => !SELECTIVE_REPORT_SECTIONS.includes(section))) {
+      return res.status(400).json({ error: 'Invalid selective report sections.' });
+    }
+
+    const summary = await supabaseAdmin.rpc('reports_summary', {
+      p_start: filters.start,
+      p_end: filters.end,
+      p_plan: filters.plan === 'all' || filters.plan === 'walk-ins' ? null : filters.plan,
+      p_shift: filters.shift,
+      p_walk_ins: filters.plan === 'walk-ins',
+    });
+    if (summary.error) return next(summary.error);
+    const profile = await supabaseAdmin.from('profiles').select('full_name').eq('id', req.user.id).maybeSingle();
+    if (profile.error) return next(profile.error);
+    const settings = await supabaseAdmin.from('gym_settings').select('gym_name').eq('id', true).maybeSingle();
+    if (settings.error) return next(settings.error);
+
+    const spec = buildSelectiveReportSpec({
+      summary: summary.data,
+      sections,
+      start: filters.start,
+      end: filters.end,
+      gymName: settings.data?.gym_name || "Analyn's Fitness Gym",
+      generatedBy: profile.data?.full_name || 'FITMETRICS',
+    });
+    const content = format === 'pdf' ? await buildReportPdf(spec) : buildReportCsv(spec);
+    const contentType = format === 'pdf' ? 'application/pdf' : 'text/csv; charset=utf-8';
+    const filterDetails = { plan: filters.plan, shift: filters.shift, sections };
+    const { data: download, error: downloadError } = await supabaseAdmin.from('report_downloads').insert({
+      report_type: 'selective',
+      period_start: filters.start,
+      period_end: filters.end,
+      filters: filterDetails,
+      format,
+      generated_by: req.user.id,
+    }).select().single();
+    if (downloadError) return next(downloadError);
+    const { error: auditError } = await supabaseAdmin.from('audit_log').insert({
+      actor_id: req.user.id,
+      action: 'report_downloaded',
+      entity_type: 'report_download',
+      entity_id: download.id,
+      details: { report_type: 'selective', format, period_start: filters.start, period_end: filters.end, filters: filterDetails, row_count: spec.rows.length },
+    });
+    if (auditError) return next(auditError);
+
+    return res.status(200).set({
+      'Content-Type': contentType,
+      'Content-Disposition': `attachment; filename="${reportFileName('selective-summary', `${filters.start}-to-${filters.end}`, format)}"`,
+    }).send(content);
+  } catch (error) {
+    if (error.message?.startsWith('Invalid report')) return res.status(400).json({ error: error.message });
+    next(error);
+  }
+});
+
 router.post('/admin/reports', async (req, res, next) => {
   try {
     const type = ['revenue', 'attendance', 'memberships'].includes(req.body?.report_type) ? req.body.report_type : null;
@@ -1187,7 +1252,10 @@ router.patch('/admin/settings', async (req, res, next) => {
     if (auditError) return next(auditError);
     clearSettingsCache();
     res.json(data);
-  } catch (error) { if (error.message?.includes('must be') || error.message?.includes('must have') || error.message?.includes('Select') || error.message?.includes('characters') || error.message?.includes('valid')) return res.status(400).json({ error: error.message }); next(error); }
+  } catch (error) {
+    if (error instanceof SettingsValidationError) return res.status(400).json({ error: error.message });
+    next(error);
+  }
 });
 
 router.get('/admin/system-info', async (_req, res, next) => {

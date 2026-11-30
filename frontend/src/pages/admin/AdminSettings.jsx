@@ -13,6 +13,7 @@ export default function AdminSettings() {
     const [settings, setSettings] = useState(null);
     const [error, setError] = useState("");
     const [saving, setSaving] = useState(false);
+    const [exporting, setExporting] = useState(false);
     const [systemInfo, setSystemInfo] = useState(null);
     const [backups, setBackups] = useState([]);
     const [dirty, setDirty] = useState(false);
@@ -66,6 +67,8 @@ export default function AdminSettings() {
         } finally { setSaving(false); }
     };
     const downloadExport = async () => {
+        setExporting(true);
+        setError("");
         try {
             const { blob, filename } = await downloadApi("/admin/maintenance/backups", { method: "POST" });
             const url = URL.createObjectURL(blob);
@@ -73,11 +76,16 @@ export default function AdminSettings() {
             link.href = url;
             link.download = filename || `fitmetrics-data-export-${new Date().toISOString().slice(0, 10)}.zip`;
             link.click();
-            URL.revokeObjectURL(url);
+            window.setTimeout(() => URL.revokeObjectURL(url), 0);
             const [info, history] = await Promise.all([api("/admin/system-info"), api("/admin/maintenance/backups")]);
             setSystemInfo(info);
             setBackups(history);
-        } catch (err) { setError(err.message); }
+            toast.success("Data export downloaded.");
+        } catch (err) {
+            toast.error(err.message);
+        } finally {
+            setExporting(false);
+        }
     };
     return (
         <>
@@ -112,7 +120,7 @@ export default function AdminSettings() {
                     data-aos-delay="100"
                 >
                     <div className="col-12 col-xl-4 d-flex flex-column gap-4">
-                        <div className={`${styles.settingsCard} ${styles.equalHeightCard}`}>
+                        <div className={`${styles.settingsCard} ${styles.equalHeightCard} ${styles.businessDetailsCard}`}>
                             <div className={styles.cardHeader}>
                                 <div className="d-flex align-items-center gap-3">
                                     <div className={styles.iconBoxPrimary}>
@@ -333,7 +341,8 @@ export default function AdminSettings() {
                                                 type="checkbox"
                                                 name="payment_modes"
                                                 value="gcash"
-                                                defaultChecked={settings?.payment_modes?.includes("gcash") ?? true}
+                                                disabled
+                                                title="GCash is no longer supported. Use QR Ph instead."
                                                 className={
                                                     styles.customCheckbox
                                                 }
@@ -348,7 +357,8 @@ export default function AdminSettings() {
                                                 type="checkbox"
                                                 name="payment_modes"
                                                 value="maya"
-                                                defaultChecked={settings?.payment_modes?.includes("maya") ?? true}
+                                                disabled
+                                                title="Maya is no longer supported. Use QR Ph instead."
                                                 className={
                                                     styles.customCheckbox
                                                 }
@@ -601,9 +611,10 @@ export default function AdminSettings() {
                                     type="button"
                                     className={styles.btnPrimaryFull}
                                     onClick={downloadExport}
+                                    disabled={exporting}
                                 >
                                     <i className="fa-solid fa-cloud-arrow-down"></i>{" "}
-                                    Download data export
+                                    {exporting ? "Preparing export..." : "Download data export"}
                                 </button>
                                 <p
                                     className="text-center text-secondary mt-2 mb-0"

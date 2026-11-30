@@ -34,7 +34,30 @@ const limiter = rateLimit({
     } catch (error) { next(error); }
   },
 });
+const conversationDeleteLimiter = rateLimit({
+  windowMs: 60 * 60_000,
+  limit: 10,
+  handler: (req, res) => {
+    const resetTime = req.rateLimit?.resetTime;
+    const retryAfter = resetTime instanceof Date
+      ? Math.max(1, Math.ceil((resetTime.getTime() - Date.now()) / 1000))
+      : 60 * 60;
+    res.set('Retry-After', String(retryAfter));
+    res.status(429).json({
+      error: 'Too many conversation deletion requests. Please try again later.',
+      code: 'AI_RATE_LIMITED',
+      retryAfter,
+    });
+  },
+});
 const MAX_HISTORY = 20;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export const validateConversationIds = (ids) => {
+  if (!Array.isArray(ids) || ids.length < 1 || ids.length > 50 || ids.some((id) => typeof id !== 'string' || !UUID_PATTERN.test(id))) {
+    throw Object.assign(new Error('Provide between 1 and 50 valid conversation IDs.'), { statusCode: 422 });
+  }
+  return [...new Set(ids.map((id) => id.toLowerCase()))];
+};
 const validateText = (value) => {
   const maxLength = getAIConfig().maxInputChars;
   if (typeof value !== 'string' || value.trim().length < 1 || value.length > maxLength) {
@@ -80,6 +103,28 @@ router.get('/admin/ai/conversations/:id', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+router.delete('/admin/ai/conversations', conversationDeleteLimiter, async (req, res, next) => {
+  try {
+    const ids = validateConversationIds(req.body?.ids);
+    const { data, error } = await supabaseAdmin.from('chatbot_conversations')
+      .delete()
+      .in('id', ids)
+      .eq('user_id', req.user.id)
+      .eq('conversation_scope', 'admin')
+      .select('id');
+    if (error) return next(error);
+    const deleted = data || [];
+    const { error: auditError } = await supabaseAdmin.from('audit_log').insert({
+      actor_id: req.user.id,
+      action: 'ai_conversations_deleted',
+      entity_type: 'chatbot_conversations',
+      details: { count: deleted.length },
+    });
+    if (auditError) return next(auditError);
+    res.json({ deleted: deleted.length, skipped: ids.length - deleted.length });
+  } catch (error) { next(error); }
+});
+
 router.delete('/admin/ai/conversations/:id', async (req, res, next) => {
   try {
     const conversation = await loadConversation(req.params.id, req.user.id);
@@ -116,7 +161,7 @@ router.post('/admin/ai/chat', limiter, async (req, res, next) => {
     }
     let conversation = await loadConversation(req.body?.conversationId, req.user.id);
     if (!conversation) {
-      const created = await supabaseAdmin.from('chatbot_conversations').insert({ user_id: req.user.id, title: userText.slice(0, 80), conversation_scope: 'admin' }).select('id, user_id, title, created_at, updated_at, conversation_scope').single();
+      const created = await supabaseAdmin.from('chatbot_conversations').insert({ user_id: req.user.id, title: userText.slice(0, 60).trim(), conversation_scope: 'admin' }).select('id, user_id, title, created_at, updated_at, conversation_scope').single();
       if (created.error) return next(created.error);
       conversation = created.data;
     }
