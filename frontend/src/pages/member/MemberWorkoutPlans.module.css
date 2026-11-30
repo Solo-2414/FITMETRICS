@@ -122,6 +122,26 @@
     width: 100%;
     max-width: 100%;
     box-sizing: border-box;
+    scrollbar-width: thin;
+    scrollbar-color: var(--card-stroke-color) var(--card-bg-dark);
+}
+
+.matrixGrid::-webkit-scrollbar {
+    height: 8px;
+}
+
+.matrixGrid::-webkit-scrollbar-track {
+    background-color: var(--card-bg-dark);
+    border-radius: 4px;
+}
+
+.matrixGrid::-webkit-scrollbar-thumb {
+    background-color: var(--card-stroke-color);
+    border-radius: 4px;
+}
+
+.matrixGrid::-webkit-scrollbar-thumb:hover {
+    background-color: var(--text-color);
 }
 
 @media (max-width: 767.98px) {

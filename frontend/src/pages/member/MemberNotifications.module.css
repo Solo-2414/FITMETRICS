@@ -3,127 +3,130 @@
     color: var(--header-text-color);
     font-size: 1.8rem;
     font-weight: 700;
-    margin-bottom: 8px;
+    margin-bottom: 4px;
 }
 
 .pageDesc {
     color: var(--text-color);
-    font-size: 0.95rem;
+    font-size: 0.9rem;
     margin: 0;
 }
 
-.btnOutline {
-    background-color: transparent;
-    border: 1px solid var(--card-stroke-color);
-    color: var(--text-color);
-    padding: 8px 16px;
-    border-radius: 8px;
-    font-family: var(--heading-font);
-    font-size: 0.9rem;
-    font-weight: 600;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    cursor: pointer;
-    transition: all 0.2s;
-    white-space: nowrap;
-}
-
-.btnOutline:hover {
-    color: var(--header-text-color);
-    border-color: var(--text-color);
-}
-
-.notificationContainer {
-    background-color: var(--card-bg-dark);
+.tabsContainer {
+    background-color: rgba(30, 41, 59, 0.4);
     border: 1px solid var(--card-stroke-color);
     border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 32px;
     overflow: hidden;
 }
 
-.tabsWrapper {
+.tabsScroll {
     display: flex;
-    border-bottom: 1px solid var(--card-stroke-color);
-    background-color: rgba(30, 41, 59, 0.4);
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    padding: 8px;
+    flex-grow: 1;
+}
+
+.tabsScroll::-webkit-scrollbar {
+    display: none;
 }
 
 .tabBtn {
     background: transparent;
     border: none;
     color: var(--text-color);
-    padding: 16px 24px;
+    padding: 10px 16px;
     font-family: var(--heading-font);
-    font-size: 0.95rem;
+    font-size: 0.85rem;
     font-weight: 600;
+    border-radius: 8px;
     cursor: pointer;
     display: flex;
     align-items: center;
     gap: 8px;
-    position: relative;
-    transition: color 0.2s;
+    white-space: nowrap;
+    transition: all 0.2s;
 }
 
 .tabBtn:hover {
     color: var(--header-text-color);
+    background-color: var(--card-bg-dark);
 }
 
-.tabActive {
-    color: var(--primary-color);
+.tabBtnActive {
+    background-color: rgba(56, 189, 248, 0.1);
+    color: var(--header-text-color);
 }
 
-.tabActive::after {
-    content: "";
-    position: absolute;
-    bottom: -1px;
-    left: 0;
-    width: 100%;
-    height: 2px;
-    background-color: var(--primary-color);
-    box-shadow: 0 0 10px var(--glow-primary);
-}
-
-.unreadCount {
-    background-color: var(--primary-color);
-    color: #051424;
+.badgeMuted {
+    background-color: var(--card-bg-dark);
+    border: 1px solid var(--card-stroke-color);
+    color: var(--text-color);
     padding: 2px 8px;
     border-radius: 12px;
     font-size: 0.7rem;
     font-weight: 700;
 }
 
-.notificationList {
+.btnMarkRead {
+    background: transparent;
+    border: none;
+    border-top: 1px solid var(--card-stroke-color);
+    color: var(--text-color);
+    padding: 14px 20px;
+    font-family: var(--heading-font);
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
     display: flex;
-    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    transition: all 0.2s;
+    white-space: nowrap;
 }
 
-.notificationCard {
-    display: flex;
-    align-items: flex-start;
-    gap: 16px;
-    padding: 20px 24px;
-    border-bottom: 1px solid var(--card-stroke-color);
-    position: relative;
-    transition: background-color 0.2s;
+.btnMarkRead:hover:not(:disabled) {
+    color: var(--header-text-color);
+    background-color: var(--card-bg-dark);
 }
 
-.notificationCard:last-child {
-    border-bottom: none;
+.btnMarkRead:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
 }
 
-.notificationCard:hover {
-    background-color: rgba(30, 41, 59, 0.6);
-}
-
-.cardUnread {
-    background-color: rgba(56, 189, 248, 0.03);
-}
-
-.cardIconWrapper {
-    width: 42px;
-    height: 42px;
-    background-color: var(--card-color);
+.listCard {
+    background-color: var(--card-bg-dark);
     border: 1px solid var(--card-stroke-color);
-    border-radius: 50%;
+    border-radius: 12px;
+    padding: 20px 24px;
+    margin-bottom: 12px;
+    cursor: pointer;
+    transition:
+        border-color 0.2s,
+        background-color 0.2s;
+}
+
+.listCard:hover,
+.listCard:focus-visible {
+    border-color: var(--primary-color);
+    background-color: rgba(30, 41, 59, 0.6);
+    outline: none;
+}
+
+.iconBoxPrimary {
+    width: 40px;
+    height: 40px;
+    background-color: rgba(56, 189, 248, 0.1);
+    color: var(--primary-color);
+    border: 1px solid rgba(56, 189, 248, 0.3);
+    border-radius: 8px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -131,62 +134,154 @@
     flex-shrink: 0;
 }
 
-.cardContent {
-    flex-grow: 1;
-}
-
 .cardTitle {
+    font-family: var(--heading-font);
     color: var(--header-text-color);
-    font-size: 1rem;
+    font-size: 1.1rem;
     font-weight: 600;
     margin-bottom: 6px;
+    line-height: 1.4;
 }
 
-.cardMessage {
+.cardDesc {
     color: var(--text-color);
     font-size: 0.85rem;
-    margin: 0;
+    margin: 0 0 8px;
     line-height: 1.5;
-    max-width: 90%;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
 }
 
-.cardTime {
-    color: #475569;
+.cardMetaText {
+    color: #64748b;
     font-size: 0.75rem;
+}
+
+.btnActionOutlineSmall {
+    background: transparent;
+    border: 1px solid var(--card-stroke-color);
+    color: var(--text-color);
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    cursor: pointer;
+    transition: all 0.2s;
     white-space: nowrap;
 }
 
-.unreadIndicator {
-    position: absolute;
-    top: 28px;
-    right: 24px;
-    width: 8px;
-    height: 8px;
-    background-color: var(--primary-color);
-    border-radius: 50%;
-    box-shadow: 0 0 8px var(--glow-primary);
+.btnActionOutlineSmall:hover {
+    border-color: var(--header-text-color);
+    color: var(--header-text-color);
 }
 
-.emptyState {
-    padding: 60px 20px;
-    text-align: center;
+.modalOverlay {
+    position: fixed;
+    inset: 0;
+    background-color: rgba(5, 20, 36, 0.85);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 2000;
+    padding: 16px;
 }
 
-.emptyState i {
-    font-size: 3rem;
-    color: var(--card-stroke-color);
-    margin-bottom: 16px;
+.modalContent {
+    background-color: var(--secondary-background-color);
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 12px;
+    width: 100%;
+    max-width: 560px;
+    max-height: min(80vh, 640px);
+    overflow-y: auto;
+    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
 }
 
-.emptyState h4 {
+.modalHeader {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 20px 24px;
+    border-bottom: 1px solid var(--card-stroke-color);
+}
+
+.modalHeader h2 {
     font-family: var(--heading-font);
     color: var(--header-text-color);
     font-size: 1.2rem;
-    margin-bottom: 8px;
+    margin: 0;
 }
 
-.emptyState p {
+.modalHeader button {
+    background: none;
+    border: none;
+    color: var(--text-color);
+    font-size: 1.2rem;
+    cursor: pointer;
+}
+
+.modalHeader button:hover {
+    color: var(--header-text-color);
+}
+
+.modalBody {
+    padding: 24px;
+}
+
+.modalTitle {
+    font-family: var(--heading-font);
+    color: var(--header-text-color);
+    font-size: 1.1rem;
+    font-weight: 600;
+    margin: 10px 0;
+}
+
+.modalMessage {
     color: var(--text-color);
     font-size: 0.9rem;
+    line-height: 1.6;
     margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+@media (min-width: 992px) {
+    .tabsContainer {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+    }
+
+    .btnMarkRead {
+        align-self: stretch;
+        border-top: none;
+        border-left: 1px solid var(--card-stroke-color);
+    }
+}
+
+@media (max-width: 575.98px) {
+    .listCard {
+        padding: 16px;
+    }
+
+    .listCard > div {
+        flex-wrap: wrap;
+    }
+
+    .listCard .cardDesc {
+        max-width: 100%;
+    }
+
+    .modalHeader,
+    .modalBody {
+        padding: 18px;
+    }
 }

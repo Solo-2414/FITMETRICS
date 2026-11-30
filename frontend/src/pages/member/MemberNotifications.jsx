@@ -1,96 +1,181 @@
-import { useState } from "react";
-import { useEffect } from "react";
+/* eslint-disable react-hooks/set-state-in-effect */
+import { useCallback, useEffect, useMemo, useState } from "react";
 import MemberLayout from "../../components/member/MemberLayout";
 import styles from "./MemberNotifications.module.css";
 import InlineError from "../../components/ui/InlineError";
 import { api } from "../../lib/api";
 import { Skeleton, SkeletonRegion } from "../../components/ui/Skeleton";
+import { toastError, useToast } from "../../components/ui/toast/useToast";
+
+const PAGE_SIZE = 20;
+
+const relativeTime = (value) => {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "Date unavailable";
+    const seconds = Math.max(1, Math.floor((Date.now() - date.getTime()) / 1000));
+    if (seconds < 60) return `${seconds}s ago`;
+    if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+    if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
+    return `${Math.floor(seconds / 86400)}d ago`;
+};
+
+const groupLabel = (value) => {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "Earlier";
+    const format = (item) =>
+        new Intl.DateTimeFormat("en-CA", {
+            timeZone: "Asia/Manila",
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+        }).format(item);
+    const toUtcDay = (day) => {
+        const [year, month, dateOfMonth] = day.split("-").map(Number);
+        return Date.UTC(year, month - 1, dateOfMonth);
+    };
+    const days = (toUtcDay(format(new Date())) - toUtcDay(format(date))) / 86400000;
+    return days === 0 ? "Today" : days === 1 ? "Yesterday" : "Earlier";
+};
+
+const iconFor = (type) =>
+    type === "payment"
+        ? "fa-money-bill"
+        : type === "announcement"
+          ? "fa-bullhorn"
+          : type === "membership_expiry" || type === "alert"
+            ? "fa-clock"
+            : type === "registration"
+              ? "fa-user-plus"
+              : type === "workout"
+                ? "fa-dumbbell"
+                : "fa-bell";
 
 export default function MemberNotifications() {
-    const [activeTab, setActiveTab] = useState("All");
-
+    const [activeTab, setActiveTab] = useState("all");
     const [notifications, setNotifications] = useState([]);
+    const [page, setPage] = useState(1);
+    const [selectedNotification, setSelectedNotification] = useState(null);
     const [error, setError] = useState("");
+    const [modalError, setModalError] = useState("");
     const [loading, setLoading] = useState(true);
-    useEffect(() => {
-        api("/member/notifications").then((rows) => setNotifications(rows.map((row) => ({
-            ...row,
-            isRead: Boolean(row.read_at),
-            time: new Date(row.created_at).toLocaleString(),
-            icon: row.type === "payment" ? "fa-solid fa-file-invoice-dollar" : row.type === "alert" ? "fa-solid fa-clock" : row.type === "announcement" ? "fa-solid fa-bullhorn" : "fa-solid fa-bell",
-            iconColor: row.type === "alert" ? "text-warning" : row.type === "announcement" ? "text-success" : "text-primary",
-        })))).catch((err) => setError(err.message)).finally(() => setLoading(false));
-    }, []);
-    /* const notifications = [
-        {
-            id: 1,
-            type: "alert",
-            icon: "fa-solid fa-clock",
-            iconColor: "text-warning",
-            title: "Membership Expiring Soon",
-            message:
-                "Your Monthly Regular Pass expires in 3 days. Please renew at the front desk to avoid interruption.",
-            time: "2 hours ago",
-            isRead: false,
-        },
-        {
-            id: 2,
-            type: "message",
-            icon: "fa-solid fa-dumbbell",
-            iconColor: "text-primary",
-            title: "New Workout Plan Assigned",
-            message:
-                "Coach Mark has updated your weekly split to focus on Progressive Overload.",
-            time: "Yesterday, 4:15 PM",
-            isRead: false,
-        },
-        {
-            id: 3,
-            type: "system",
-            icon: "fa-solid fa-bullhorn",
-            iconColor: "text-success",
-            title: "Holiday Schedule Update",
-            message:
-                "Analyn's Fitness Gym will close early at 5:00 PM this coming Friday for a gym maintenance check.",
-            time: "Oct 5, 2026",
-            isRead: true,
-        },
-        {
-            id: 4,
-            type: "billing",
-            icon: "fa-solid fa-file-invoice-dollar",
-            iconColor: "text-primary",
-            title: "Payment Received",
-            message:
-                "We received your payment of ₱1,490.00 via GCash. Your digital receipt is ready.",
-            time: "Sep 29, 2026",
-            isRead: true,
-        },
-        {
-            id: 5,
-            type: "milestone",
-            icon: "fa-solid fa-fire",
-            // field-error: notification severity styling, not transient feedback
-            iconColor: "text-danger",
-            title: "4-Week Consistency Streak!",
-            message:
-                "Great job Kenneth! You have visited the gym consistently for 4 weeks straight. Keep up the momentum.",
-            time: "Sep 20, 2026",
-            isRead: true,
-        },
-    ]; */
+    const toast = useToast();
 
-    const filteredNotifications =
-        activeTab === "Unread"
-            ? notifications.filter((n) => !n.isRead)
-            : notifications;
+    const loadNotifications = useCallback(async () => {
+        try {
+            const rows = await api("/member/notifications");
+            setNotifications(rows || []);
+            setError("");
+            setPage(1);
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        loadNotifications();
+    }, [loadNotifications]);
+
+    useEffect(() => {
+        if (!selectedNotification) return undefined;
+        const closeOnEscape = (event) => {
+            if (event.key === "Escape") setSelectedNotification(null);
+        };
+        window.addEventListener("keydown", closeOnEscape);
+        return () => window.removeEventListener("keydown", closeOnEscape);
+    }, [selectedNotification]);
+
+    const markRead = async (id, showErrorInModal = false) => {
+        try {
+            const updated = await api(`/member/notifications/${id}`, {
+                method: "PATCH",
+            });
+            setNotifications((rows) =>
+                rows.map((row) =>
+                    row.id === id
+                        ? { ...row, read_at: updated.read_at || new Date().toISOString() }
+                        : row,
+                ),
+            );
+            setSelectedNotification((current) =>
+                current?.id === id
+                    ? {
+                          ...current,
+                          read_at: updated.read_at || new Date().toISOString(),
+                      }
+                    : current,
+            );
+            setModalError("");
+        } catch (err) {
+            if (showErrorInModal) setModalError(err.message);
+            else toast.error(toastError(err));
+        }
+    };
+
+    const markAll = async () => {
+        try {
+            await api("/member/notifications", { method: "PATCH" });
+            const readAt = new Date().toISOString();
+            setNotifications((rows) =>
+                rows.map((row) => ({ ...row, read_at: row.read_at || readAt })),
+            );
+        } catch (err) {
+            toast.error(toastError(err));
+        }
+    };
+
+    const filteredNotifications = useMemo(
+        () =>
+            activeTab === "unread"
+                ? notifications.filter((item) => !item.read_at)
+                : notifications,
+        [activeTab, notifications],
+    );
+    const visibleNotifications = useMemo(
+        () => filteredNotifications.slice(0, page * PAGE_SIZE),
+        [filteredNotifications, page],
+    );
+    const groupedNotifications = useMemo(
+        () =>
+            visibleNotifications.reduce((groups, item) => {
+                const group = groupLabel(item.created_at);
+                (groups[group] ||= []).push(item);
+                return groups;
+            }, {}),
+        [visibleNotifications],
+    );
+    const unreadCount = notifications.filter((item) => !item.read_at).length;
+
+    const openDetails = async (notification) => {
+        setSelectedNotification(notification);
+        setModalError("");
+        if (!notification.read_at) {
+            await markRead(notification.id, true);
+        }
+    };
+
+    const openFromKeyboard = (event, notification) => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            openDetails(notification);
+        }
+    };
 
     return (
         <MemberLayout>
-            <div
-                className="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-3"
-                data-aos="fade-down"
-            >
+            {error && (
+                <InlineError
+                    error={error}
+                    onRetry={() => {
+                        setError("");
+                        setLoading(true);
+                        loadNotifications();
+                    }}
+                />
+            )}
+            <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-start mb-4 gap-3">
                 <div>
                     <h1 className={styles.pageTitle}>Notifications</h1>
                     <p className={styles.pageDesc}>
@@ -98,73 +183,207 @@ export default function MemberNotifications() {
                         announcements, and messages from your coach.
                     </p>
                 </div>
-                {error && <InlineError error={error} />}
-                <button className={styles.btnOutline} disabled={loading} onClick={() => api("/member/notifications", { method: "PATCH" }).then(() => setNotifications((rows) => rows.map((row) => ({ ...row, isRead: true })))).catch((err) => setError(err.message))}>
-                    <i className="fa-solid fa-check-double"></i> Mark all as
-                    read
-                </button>
             </div>
 
-            <div className={styles.notificationContainer} data-aos="fade-up">
-                <div className={styles.tabsWrapper}>
+            <div className={styles.tabsContainer}>
+                <div className={styles.tabsScroll}>
                     <button
-                        className={`${styles.tabBtn} ${activeTab === "All" ? styles.tabActive : ""}`}
-                        onClick={() => setActiveTab("All")}
+                        className={`${styles.tabBtn} ${activeTab === "all" ? styles.tabBtnActive : ""}`}
+                        onClick={() => {
+                            setActiveTab("all");
+                            setPage(1);
+                        }}
                     >
-                        All Updates
+                        All Notifications{" "}
+                        <span className={styles.badgeMuted}>
+                            {loading ? (
+                                <Skeleton
+                                    w={16}
+                                    h={10}
+                                    className="fm-skel-inline"
+                                />
+                            ) : (
+                                notifications.length
+                            )}
+                        </span>
                     </button>
                     <button
-                        className={`${styles.tabBtn} ${activeTab === "Unread" ? styles.tabActive : ""}`}
-                        onClick={() => setActiveTab("Unread")}
+                        className={`${styles.tabBtn} ${activeTab === "unread" ? styles.tabBtnActive : ""}`}
+                        onClick={() => {
+                            setActiveTab("unread");
+                            setPage(1);
+                        }}
                     >
                         Unread{" "}
-                        <span className={styles.unreadCount}>
-                            {loading ? <Skeleton w={18} h={12} className="fm-skel-inline" /> : notifications.filter((n) => !n.isRead).length}
+                        <span className={styles.badgeMuted}>
+                            {loading ? (
+                                <Skeleton
+                                    w={16}
+                                    h={10}
+                                    className="fm-skel-inline"
+                                />
+                            ) : (
+                                unreadCount
+                            )}
                         </span>
                     </button>
                 </div>
+                <button
+                    className={styles.btnMarkRead}
+                    disabled={!unreadCount || loading}
+                    onClick={markAll}
+                >
+                    <i className="fa-solid fa-check-double"></i> Mark all as read
+                </button>
+            </div>
 
-                <div className={styles.notificationList}>
-                    {loading ? <SkeletonRegion label="Loading notifications">{Array.from({ length: 5 }, (_, index) => <div key={index} className={`${styles.notificationCard} ${styles.cardUnread}`} aria-hidden="true"><div className={styles.cardIconWrapper}><Skeleton w={20} h={20} r={4} /></div><div className={styles.cardContent}><div className="d-flex justify-content-between align-items-start gap-3"><Skeleton w={index % 2 ? 150 : 190} h={16} /><Skeleton w={54} h={11} /></div><Skeleton w={index % 2 ? "78%" : "62%"} h={12} className="mt-2" /><Skeleton w="45%" h={12} className="mt-2" /></div><div className={styles.unreadIndicator}></div></div>)}</SkeletonRegion> : filteredNotifications.length > 0 ? (
-                        filteredNotifications.map((note) => (
-                            <div
-                                key={note.id}
-                                className={`${styles.notificationCard} ${!note.isRead ? styles.cardUnread : ""}`}
-                            >
-                                <div className={styles.cardIconWrapper}>
-                                    <i
-                                        className={`${note.icon} ${note.iconColor}`}
-                                    ></i>
+            {loading && (
+                <SkeletonRegion label="Loading notifications">
+                    {Array.from({ length: 5 }, (_, index) => (
+                        <section key={index}>
+                            <h3 className="text-secondary mt-4 mb-2">
+                                <Skeleton w={84} h={14} />
+                            </h3>
+                            <div className={styles.listCard}>
+                                <div className="d-flex align-items-start gap-3">
+                                    <div className={styles.iconBoxPrimary}>
+                                        <Skeleton w={20} h={20} r={4} />
+                                    </div>
+                                    <div className="flex-grow-1">
+                                        <Skeleton
+                                            w={index % 2 ? 160 : 210}
+                                            h={15}
+                                        />
+                                        <Skeleton
+                                            w={index % 2 ? "78%" : "62%"}
+                                            h={12}
+                                            className="mt-2"
+                                        />
+                                        <Skeleton
+                                            w="42%"
+                                            h={10}
+                                            className="mt-2"
+                                        />
+                                    </div>
                                 </div>
-                                <div className={styles.cardContent}>
-                                    <div className="d-flex justify-content-between align-items-start gap-3">
+                            </div>
+                        </section>
+                    ))}
+                </SkeletonRegion>
+            )}
+
+            {!loading &&
+                Object.entries(groupedNotifications).map(([group, rows]) => (
+                    <section key={group}>
+                        <h3 className="text-secondary mt-4 mb-2">{group}</h3>
+                        {rows.map((item) => (
+                            <div
+                                className={styles.listCard}
+                                key={item.id}
+                                style={{ opacity: item.read_at ? 0.7 : 1 }}
+                                onClick={() => openDetails(item)}
+                                onKeyDown={(event) => openFromKeyboard(event, item)}
+                                role="button"
+                                tabIndex={0}
+                                aria-label={`View notification: ${item.title}`}
+                            >
+                                <div className="d-flex align-items-start gap-3">
+                                    <div className={styles.iconBoxPrimary}>
+                                        <i
+                                            className={`fa-solid ${iconFor(item.type)}`}
+                                            aria-hidden="true"
+                                        ></i>
+                                    </div>
+                                    <div className="flex-grow-1">
                                         <h4 className={styles.cardTitle}>
-                                            {note.title}
+                                            {item.title}
                                         </h4>
-                                        <span className={styles.cardTime}>
-                                            {note.time}
+                                        <p className={styles.cardDesc}>
+                                            {item.message}
+                                        </p>
+                                        <span className={styles.cardMetaText}>
+                                            {relativeTime(item.created_at)}
                                         </span>
                                     </div>
-                                    <p className={styles.cardMessage}>
-                                        {note.message}
-                                    </p>
+                                    {!item.read_at && (
+                                        <button
+                                            type="button"
+                                            className={styles.btnActionOutlineSmall}
+                                            onClick={(event) => {
+                                                event.stopPropagation();
+                                                markRead(item.id);
+                                            }}
+                                        >
+                                            Mark read
+                                        </button>
+                                    )}
                                 </div>
-                                {!note.isRead && (
-                                    <div
-                                        className={styles.unreadIndicator}
-                                    ></div>
-                                )}
                             </div>
-                        ))
-                    ) : (
-                        <div className={styles.emptyState}>
-                            <i className="fa-regular fa-bell-slash"></i>
-                            <h4>No new notifications</h4>
-                            <p>You're all caught up with the latest updates!</p>
-                        </div>
-                    )}
+                        ))}
+                    </section>
+                ))}
+
+            {!loading && !error && !filteredNotifications.length && (
+                <div className="text-center text-secondary py-5">
+                    {activeTab === "unread"
+                        ? "You're all caught up."
+                        : "No notifications yet."}
                 </div>
-            </div>
+            )}
+
+            {!loading && visibleNotifications.length < filteredNotifications.length && (
+                <button
+                    className={styles.btnMarkRead}
+                    type="button"
+                    onClick={() => {
+                        setPage((current) => current + 1);
+                    }}
+                >
+                    Load more
+                </button>
+            )}
+
+            {selectedNotification && (
+                <div
+                    className={styles.modalOverlay}
+                    onClick={() => setSelectedNotification(null)}
+                >
+                    <div
+                        className={styles.modalContent}
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="notification-detail-title"
+                        onClick={(event) => event.stopPropagation()}
+                    >
+                        <div className={styles.modalHeader}>
+                            <h2 id="notification-detail-title">
+                                Notification details
+                            </h2>
+                            <button
+                                type="button"
+                                aria-label="Close notification details"
+                                onClick={() => setSelectedNotification(null)}
+                            >
+                                <i className="fa-solid fa-xmark"></i>
+                            </button>
+                        </div>
+                        <div className={styles.modalBody}>
+                            {modalError && (
+                                <InlineError error={modalError} />
+                            )}
+                            <span className={styles.cardMetaText}>
+                                {relativeTime(selectedNotification.created_at)}
+                            </span>
+                            <h3 className={styles.modalTitle}>
+                                {selectedNotification.title}
+                            </h3>
+                            <p className={styles.modalMessage}>
+                                {selectedNotification.message}
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            )}
         </MemberLayout>
     );
 }

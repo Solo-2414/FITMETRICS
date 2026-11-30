@@ -407,9 +407,27 @@ export default function MemberWorkoutPlans() {
         unit: "kg",
         rest_seconds: "",
     });
+    const [exerciseFormError, setExerciseFormError] = useState("");
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [saving, setSaving] = useState(false);
+
+    const updateExerciseNumber = (field) => (event) => {
+        const value = event.target.value;
+        if (value.startsWith("-")) return;
+        setExerciseForm((current) => ({ ...current, [field]: value }));
+        setExerciseFormError("");
+    };
+    const updateExerciseReps = (event) => {
+        const value = event.target.value;
+        if (/^\s*-/.test(value)) return;
+        setExerciseForm((current) => ({ ...current, reps: value }));
+        setExerciseFormError("");
+    };
+    const preventNegativeNumberInput = (event) => {
+        if (["-", "+", "e", "E"].includes(event.key)) event.preventDefault();
+    };
+
     useEffect(() => {
         api("/member/workout-plan")
             .then(({ plan: loadedPlan }) => {
@@ -467,13 +485,36 @@ export default function MemberWorkoutPlans() {
 
     const handleExerciseAdd = (event) => {
         event.preventDefault();
+        const sets = Number(exerciseForm.sets);
+        const weight = Number(exerciseForm.weight);
+        const restSeconds = Number(exerciseForm.rest_seconds);
+        const reps = exerciseForm.reps.trim();
+        const validReps =
+            /^\d+(?:\s*-\s*\d+)?$/.test(reps) &&
+            reps
+                .split("-")
+                .every((value) => Number(value.trim()) >= 1);
+        if (
+            !Number.isInteger(sets) ||
+            sets < 1 ||
+            !Number.isFinite(weight) ||
+            weight < 0 ||
+            !Number.isInteger(restSeconds) ||
+            restSeconds < 0 ||
+            !validReps
+        ) {
+            setExerciseFormError(
+                "Use at least 1 set, non-negative weight and rest values, and reps such as 8-12.",
+            );
+            return;
+        }
         const newExercise = {
             ...exerciseForm,
             id: `draft-${exerciseForm.name}-${activeDay}-${selectedDay.exercises?.length || 0}`,
             day_of_week: DAYS.indexOf(activeDay),
-            sets: Number(exerciseForm.sets),
-            weight: Number(exerciseForm.weight),
-            rest_seconds: Number(exerciseForm.rest_seconds),
+            sets,
+            weight,
+            rest_seconds: restSeconds,
             position: selectedDay.exercises?.length || 0,
         };
         setPlan((current) => ({
@@ -499,6 +540,7 @@ export default function MemberWorkoutPlans() {
             unit: "kg",
             rest_seconds: "",
         });
+        setExerciseFormError("");
         setShowExerciseModal(false);
     };
 
@@ -1272,16 +1314,14 @@ export default function MemberWorkoutPlans() {
                                     </label>
                                     <input
                                         type="number"
+                                        min="1"
+                                        step="1"
                                         className={styles.formInput}
                                         placeholder="3"
                                         required
                                         value={exerciseForm.sets}
-                                        onChange={(event) =>
-                                            setExerciseForm((current) => ({
-                                                ...current,
-                                                sets: event.target.value,
-                                            }))
-                                        }
+                                        onKeyDown={preventNegativeNumberInput}
+                                        onChange={updateExerciseNumber("sets")}
                                     />
                                 </div>
                                 <div className="col-6">
@@ -1290,16 +1330,20 @@ export default function MemberWorkoutPlans() {
                                     </label>
                                     <input
                                         type="text"
+                                        inputMode="numeric"
                                         className={styles.formInput}
                                         placeholder="8-12"
                                         required
                                         value={exerciseForm.reps}
-                                        onChange={(event) =>
-                                            setExerciseForm((current) => ({
-                                                ...current,
-                                                reps: event.target.value,
-                                            }))
-                                        }
+                                        onKeyDown={(event) => {
+                                            if (
+                                                event.key === "-" &&
+                                                event.currentTarget.selectionStart === 0
+                                            ) {
+                                                event.preventDefault();
+                                            }
+                                        }}
+                                        onChange={updateExerciseReps}
                                     />
                                 </div>
                                 <div className="col-6">
@@ -1309,16 +1353,14 @@ export default function MemberWorkoutPlans() {
                                     <div className="d-flex gap-2">
                                         <input
                                             type="number"
+                                            min="0"
+                                            step="any"
                                             className={styles.formInput}
                                             placeholder="50"
                                             required
                                             value={exerciseForm.weight}
-                                            onChange={(event) =>
-                                                setExerciseForm((current) => ({
-                                                    ...current,
-                                                    weight: event.target.value,
-                                                }))
-                                            }
+                                            onKeyDown={preventNegativeNumberInput}
+                                            onChange={updateExerciseNumber("weight")}
                                         />
                                         <select
                                             className={styles.formInput}
@@ -1342,20 +1384,22 @@ export default function MemberWorkoutPlans() {
                                     </label>
                                     <input
                                         type="number"
+                                        min="0"
+                                        step="1"
                                         className={styles.formInput}
                                         placeholder="60"
                                         required
                                         value={exerciseForm.rest_seconds}
-                                        onChange={(event) =>
-                                            setExerciseForm((current) => ({
-                                                ...current,
-                                                rest_seconds:
-                                                    event.target.value,
-                                            }))
-                                        }
+                                        onKeyDown={preventNegativeNumberInput}
+                                        onChange={updateExerciseNumber("rest_seconds")}
                                     />
                                 </div>
                             </div>
+                            {exerciseFormError && (
+                                <div className="mb-3">
+                                    <InlineError error={exerciseFormError} />
+                                </div>
+                            )}
                             <div className="d-flex justify-content-end gap-3 mt-4 pt-4 border-top border-secondary">
                                 <button
                                     type="button"
