@@ -12,6 +12,11 @@ import { Skeleton, SkeletonMembership } from "../../components/ui/Skeleton";
 import styles from "./ClerkMembership.module.css";
 
 const money = (value) => `₱${Number(value || 0).toLocaleString("en-PH", { minimumFractionDigits: 2 })}`;
+const sanitizeDecimal = (value) => {
+    const cleaned = value.replace(/[^\d.]/g, "");
+    const [whole, ...fraction] = cleaned.split(".");
+    return fraction.length ? `${whole}.${fraction.join("").slice(0, 2)}` : whole;
+};
 const dateFormatter = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "Asia/Manila" });
 const formatDate = (value) => value ? dateFormatter.format(new Date(`${value}T00:00:00+08:00`)) : "—";
 const isoDate = (value) => value ? new Date(`${value}T00:00:00+08:00`).toISOString() : "";
@@ -106,7 +111,7 @@ function RenewalSummary({ member, plan, coach, quote, quoteLoading, studentDisco
         <div className={styles.ruleBox}><i className="fa-solid fa-circle-info"></i><span>{rule}</span><button type="button" title="Renewals start today when there is no active plan, or after the current plan ends."><i className="fa-regular fa-circle-question"></i><span className="visually-hidden">How renewals work</span></button></div>
         <div className={styles.paymentMethods}><label className={method === "cash" ? styles.methodSelected : ""}><input type="radio" name="payment-method" checked={method === "cash"} onChange={() => onMethod("cash")} disabled={disabled} /><i className="fa-solid fa-money-bill-wave"></i> Cash</label><label className={`${method === "qrph" ? styles.methodSelected : ""} ${!qrphEnabled ? styles.methodUnavailable : ""}`} title={!qrphEnabled ? "QR Ph is turned off in Settings" : undefined}><input type="radio" name="payment-method" checked={method === "qrph"} onChange={() => onMethod("qrph")} disabled={disabled || !qrphEnabled} /><i className="fa-solid fa-qrcode"></i> QR Ph</label></div>
         {!qrphEnabled && <small className={styles.paymentMethodError}>QR Ph is turned off in Settings.</small>}
-        {method === "cash" && <div className={styles.cashBox}><label className={styles.formLabel}>Cash tendered</label><div className={styles.currencyInput}><span>₱</span><input type="number" min="0" step="0.01" value={cashTendered} onChange={(event) => onCashTendered(event.target.value)} placeholder="0.00" /></div><div className={styles.quickAmounts}><button type="button" onClick={() => onCashTendered(String(total))}>Exact</button>{quickAmounts.map((amount) => <button type="button" key={amount} onClick={() => onCashTendered(String(amount))}>₱{amount.toLocaleString()}</button>)}</div>{shortBy > 0 ? <div className={styles.shortBy}>Short by {money(shortBy)}</div> : <div className={styles.changeBox}>Change <strong>{money(change)}</strong></div>}</div>}
+        {method === "cash" && <div className={styles.cashBox}><label className={styles.formLabel}>Cash tendered</label><div className={styles.currencyInput}><span>₱</span><input type="number" min="0" step="0.01" inputMode="decimal" value={cashTendered} onChange={(event) => onCashTendered(sanitizeDecimal(event.target.value))} placeholder="0.00" /></div><div className={styles.quickAmounts}><button type="button" onClick={() => onCashTendered(String(total))}>Exact</button>{quickAmounts.map((amount) => <button type="button" key={amount} onClick={() => onCashTendered(String(amount))}>₱{amount.toLocaleString()}</button>)}</div>{shortBy > 0 ? <div className={styles.shortBy}>Short by {money(shortBy)}</div> : <div className={styles.changeBox}>Change <strong>{money(change)}</strong></div>}</div>}
         {conflict ? <div className={styles.pendingConflict}><strong>Previous QR payment found</strong><span>Resume the previous QR or cancel it before starting this renewal.</span><button type="button" className={styles.actionButton} onClick={onResume}>Resume previous QR</button><button type="button" className={styles.secondaryActionButton} onClick={onCancelConflict}>Cancel it and start a new one</button></div> : <button type="button" className={styles.actionButton} onClick={onSubmit} disabled={saving}>{saving ? "Processing..." : method === "qrph" ? "Generate QR Ph" : "Process renewal"} <i className="fa-solid fa-arrow-right"></i></button>}
     </aside>;
 }
@@ -164,9 +169,25 @@ export default function ClerkMembership() {
 
     const loadTable = useCallback(async (filters = tableFilters) => {
         const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== ""));
-        const result = await api(`/clerk/members?${query}`);
+        const baseFilters = { ...filters, status: "", page: 1, limit: 1 };
+        const baseQuery = new URLSearchParams(Object.entries(baseFilters).filter(([, value]) => value !== ""));
+        const statuses = ["active", "expiring", "expired", "no-membership"];
+        const [result, allCount, statusCounts] = await Promise.all([
+            api(`/clerk/members?${query}`),
+            api(`/clerk/members?${baseQuery}`),
+            Promise.all(statuses.map((status) => {
+                const statusQuery = new URLSearchParams({ ...Object.fromEntries(baseQuery.entries()), status });
+                return api(`/clerk/members?${statusQuery}`);
+            })),
+        ]);
         setTableRows(result.rows || []);
-        setCounts(result.counts || {});
+        setCounts({
+            all: allCount.total || allCount.counts?.all || 0,
+            ...Object.fromEntries(statuses.map((status, index) => [
+                status,
+                statusCounts[index].total || statusCounts[index].counts?.[status] || 0,
+            ])),
+        });
         setTotalMembers(Number(result.total || 0));
         setTableError("");
     }, [tableFilters]);

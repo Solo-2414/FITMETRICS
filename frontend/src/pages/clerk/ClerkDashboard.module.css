@@ -558,3 +558,9 @@
     color: var(--green-color);
     font-weight: 600;
 }
+
+/* added for paired clerk dashboard sections */
+.equalHeightCard {
+    width: 100%;
+    height: 100%;
+}

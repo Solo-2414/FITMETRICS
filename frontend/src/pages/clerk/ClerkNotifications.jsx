@@ -5,6 +5,7 @@ import { Skeleton, SkeletonRegion } from "../../components/ui/Skeleton";
 import styles from "./ClerkNotifications.module.css";
 import InlineError from "../../components/ui/InlineError";
 import { useNavigate } from "react-router-dom";
+import ClerkModal from "../../components/clerk/ClerkModal";
 
 const tabs = [
     ["all", "All Notifications"], ["membership_expiry", "Expiring Memberships"],
@@ -33,6 +34,7 @@ export default function ClerkNotifications() {
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(true);
     const [loadingMore, setLoadingMore] = useState(false);
+    const [selectedNotification, setSelectedNotification] = useState(null);
     const abortRef = useRef(null);
     const navigate = useNavigate();
     const load = useCallback(async (nextPage = 1, append = false) => {
@@ -41,7 +43,7 @@ export default function ClerkNotifications() {
         abortRef.current = controller;
         if (append) setLoadingMore(true); else setLoading(true);
         try {
-            const result = await api(`/clerk/notifications?type=${activeTab}&page=${nextPage}&limit=20`, { signal: controller.signal });
+            const result = await api(`/clerk/notifications?type=${activeTab}&page=${nextPage}&limit=10`, { signal: controller.signal });
             if (controller.signal.aborted) return;
             setState((current) => ({ ...result, rows: append ? [...current.rows, ...result.rows] : result.rows }));
             setError("");
@@ -63,18 +65,51 @@ export default function ClerkNotifications() {
     const markAll = async () => {
         try { await api("/clerk/notifications", { method: "PATCH", body: { type: activeTab } }); setState((current) => ({ ...current, rows: current.rows.map((row) => ({ ...row, read_at: new Date().toISOString() })) })); window.dispatchEvent(new Event("fitmetrics:notifications-changed")); } catch (err) { setError(err.message); }
     };
+    const openNotification = async (item) => {
+        setSelectedNotification(item);
+        if (!item.read_at) {
+            await markRead(item.id);
+            setSelectedNotification((current) => current ? { ...current, read_at: new Date().toISOString() } : current);
+        }
+    };
+    const viewAllNotifications = () => {
+        setPage(1);
+        if (activeTab === "all") load(1, false);
+        else setActiveTab("all");
+    };
     const grouped = useMemo(() => state.rows.reduce((groups, item) => { const key = groupLabel(item.created_at); (groups[key] ||= []).push(item); return groups; }, {}), [state.rows]);
     const unread = state.unread_by_type || {};
+    const notificationPageCount = Math.max(1, Math.ceil((state.total || 0) / (state.limit || 10)));
     return <>
         {error && <InlineError error={error} onRetry={() => load()} />}
-        <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-start mb-4 gap-3">
+        <div className={styles.notificationPageHeader}>
             <div><h1 className={styles.pageTitle}>Notifications</h1><p className={styles.pageDesc}>Important front desk reminders, member registrations, and gym updates</p></div>
-            <button className={styles.btnMarkRead} disabled={!state.counts?.unread || loading} onClick={markAll}><i className="fa-solid fa-check-double"></i> Mark {activeTab === "all" ? "all" : "these"} as read</button>
+            <div className={styles.notificationHeaderActions}>
+                <button className={styles.btnMarkRead} disabled={!state.counts?.unread || loading} onClick={markAll}><i className="fa-solid fa-check-double"></i> Mark All as Read</button>
+                <button type="button" className={styles.viewAllButton} aria-label="View all notifications" onClick={viewAllNotifications}>View All</button>
+            </div>
         </div>
         <div className={styles.tabsContainer}><div className={styles.tabsScroll}>{tabs.map(([key, label]) => <button key={key} className={`${styles.tabBtn} ${activeTab === key ? styles.tabBtnActive : ""}`} onClick={() => setActiveTab(key)}>{label} <span className={styles.badgeMuted}>{loading ? <Skeleton w={16} h={10} className="fm-skel-inline" /> : key === "all" ? state.counts?.unread || 0 : unread[key] || 0}</span></button>)}</div></div>
         {loading && <SkeletonRegion label="Loading notifications">{Array.from({ length: 5 }, (_, index) => <section key={index}><h3 className="text-secondary mt-4 mb-2"><Skeleton w={84} h={14} /></h3><div className={styles.listCard}><div className="d-flex align-items-start gap-3"><div className={styles.iconBoxPrimary}><Skeleton w={20} h={20} r={4} /></div><div className="flex-grow-1"><div className="d-flex justify-content-between gap-3"><Skeleton w={index % 2 ? 160 : 210} h={15} /><Skeleton w={52} h={11} /></div><Skeleton w={index % 2 ? "78%" : "62%"} h={12} className="mt-2" /><Skeleton w="42%" h={10} className="mt-2" /></div><Skeleton w={82} h={30} r={7} /></div></div></section>)}</SkeletonRegion>}
-        {!loading && Object.entries(grouped).map(([group, rows]) => <section key={group}><h3 className="text-secondary mt-4 mb-2">{group}</h3>{rows.map((item) => <div className={styles.listCard} key={item.id} style={{ opacity: item.read_at ? 0.7 : 1 }} onClick={async () => { if (!item.read_at) await markRead(item.id); navigate(item.link || "/clerk/notification"); }} role="button" tabIndex={0}><div className="d-flex align-items-start gap-3"><div className={styles.iconBoxPrimary}><i className={`fa-solid ${iconFor(item.type)}`}></i></div><div className="flex-grow-1"><h4 className={styles.cardTitle}>{item.title}</h4><p className={styles.cardDesc}>{item.message}</p><span className={styles.cardMetaText}>{relativeTime(item.created_at)}</span></div>{!item.read_at && <button className={styles.btnActionOutlineSmall} onClick={(event) => { event.stopPropagation(); markRead(item.id); }}>Mark read</button>}</div></div>)}</section>)}
+        {!loading && Object.entries(grouped).map(([group, rows], groupIndex) => <section className={styles.notificationGroup} id={groupIndex === 0 ? "notifications-list" : undefined} key={group}><h3 className={styles.groupHeading}>{group}</h3>{rows.map((item) => <div className={styles.listCard} key={item.id} style={{ opacity: item.read_at ? 0.7 : 1 }} onClick={() => openNotification(item)} role="button" tabIndex={0} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openNotification(item); } }}><div className="d-flex align-items-start gap-3"><div className={styles.iconBoxPrimary}><i className={`fa-solid ${iconFor(item.type)}`}></i></div><div className="flex-grow-1"><h4 className={styles.cardTitle}>{item.title}</h4><p className={styles.cardDesc}>{item.message}</p><span className={styles.cardMetaText}>{relativeTime(item.created_at)}</span></div>{!item.read_at && <button type="button" className={styles.btnActionOutlineSmall} onClick={(event) => { event.stopPropagation(); markRead(item.id); }}>Mark read</button>}</div></div>)}</section>)}
         {!loading && !state.rows.length && <div className="text-center text-secondary py-5">No notifications in this category.</div>}
-        {!loading && state.hasMore && <button className={styles.btnMarkRead} disabled={loadingMore} onClick={() => { const next = page + 1; setPage(next); load(next, true); }}>{loadingMore ? "Loading..." : "Load more"}</button>}
+        {!loading && state.rows.length > 0 && <div className={styles.notificationPagination}>
+            <span>Showing {((page - 1) * (state.limit || 10)) + 1}-{Math.min(page * (state.limit || 10), state.total || 0)} of {state.total || 0} notifications</span>
+            <div>
+                <button type="button" disabled={page <= 1 || loadingMore} onClick={() => { const next = page - 1; setPage(next); load(next, false); }}>Previous</button>
+                <span>Page {page} of {notificationPageCount}</span>
+                <button type="button" disabled={page >= notificationPageCount || loadingMore} onClick={() => { const next = page + 1; setPage(next); load(next, false); }}>Next</button>
+            </div>
+        </div>}
+        {selectedNotification && <ClerkModal title="Notification details" icon={iconFor(selectedNotification.type)} labelledBy="clerk-notification-details-title" onClose={() => setSelectedNotification(null)} footer={<><button type="button" className={styles.notificationModalButton} onClick={() => setSelectedNotification(null)}>Close</button><button type="button" className={styles.notificationModalButtonPrimary} onClick={() => { const destination = selectedNotification.link || "/clerk/notification"; setSelectedNotification(null); navigate(destination); }}>Open notification</button></>}>
+            <h3 className={styles.notificationDetailTitle}>{selectedNotification.title}</h3>
+            <p className={styles.notificationDetailMessage}>{selectedNotification.message}</p>
+            <dl className={styles.notificationMetadata}>
+                <div><dt>Received</dt><dd>{new Date(selectedNotification.created_at).toLocaleString("en-PH", { timeZone: "Asia/Manila" })}</dd></div>
+                <div><dt>Category</dt><dd>{tabs.find(([key]) => key === selectedNotification.type)?.[1] || selectedNotification.type}</dd></div>
+                <div><dt>Status</dt><dd>{selectedNotification.read_at ? "Read" : "Unread"}</dd></div>
+                {selectedNotification.related_member_id && <div><dt>Member reference</dt><dd>{selectedNotification.related_member_id}</dd></div>}
+            </dl>
+        </ClerkModal>}
     </>
 }

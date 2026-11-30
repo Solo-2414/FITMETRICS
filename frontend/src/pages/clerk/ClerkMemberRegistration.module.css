@@ -382,6 +382,20 @@
     margin-top: 6px;
 }
 
+/* added for equal-height registration cards and prominent submit action */
+.equalHeightCard {
+    height: 100%;
+}
+
+.btnSubmit:focus-visible {
+    outline: 3px solid rgba(56, 189, 248, 0.35);
+    outline-offset: 3px;
+}
+
+.actionPanel {
+    margin-top: auto;
+}
+
 .btnSubmitGated {
     background: #64748b !important;
     border-color: #64748b !important;
@@ -412,6 +426,16 @@
     background: transparent;
     border: 0;
     color: var(--text-color);
+}
+
+/* added for compact payment and receipt spacing */
+.paymentReceiptCard .panelBody {
+    padding: 18px;
+}
+
+.paymentReceiptCard .panelBody > .mb-4,
+.paymentReceiptCard .panelBody > .row.mb-4 {
+    margin-bottom: 14px !important;
 }
 
 .issueList {

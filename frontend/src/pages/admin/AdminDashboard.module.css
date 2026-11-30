@@ -685,6 +685,35 @@
     font-size: 0.72rem;
 }
 
+/* added for paired equal-height dashboard cards */
+.equalHeightCard {
+    height: 100%;
+}
+
+.expiringCardContainer {
+    display: flex;
+    flex-direction: column;
+}
+
+.expiringScroll {
+    flex: 1 1 auto;
+    min-height: 112px;
+    max-height: 220px;
+    overflow-y: auto;
+    padding-right: 4px;
+    margin-bottom: 16px;
+    scrollbar-gutter: stable;
+}
+
+.expiringScroll::-webkit-scrollbar {
+    width: 6px;
+}
+
+.expiringScroll::-webkit-scrollbar-thumb {
+    background: var(--card-stroke-color);
+    border-radius: 6px;
+}
+
 @media (max-width: 575px) {
     .operationalHeader {
         align-items: flex-start;

@@ -112,7 +112,7 @@ export default function AdminSettings() {
                     data-aos-delay="100"
                 >
                     <div className="col-12 col-xl-4 d-flex flex-column gap-4">
-                        <div className={styles.settingsCard}>
+                        <div className={`${styles.settingsCard} ${styles.equalHeightCard}`}>
                             <div className={styles.cardHeader}>
                                 <div className="d-flex align-items-center gap-3">
                                     <div className={styles.iconBoxPrimary}>
@@ -193,7 +193,7 @@ export default function AdminSettings() {
                             </div>
                         </div>
 
-                        <div className={styles.settingsCard}>
+                        <div className={`${styles.settingsCard} ${styles.equalHeightCard}`}>
                             <div className={styles.cardHeader}>
                                 <div className="d-flex align-items-center gap-3">
                                     <div className={styles.iconBoxPrimary}>
@@ -260,7 +260,7 @@ export default function AdminSettings() {
                     </div>
 
                     <div className="col-12 col-xl-4 d-flex flex-column gap-4">
-                        <div className={styles.settingsCard}>
+                        <div className={`${styles.settingsCard} ${styles.equalHeightCard}`}>
                             <div className={styles.cardHeader}>
                                 <div className="d-flex align-items-center gap-3">
                                     <div className={styles.iconBoxSuccess}>
@@ -412,7 +412,7 @@ export default function AdminSettings() {
                     </div>
 
                     <div className="col-12 col-xl-4 d-flex flex-column gap-4">
-                        <div className={styles.settingsCard}>
+                        <div className={`${styles.settingsCard} ${styles.equalHeightCard}`}>
                             <div className={styles.cardHeader}>
                                 <div className="d-flex justify-content-between align-items-center">
                                     <div className="d-flex align-items-center gap-3">
@@ -485,7 +485,7 @@ export default function AdminSettings() {
                             </div>
                         </div>
 
-                        <div className={styles.settingsCard}>
+                        <div className={`${styles.settingsCard} ${styles.equalHeightCard}`}>
                             <div className={styles.cardHeader}>
                                 <div className="d-flex justify-content-between align-items-center">
                                     <div className="d-flex align-items-center gap-3">

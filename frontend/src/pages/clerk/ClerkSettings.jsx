@@ -35,7 +35,9 @@ export default function ClerkSettings() {
         try { await api("/me", { method: "PATCH", body: { phone: value } }); await refreshProfile(); toast.success("Profile updated."); } catch (err) { toast.error(err.message); } finally { setSaving(false); }
     };
     const updatePassword = async () => {
+        if (!passwords.current) { toast.error("Enter your current password."); return; }
         if (passwords.next.length < 8) { toast.error("New password must be at least 8 characters."); return; }
+        if (!/[A-Za-z]/.test(passwords.next) || !/\d/.test(passwords.next)) { toast.error("Use at least one letter and one number in your new password."); return; }
         if (passwords.next === passwords.current) { toast.error("New password must differ from the current password."); return; }
         if (passwords.next !== passwords.confirm) { toast.error("New passwords do not match."); return; }
         setSaving(true);
@@ -77,12 +79,12 @@ export default function ClerkSettings() {
 
             <form onSubmit={(e) => e.preventDefault()}>
                 <div
-                    className="row g-4 mb-5"
+                    className="row g-4 mb-5 align-items-stretch"
                     data-aos="fade-up"
                     data-aos-delay="100"
                 >
                     <div className="col-12 col-xl-8 d-flex flex-column gap-4">
-                        <div className={styles.settingsCard}>
+                        <div className={`${styles.settingsCard} ${styles.equalHeightCard} ${styles.personalInfoCard}`}>
                             <div className={styles.cardHeader}>
                                 <div className="d-flex align-items-center gap-3">
                                     <div className={styles.iconBoxPrimary}>
@@ -147,19 +149,21 @@ export default function ClerkSettings() {
                                     </label>
                                     <div className={styles.inputGroup}>
                                         <input
-                                            type="text"
+                                            type="tel"
+                                            inputMode="tel"
+                                            maxLength={13}
                                             className={styles.formInput}
                                             value={phone}
-                                            onChange={(event) => setPhone(event.target.value)}
+                                            onChange={(event) => setPhone(event.target.value.replace(/[^\d+]/g, "").replace(/(?!^)\+/g, "").slice(0, 13))}
                                         />
                                         <i className="fa-solid fa-phone"></i>
                                     </div>
-                                    <button type="button" className={styles.btnSave} onClick={savePhone}>Save Contact Phone</button>
+                                    <button type="button" className={`${styles.btnSave} ${styles.contactSaveButton}`} onClick={savePhone}>Save Contact Phone</button>
                                 </div>
                             </div>
                         </div>
 
-                        <div className={styles.settingsCard}>
+                        <div className={`${styles.settingsCard} ${styles.equalHeightCard} ${styles.securityCard}`}>
                             <div className={styles.cardHeader}>
                                 <div className="d-flex align-items-center gap-3">
                                     <div className={styles.iconBoxWarning}>
@@ -201,6 +205,7 @@ export default function ClerkSettings() {
                                             value={passwords.next}
                                             onChange={(event) => setPasswords((current) => ({ ...current, next: event.target.value }))}
                                         />
+                                        <span className={styles.helperText}>Use at least 8 characters with at least one letter and one number.</span>
                                     </div>
                                     <div className="col-12 col-md-6">
                                         <label className={styles.formLabel}>
@@ -230,7 +235,7 @@ export default function ClerkSettings() {
                     </div>
 
                     <div className="col-12 col-xl-4 d-flex flex-column gap-4">
-                        <div className={styles.settingsCard}>
+                        <div className={`${styles.settingsCard} ${styles.equalHeightCard} ${styles.profilePictureCard}`}>
                             <div className={styles.cardHeader}>
                                 <div className="d-flex justify-content-between align-items-center">
                                     <span className={styles.panelLabel}>
@@ -287,7 +292,7 @@ export default function ClerkSettings() {
                             </div>
                         </div>
 
-                        <div className={styles.settingsCard}>
+                        <div className={`${styles.settingsCard} ${styles.equalHeightCard} ${styles.terminalPreferencesCard}`}>
                             <div className={styles.cardHeader}>
                                 <div className="d-flex align-items-center gap-3">
                                     <div className={styles.iconBoxSuccess}>
@@ -412,7 +417,7 @@ export default function ClerkSettings() {
                 </div>
 
                 <div
-                    className={`${styles.actionBar} d-flex justify-content-end gap-3 p-3 mt-4 bg-dark border border-secondary rounded`}
+                    className={`${styles.actionBar} ${styles.bottomActionBar} d-flex justify-content-end gap-3`}
                     data-aos="fade-up"
                     data-aos-delay="200"
                 >
