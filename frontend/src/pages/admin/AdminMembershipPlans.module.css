@@ -518,6 +518,127 @@
     cursor: pointer;
     transition: background-color 0.2s, color 0.2s, transform 0.2s;
 }
+
+/* added for flexible promos and coach state controls */
+.equalHeightSection {
+    width: 100%;
+    min-height: 320px;
+}
+
+.promoForm {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.promoGrid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.promoList {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 16px;
+}
+
+.promoRow,
+.coachRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px;
+    background: var(--card-bg-dark);
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 8px;
+}
+
+.promoRow > div:first-child,
+.coachRow span {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.promoRow strong,
+.coachRow strong {
+    color: var(--header-text-color);
+}
+
+.promoRow span,
+.coachRow small {
+    color: var(--text-color);
+    font-size: 0.75rem;
+    margin-top: 3px;
+}
+
+.promoActions {
+    display: flex;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.stateButton,
+.deleteButton {
+    border-radius: 7px;
+    padding: 7px 10px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.stateButtonActivate {
+    background: rgba(16, 185, 129, 0.1);
+    border: 1px solid rgba(16, 185, 129, 0.35);
+    color: var(--green-color);
+}
+
+.stateButtonDeactivate {
+    background: rgba(245, 158, 11, 0.1);
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    color: #f59e0b;
+}
+
+.deleteButton {
+    background: transparent;
+    border: 1px solid var(--card-stroke-color);
+    color: var(--text-color);
+}
+
+.stateButton:hover,
+.deleteButton:hover {
+    border-color: var(--header-text-color);
+    color: var(--header-text-color);
+}
+
+.coachRow {
+    margin-top: 12px;
+}
+
+@media (max-width: 575.98px) {
+    .promoGrid {
+        grid-template-columns: 1fr;
+    }
+
+    .promoRow,
+    .coachRow {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .promoActions {
+        width: 100%;
+    }
+
+    .promoActions button,
+    .coachRow .stateButton {
+        flex: 1;
+    }
+}
 .tierEditButton:hover,
 .tierEditButton:focus-visible {
     background: var(--primary-color);

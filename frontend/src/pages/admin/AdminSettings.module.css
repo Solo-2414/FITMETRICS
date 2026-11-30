@@ -325,6 +325,17 @@ input:checked + .toggleSlider:before {
     box-shadow: 0 0 15px var(--glow-primary);
 }
 
+/* added for equal-height settings cards */
+.equalHeightCard {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+}
+
+.equalHeightCard .cardBody {
+    flex: 1 1 auto;
+}
+
 .systemFooterBanner {
     background-color: var(--card-bg-dark);
     border: 1px solid var(--card-stroke-color);

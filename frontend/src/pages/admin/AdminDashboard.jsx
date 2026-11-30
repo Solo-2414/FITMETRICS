@@ -367,7 +367,7 @@ export default function AdminDashboard() {
                     </div>
                 </div>
             )}
-            <div className="row g-4 mb-4">
+            <div className="row g-4 mb-4 align-items-stretch">
                 <div className="col-12">
                     <div className={styles.operationalHeader}>
                         <div>
@@ -386,7 +386,7 @@ export default function AdminDashboard() {
                 </div>
                 <div className="col-12 col-md-6 col-xl-6">
                     <div
-                        className={`${styles.panelCard} ${styles.operationalCard}`}
+                        className={`${styles.panelCard} ${styles.operationalCard} ${styles.equalHeightCard}`}
                     >
                         <div className={styles.sectionHeading}>
                             <h4 className={styles.panelTitle}>Alerts</h4>
@@ -403,7 +403,7 @@ export default function AdminDashboard() {
                 </div>
                 <div className="col-12 col-md-6 col-xl-6">
                     <div
-                        className={`${styles.panelCard} ${styles.operationalCard}`}
+                        className={`${styles.panelCard} ${styles.operationalCard} ${styles.equalHeightCard} ${styles.expiringCardContainer}`}
                     >
                         <div className="d-flex align-items-center gap-2 mb-2">
                             <i className="fa-regular fa-bell-slash text-warning fs-5"></i>
@@ -419,7 +419,7 @@ export default function AdminDashboard() {
                         >
                             Polite email notifications ready to send to members
                         </p>
-                        {showSkeleton ? <SkeletonList rows={3} /> : <div className="d-flex flex-column gap-3 mb-4 fm-fade-in">{expiringSoon.slice(0, 3).map((membership) => { const days = Math.max(0, daysUntilManilaDate(membership.end_date)); return <div className={styles.expiringCard} key={membership.id}><div><h6 className="text-white mb-1">{membership.member?.full_name || "Member"}</h6><div className={days <= 1 ? "text-danger" : "text-warning"} style={{ fontSize: "0.75rem", fontWeight: "600", marginBottom: "4px" }}><i className="fa-regular fa-clock"></i>{" "}Expires {days === 0 ? "today" : `in ${days} day${days === 1 ? "" : "s"}`}</div><span className="text-secondary" style={{ fontSize: "0.75rem" }}>{membership.membership_plans?.name || "Membership"}</span></div><button className={styles.btnActionOutline} disabled={!membership.member?.email} onClick={() => sendReminder(membership.member_id, membership.member?.full_name || "member")}><i className="fa-regular fa-envelope"></i>{" "}{membership.member?.email ? "Send Email" : "No email"}</button></div>; })}{dashboard && !expiringSoon.length && <div className="text-secondary py-3">No memberships expire within the next 3 days.</div>}</div>}
+                        {showSkeleton ? <SkeletonList rows={3} /> : <div className={`${styles.expiringScroll} d-flex flex-column gap-3 fm-fade-in`}>{expiringSoon.map((membership) => { const days = Math.max(0, daysUntilManilaDate(membership.end_date)); return <div className={styles.expiringCard} key={membership.id}><div><h6 className="text-white mb-1">{membership.member?.full_name || "Member"}</h6><div className={days <= 1 ? "text-danger" : "text-warning"} style={{ fontSize: "0.75rem", fontWeight: "600", marginBottom: "4px" }}><i className="fa-regular fa-clock"></i>{" "}Expires {days === 0 ? "today" : `in ${days} day${days === 1 ? "" : "s"}`}</div><span className="text-secondary" style={{ fontSize: "0.75rem" }}>{membership.membership_plans?.name || "Membership"}</span></div><button className={styles.btnActionOutline} disabled={!membership.member?.email} onClick={() => sendReminder(membership.member_id, membership.member?.full_name || "member")}><i className="fa-regular fa-envelope"></i>{" "}{membership.member?.email ? "Send Email" : "No email"}</button></div>; })}{dashboard && !expiringSoon.length && <div className="text-secondary py-3">No memberships expire within the next 3 days.</div>}</div>}
                         <button
                             className={styles.btnPrimaryFull}
                             onClick={sendAllReminders}
@@ -434,9 +434,9 @@ export default function AdminDashboard() {
                 </div>
             </div>
 
-            <div className="row g-4 mb-4">
+            <div className="row g-4 mb-4 align-items-stretch">
                 <div className="col-12 col-xl-8">
-                    <div className={styles.panelCard}>
+                    <div className={`${styles.panelCard} ${styles.equalHeightCard}`}>
                         <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-start mb-4 gap-3">
                             <div>
                                 <h4 className={styles.panelTitle}>
@@ -491,7 +491,7 @@ export default function AdminDashboard() {
                     </div>
                 </div>
                 <div className="col-12 col-xl-4">
-                    <div className={styles.panelCard}>
+                    <div className={`${styles.panelCard} ${styles.equalHeightCard}`}>
                         <div className="d-flex justify-content-between align-items-start mb-3">
                             <div>
                                 <h4 className={styles.panelTitle}>

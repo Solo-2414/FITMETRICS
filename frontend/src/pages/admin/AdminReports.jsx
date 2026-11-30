@@ -29,6 +29,8 @@ export default function AdminReports() {
     const [searchQuery, setSearchQuery] = useState("");
     const [sortKey, setSortKey] = useState("date");
     const [sortDirection, setSortDirection] = useState("desc");
+    const [reportPage, setReportPage] = useState(1);
+    const reportPageSize = 10;
     const [customStart, setCustomStart] = useState(() => `${today().slice(0, 7)}-01`);
     const [customEnd, setCustomEnd] = useState(() => today());
     const [showSelectiveExport, setShowSelectiveExport] = useState(false);
@@ -173,6 +175,12 @@ export default function AdminReports() {
         });
     }, [downloads, category, statusFilter, plan, plans, searchQuery, sortKey, sortDirection]);
 
+    const reportPageCount = Math.max(1, Math.ceil(reportRows.length / reportPageSize));
+    const effectiveReportPage = Math.min(reportPage, reportPageCount);
+    const paginatedReportRows = reportRows.slice((effectiveReportPage - 1) * reportPageSize, effectiveReportPage * reportPageSize);
+    const reportRangeStart = reportRows.length ? (effectiveReportPage - 1) * reportPageSize + 1 : 0;
+    const reportRangeEnd = Math.min(effectiveReportPage * reportPageSize, reportRows.length);
+
     const filteredDownloads = useMemo(() => {
         const query = auditSearch.trim().toLowerCase();
         return downloads.filter((download) => {
@@ -264,6 +272,7 @@ export default function AdminReports() {
     }), []);
 
     const changeSort = (key) => {
+        setReportPage(1);
         if (sortKey === key) setSortDirection((value) => value === "asc" ? "desc" : "asc");
         else {
             setSortKey(key);
@@ -462,15 +471,15 @@ export default function AdminReports() {
                         <span className={styles.sectionSubtitle}>{reportRows.length} records</span>
                     </div>
                     <div className={styles.reportFilters}>
-                        <input type="search" placeholder="Search report, category, or plan..." value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} />
-                        <select value={category} onChange={(event) => setCategory(event.target.value)}>
+                        <input type="search" placeholder="Search report, category, or plan..." value={searchQuery} onChange={(event) => { setSearchQuery(event.target.value); setReportPage(1); }} />
+                        <select value={category} onChange={(event) => { setCategory(event.target.value); setReportPage(1); }}>
                             <option>All Categories</option>
                             <option>Sales & Revenue</option>
                             <option>Membership & Plans</option>
                             <option>Attendance & Check-Ins</option>
                             <option>Churn & Retention Summary</option>
                         </select>
-                        <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+                        <select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setReportPage(1); }}>
                             <option>All Statuses</option>
                             <option>Generated</option>
                         </select>
@@ -490,7 +499,7 @@ export default function AdminReports() {
                             </thead>
                             <tbody>
                                 {!reportRows.length && <tr><td colSpan="7" className="text-center text-secondary py-4">No report downloads match the selected filters.</td></tr>}
-                                {reportRows.map((row) => (
+                                {paginatedReportRows.map((row) => (
                                     <tr key={row.id}>
                                         <td>{formatReportDate(row.date)}</td>
                                         <td><span className={styles.categoryBadge}>{row.category}</span></td>
@@ -503,6 +512,18 @@ export default function AdminReports() {
                                 ))}
                             </tbody>
                         </table>
+                    </div>
+                    <div className={styles.reportPagination}>
+                        <span>Showing {reportRangeStart}-{reportRangeEnd} of {reportRows.length} records</span>
+                        <div>
+                            <button type="button" disabled={effectiveReportPage === 1} onClick={() => setReportPage((value) => Math.max(1, value - 1))}>
+                                Previous
+                            </button>
+                            <span>Page {effectiveReportPage} of {reportPageCount}</span>
+                            <button type="button" disabled={effectiveReportPage >= reportPageCount} onClick={() => setReportPage((value) => Math.min(reportPageCount, value + 1))}>
+                                Next
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -525,7 +546,7 @@ export default function AdminReports() {
                         <label className={styles.filterLabel}>
                             PLAN CATEGORY
                         </label>
-                        <select className={styles.filterSelect} value={plan} onChange={(event) => setPlan(event.target.value)}>
+                        <select className={styles.filterSelect} value={plan} onChange={(event) => { setPlan(event.target.value); setReportPage(1); }}>
                             <option value="all">All Plans</option>
                             {plans.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}
                             <option value="walk-ins">Walk-ins</option>

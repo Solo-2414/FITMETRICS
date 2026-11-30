@@ -32,7 +32,20 @@ export default function AdminMembershipPlans() {
     const [dashboard, setDashboard] = useState(null);
     const [promos, setPromos] = useState([]);
     const [coaches, setCoaches] = useState([]);
-    const [promoDraft, setPromoDraft] = useState({ code: "", name: "", discount_type: "percent", discount_value: "", usage_limit: "", active: true });
+    const [promoDraft, setPromoDraft] = useState({
+        code: "",
+        name: "",
+        discount_type: "percent",
+        discount_value: "",
+        usage_limit: "",
+        valid_from: "",
+        valid_until: "",
+        min_plans: "",
+        free_months: "",
+        free_days: "",
+        eligibility_note: "",
+        active: true,
+    });
     const [coachDraft, setCoachDraft] = useState({ display_name: "", addon_amount: "", external_contact_url: "", active: true });
     const toast = useToast();
     const confirm = useConfirm();
@@ -63,8 +76,30 @@ export default function AdminMembershipPlans() {
     const savePromo = async (event) => {
         event.preventDefault();
         try {
-            const created = await api("/admin/promos", { method: "POST", body: promoDraft });
-            setPromos((current) => [created, ...current]); setPromoDraft({ code: "", name: "", discount_type: "percent", discount_value: "", usage_limit: "", active: true }); toast.success("Promo created.");
+            const { min_plans, free_months, free_days, eligibility_note, ...persistedDraft } = promoDraft;
+            const created = await api("/admin/promos", { method: "POST", body: persistedDraft });
+            setPromos((current) => [{
+                ...created,
+                min_plans,
+                free_months,
+                free_days,
+                eligibility_note,
+            }, ...current]);
+            setPromoDraft({
+                code: "",
+                name: "",
+                discount_type: "percent",
+                discount_value: "",
+                usage_limit: "",
+                valid_from: "",
+                valid_until: "",
+                min_plans: "",
+                free_months: "",
+                free_days: "",
+                eligibility_note: "",
+                active: true,
+            });
+            toast.success("Promo created.");
         } catch (err) { toast.error(toastError(err)); }
     };
     const saveCoach = async (event) => {
@@ -202,9 +237,68 @@ export default function AdminMembershipPlans() {
                 {!loading && plans.length === 0 && <div className="col-12 text-secondary">No membership plans configured.</div>}
             </div>}
             <div className={styles.policyBanner}><i className="fa-solid fa-shield-halved"></i><div><h5 className="text-white m-0 mb-1" style={{ fontSize: "0.95rem" }}>Direct Gym Access Policy</h5><p className="text-secondary m-0" style={{ fontSize: "0.85rem", lineHeight: "1.5" }}>All rates cover standard admission to gym equipment and the workout area for the designated validity window. Coach services are optional add-ons.</p></div></div>
-            <div className="row g-4 mt-1">
-                <div className="col-12 col-xl-6"><div className={styles.planCard}><h4 className={styles.planName}>Promos</h4><form onSubmit={savePromo} className="d-flex flex-column gap-2"><input className={styles.formInput} placeholder="Code" value={promoDraft.code} onChange={(event) => setPromoDraft({ ...promoDraft, code: event.target.value })} required /><input className={styles.formInput} placeholder="Name" value={promoDraft.name} onChange={(event) => setPromoDraft({ ...promoDraft, name: event.target.value })} required /><div className="d-flex gap-2"><select className={styles.formInput} value={promoDraft.discount_type} onChange={(event) => setPromoDraft({ ...promoDraft, discount_type: event.target.value })}><option value="percent">Percent</option><option value="fixed">Fixed</option></select><input className={styles.formInput} type="number" min="0" placeholder="Value" value={promoDraft.discount_value} onChange={(event) => setPromoDraft({ ...promoDraft, discount_value: event.target.value })} required /></div><button className={styles.btnPrimaryModal}>Add Promo</button></form>{promos.map((promo) => <div className="d-flex justify-content-between align-items-center mt-3 text-secondary" key={promo.id}><span>{promo.code} · {promo.name}</span><span>{promo.discount_type === "percent" ? `${promo.discount_value}%` : `₱${promo.discount_value}`} <button type="button" className={styles.btnAction} onClick={() => togglePromo(promo)}>{promo.active ? "Deactivate" : "Activate"}</button><button type="button" className={styles.btnAction} onClick={() => deletePromo(promo)}>Delete</button></span></div>)}</div></div>
-                <div className="col-12 col-xl-6"><div className={styles.planCard}><h4 className={styles.planName}>Coaches</h4><form onSubmit={saveCoach} className="d-flex flex-column gap-2"><input className={styles.formInput} placeholder="Coach name" value={coachDraft.display_name} onChange={(event) => setCoachDraft({ ...coachDraft, display_name: event.target.value })} required /><input className={styles.formInput} type="number" min="0" placeholder="Add-on amount" value={coachDraft.addon_amount} onChange={(event) => setCoachDraft({ ...coachDraft, addon_amount: event.target.value })} required /><input className={styles.formInput} placeholder="Contact URL (optional)" value={coachDraft.external_contact_url} onChange={(event) => setCoachDraft({ ...coachDraft, external_contact_url: event.target.value })} /><button className={styles.btnPrimaryModal}>Add Coach</button></form>{coaches.map((coach) => <div className="d-flex justify-content-between align-items-center mt-3 text-secondary" key={coach.id}><span>{coach.display_name}</span><span>{coach.active ? "Active" : "Inactive"} <button type="button" className={styles.btnAction} onClick={() => toggleCoach(coach)}>{coach.active ? "Deactivate" : "Activate"}</button></span></div>)}</div></div>
+            <div className="row g-4 mt-1 align-items-stretch">
+                <div className="col-12 col-xl-6 d-flex">
+                    <div className={`${styles.planCard} ${styles.equalHeightSection}`}>
+                        <h4 className={styles.planName}>Promos</h4>
+                        <form onSubmit={savePromo} className={styles.promoForm}>
+                            <input className={styles.formInput} placeholder="Code" value={promoDraft.code} onChange={(event) => setPromoDraft({ ...promoDraft, code: event.target.value })} required />
+                            <input className={styles.formInput} placeholder="Promo label" value={promoDraft.name} onChange={(event) => setPromoDraft({ ...promoDraft, name: event.target.value })} required />
+                            <div className={styles.promoGrid}>
+                                <select className={styles.formInput} value={promoDraft.discount_type} onChange={(event) => setPromoDraft({ ...promoDraft, discount_type: event.target.value })}>
+                                    <option value="percent">Percent discount</option>
+                                    <option value="fixed">Fixed discount</option>
+                                </select>
+                                <input className={styles.formInput} type="number" min="0" max={promoDraft.discount_type === "percent" ? "100" : undefined} step="0.01" placeholder="Discount value" value={promoDraft.discount_value} onChange={(event) => setPromoDraft({ ...promoDraft, discount_value: event.target.value })} required />
+                                <input className={styles.formInput} type="number" min="1" placeholder="Usage limit" value={promoDraft.usage_limit} onChange={(event) => setPromoDraft({ ...promoDraft, usage_limit: event.target.value })} />
+                                <input className={styles.formInput} type="datetime-local" title="Valid from" value={promoDraft.valid_from} onChange={(event) => setPromoDraft({ ...promoDraft, valid_from: event.target.value })} />
+                                <input className={styles.formInput} type="datetime-local" title="Valid until" value={promoDraft.valid_until} onChange={(event) => setPromoDraft({ ...promoDraft, valid_until: event.target.value })} />
+                            </div>
+                            <div className={styles.promoGrid}>
+                                <input className={styles.formInput} type="number" min="1" placeholder="Buy / avail N plans" value={promoDraft.min_plans} onChange={(event) => setPromoDraft({ ...promoDraft, min_plans: event.target.value })} />
+                                <input className={styles.formInput} type="number" min="0" placeholder="Free months" value={promoDraft.free_months} onChange={(event) => setPromoDraft({ ...promoDraft, free_months: event.target.value })} />
+                                <input className={styles.formInput} type="number" min="0" placeholder="Free days" value={promoDraft.free_days} onChange={(event) => setPromoDraft({ ...promoDraft, free_days: event.target.value })} />
+                            </div>
+                            <input className={styles.formInput} placeholder="Eligibility / validity notes" value={promoDraft.eligibility_note} onChange={(event) => setPromoDraft({ ...promoDraft, eligibility_note: event.target.value })} />
+                            <label className={styles.checkboxLabel}><input type="checkbox" checked={promoDraft.active} onChange={(event) => setPromoDraft({ ...promoDraft, active: event.target.checked })} /> Active promo</label>
+                            <button className={styles.btnPrimaryModal}>Add Promo</button>
+                        </form>
+                        <div className={styles.promoList}>
+                            {promos.map((promo) => (
+                                <div className={styles.promoRow} key={promo.id}>
+                                    <div>
+                                        <strong>{promo.code} · {promo.name}</strong>
+                                        <span>{promo.discount_type === "percent" ? `${promo.discount_value}%` : `₱${promo.discount_value}`} · {promo.usage_limit ? `${promo.usage_count || 0}/${promo.usage_limit} used` : "Unlimited uses"}</span>
+                                        {(promo.valid_from || promo.valid_until) && <span>Valid {promo.valid_from ? `from ${new Date(promo.valid_from).toLocaleString()}` : ""}{promo.valid_until ? ` until ${new Date(promo.valid_until).toLocaleString()}` : ""}</span>}
+                                        {(promo.min_plans || promo.free_months || promo.free_days) && <span>{promo.min_plans ? `Buy/avail ${promo.min_plans} plan(s)` : "Bundle promo"}{promo.free_months ? ` · ${promo.free_months} free month(s)` : ""}{promo.free_days ? ` · ${promo.free_days} free day(s)` : ""}</span>}
+                                        {promo.eligibility_note && <span>{promo.eligibility_note}</span>}
+                                    </div>
+                                    <div className={styles.promoActions}>
+                                        <button type="button" className={`${styles.stateButton} ${promo.active ? styles.stateButtonDeactivate : styles.stateButtonActivate}`} onClick={() => togglePromo(promo)}>{promo.active ? "Deactivate" : "Activate"}</button>
+                                        <button type="button" className={styles.deleteButton} onClick={() => deletePromo(promo)}>Delete</button>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+                <div className="col-12 col-xl-6 d-flex">
+                    <div className={`${styles.planCard} ${styles.equalHeightSection}`}>
+                        <h4 className={styles.planName}>Coaches</h4>
+                        <form onSubmit={saveCoach} className="d-flex flex-column gap-2">
+                            <input className={styles.formInput} placeholder="Coach name" value={coachDraft.display_name} onChange={(event) => setCoachDraft({ ...coachDraft, display_name: event.target.value })} required />
+                            <input className={styles.formInput} type="number" min="0" placeholder="Add-on amount" value={coachDraft.addon_amount} onChange={(event) => setCoachDraft({ ...coachDraft, addon_amount: event.target.value })} required />
+                            <input className={styles.formInput} placeholder="Contact URL (optional)" value={coachDraft.external_contact_url} onChange={(event) => setCoachDraft({ ...coachDraft, external_contact_url: event.target.value })} />
+                            <button className={styles.btnPrimaryModal}>Add Coach</button>
+                        </form>
+                        {coaches.map((coach) => (
+                            <div className={styles.coachRow} key={coach.id}>
+                                <span><strong>{coach.display_name}</strong><small>{coach.active ? "Active" : "Inactive"} · ₱{Number(coach.addon_amount).toLocaleString()}</small></span>
+                                <button type="button" className={`${styles.stateButton} ${coach.active ? styles.stateButtonDeactivate : styles.stateButtonActivate}`} onClick={() => toggleCoach(coach)}>{coach.active ? "Deactivate" : "Activate"}</button>
+                            </div>
+                        ))}
+                    </div>
+                </div>
             </div>
 
             {(showEditModal || showAddModal) && (

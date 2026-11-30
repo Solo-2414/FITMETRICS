@@ -608,6 +608,15 @@
 .modalCheck input {
     accent-color: var(--primary-color);
 }
+/* added for compact announcement form flow */
+.scheduleGrid > div {
+    min-height: 68px;
+}
+
+.scheduleGrid .formInputDate {
+    height: 42px;
+}
+
 .createAction {
     position: sticky;
     bottom: 0;
