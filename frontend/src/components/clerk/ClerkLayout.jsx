@@ -292,7 +292,7 @@ export default function ClerkLayout({ children }) {
                         <div className="d-none d-md-flex align-items-center gap-3">
                             <div className={styles.gymStatus}>
                                 <span className={styles.statusDot}></span>{" "}
-                                Floor: {activeInGym !== null ? activeInGym : "-"} Active Members
+                                Floor: {activeInGym !== null ? activeInGym : "-"} Gym Members
                                 {floorLoadError && <button type="button" className={styles.retryFloor} onClick={() => reloadDashboard()}>Retry</button>}
                             </div>
                             <span className={styles.branchInfo}>

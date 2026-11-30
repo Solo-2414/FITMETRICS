@@ -216,11 +216,16 @@ export default function ClerkMembership() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
     useEffect(() => {
-        const timer = window.setInterval(() => {
+        const refresh = () => {
             if (document.visibilityState !== "visible" || !navigator.onLine) return;
             Promise.all([loadTable(), loadQuickPicks()]).catch((err) => setTableError(err.message));
-        }, 15000);
-        return () => window.clearInterval(timer);
+        };
+        const timer = window.setInterval(refresh, 15000);
+        window.addEventListener("fitmetrics:membership-changed", refresh);
+        return () => {
+            window.clearInterval(timer);
+            window.removeEventListener("fitmetrics:membership-changed", refresh);
+        };
     }, [loadQuickPicks, loadTable]);
     useEffect(() => {
         if (!memberSearch.trim() || member?.full_name === memberSearch) return undefined;
@@ -248,6 +253,7 @@ export default function ClerkMembership() {
             if (result.status === "paid") {
                 const renewedId = member?.id;
                 setPayment(null); showToast({ type: "success", message: `Renewal paid. Receipt ${result.receipt_number || ""}`.trim() });
+                window.dispatchEvent(new Event("fitmetrics:membership-changed"));
                 setPlanCode(""); setCoachId(""); setCashTendered(""); setQuote(null); setMember(null); setMemberSearch("");
                 loadTable(); loadQuickPicks(); setHighlightedId(renewedId || ""); window.setTimeout(() => setHighlightedId(""), 3000);
             } else if (result.error_message) {
@@ -302,6 +308,7 @@ export default function ClerkMembership() {
             else {
                 const renewedId = member.id;
                 showToast({ type: "success", message: `Cash renewal recorded for ${member.full_name}.` });
+                window.dispatchEvent(new Event("fitmetrics:membership-changed"));
                 resetWorkspace(); await loadTable(); await loadQuickPicks(); setHighlightedId(renewedId); window.setTimeout(() => setHighlightedId(""), 3000);
             }
         } catch (err) {

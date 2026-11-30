@@ -58,6 +58,26 @@ export default function AdminManageUsers() {
     useEffect(() => { api("/users/summary").then(setSummary).catch(() => {}); }, []);
     useEffect(() => { api("/membership-plans").then(setPlans).catch((err) => setError(err.message)); }, []);
     useEffect(() => {
+        const refresh = () => {
+            if (document.visibilityState !== "visible") return;
+            loadUsers();
+            api("/users/summary")
+                .then(setSummary)
+                .catch((err) => setError(err.message));
+        };
+        const events = [
+            "fitmetrics:users-changed",
+            "fitmetrics:membership-changed",
+            "fitmetrics:payment-changed",
+        ];
+        events.forEach((event) => window.addEventListener(event, refresh));
+        const timer = window.setInterval(refresh, 15000);
+        return () => {
+            window.clearInterval(timer);
+            events.forEach((event) => window.removeEventListener(event, refresh));
+        };
+    }, [loadUsers]);
+    useEffect(() => {
         const close = (event) => {
             if (event.key !== "Escape") return;
             setShowAddModal(false); setShowEditModal(false); setShowViewModal(false); setShowDeleteConfirm(false);
@@ -78,6 +98,7 @@ export default function AdminManageUsers() {
         }
         try {
             const created = await api("/users", { method: "POST", body: form });
+            window.dispatchEvent(new Event("fitmetrics:users-changed"));
             setUsers((current) => [created, ...current]); setPage(1); setShowAddModal(false); setForm(initialForm); toast.success("User created.");
         } catch (err) { setModalError(err.message); toast.error(toastError(err)); } finally { setSaving(false); }
     };
@@ -86,6 +107,7 @@ export default function AdminManageUsers() {
         try {
             const updated = await api(`/users/${selected.id}`, { method: "PATCH", body: { role: form.role, status: form.status, full_name: form.full_name, phone: form.phone } });
             setUsers((current) => current.map((user) => user.id === updated.id ? updated : user));
+            window.dispatchEvent(new Event("fitmetrics:users-changed"));
             setSelected(updated); setShowEditModal(false); toast.success("User updated.");
         } catch (err) { setModalError(err.message); toast.error(toastError(err)); } finally { setSaving(false); }
     };
@@ -104,6 +126,7 @@ export default function AdminManageUsers() {
         try {
             if (!membershipForm.membershipId) throw new Error("This user has no membership to update.");
             await api(`/users/${selected.id}/membership`, { method: "PATCH", body: membershipForm });
+            window.dispatchEvent(new Event("fitmetrics:membership-changed"));
             await openView(selected);
         } catch (err) { setModalError(err.message); } finally { setSaving(false); }
     };
@@ -112,6 +135,7 @@ export default function AdminManageUsers() {
         try {
             await api(`/users/${selected.id}`, { method: "DELETE" });
             setUsers((current) => current.filter((user) => user.id !== selected.id));
+            window.dispatchEvent(new Event("fitmetrics:users-changed"));
             setShowDeleteConfirm(false); setShowViewModal(false); setSelected(null); toast.success("User deleted.");
         } catch (err) { setModalError(err.message); toast.error(toastError(err)); } finally { setSaving(false); }
     };

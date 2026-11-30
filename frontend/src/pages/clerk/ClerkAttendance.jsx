@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { attendanceMethodLabel } from "../../lib/attendanceMethod";
 import { formatDurationMinutes } from "../../lib/formatters";
-import { useToast } from "../../components/ui/toast/useToast";
+import { toastError, useToast } from "../../components/ui/toast/useToast";
 import { useConfirm } from "../../components/ui/toast/useConfirm";
 import InlineError from "../../components/ui/InlineError";
 import styles from "./ClerkAttendance.module.css";
 import QRCode from "qrcode";
 import { SkeletonAttendance } from "../../components/ui/Skeleton";
-import { subscribeAttendanceChanged } from "../../lib/attendanceEvents";
+import { notifyAttendanceChanged, subscribeAttendanceChanged } from "../../lib/attendanceEvents";
 
 const today = () =>
     new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(
@@ -16,18 +16,22 @@ const today = () =>
     );
 const time = (value) =>
     value
-        ? new Date(value).toLocaleTimeString("en-PH", {
+        ? new Intl.DateTimeFormat("en-PH", {
               timeZone: "Asia/Manila",
               hour: "numeric",
               minute: "2-digit",
-          })
+          }).format(new Date(value))
         : "-";
 
 export default function ClerkAttendance() {
     const toast = useToast();
     const confirm = useConfirm();
+    const inputRef = useRef(null);
     const [date, setDate] = useState(today());
-    const [live, setLive] = useState({ people: [], activeMembers: null });
+    const [search, setSearch] = useState("");
+    const [matches, setMatches] = useState([]);
+    const [selected, setSelected] = useState(null);
+    const [live, setLive] = useState({ people: [], activeMembers: null, capacity: null, onFloorCount: null });
     const [stats, setStats] = useState(null);
     const [log, setLog] = useState({ rows: [], total: 0 });
     const [qrCodes, setQrCodes] = useState([]);
@@ -73,9 +77,51 @@ export default function ClerkAttendance() {
             unsubscribe();
         };
     }, [load]);
+    useEffect(() => {
+        if (selected || search.trim().length < 2) {
+            return undefined;
+        }
+        let cancelled = false;
+        const timer = window.setTimeout(
+            () =>
+                api(`/clerk/members/lookup?q=${encodeURIComponent(search)}`)
+                    .then((result) => { if (!cancelled) setMatches(result); })
+                    .catch((requestError) => {
+                        if (!cancelled) toast.error(toastError(requestError));
+                    }),
+            250,
+        );
+        return () => {
+            cancelled = true;
+            window.clearTimeout(timer);
+        };
+    }, [search, selected, toast]);
+
+    const checkIn = async () => {
+        if (!selected) return;
+        setBusy(true);
+        try {
+            await api("/clerk/attendance", {
+                method: "POST",
+                body: { member_id: selected.id, method: "manual" },
+            });
+            notifyAttendanceChanged();
+            toast.success(`${selected.full_name} checked in.`);
+            setSearch("");
+            setMatches([]);
+            setSelected(null);
+            await load();
+            inputRef.current?.focus();
+        } catch (requestError) {
+            toast.error(toastError(requestError));
+        } finally {
+            setBusy(false);
+        }
+    };
     const checkout = async (id) => {
         try {
             await api(`/clerk/attendance/${id}/check-out`, { method: "POST" });
+            notifyAttendanceChanged();
             toast.success("Member checked out.");
             await load();
         } catch (requestError) {
@@ -95,6 +141,7 @@ export default function ClerkAttendance() {
             const result = await api("/clerk/attendance/check-out-all", {
                 method: "POST",
             });
+            notifyAttendanceChanged();
             toast.success(
                 `${result.count} attendance record${result.count === 1 ? "" : "s"} closed.`,
             );
@@ -199,7 +246,7 @@ export default function ClerkAttendance() {
                 {[
                     [
                         "On floor now",
-                        `${live.people.length}/${live.activeMembers ?? "..."}`,
+                        `${live.people.length}/${live.capacity ?? "..."}`,
                         "fa-users",
                     ],
                     ["Check-ins today", stats?.check_ins || 0, "fa-chart-line"],
@@ -263,6 +310,71 @@ export default function ClerkAttendance() {
                             Printed QR codes can be photographed and shared.
                             Trusted-device verification protects against that.
                         </p>
+                        <div className="mt-4">
+                            <h3 className={styles.cardTitle}>Fast check-in</h3>
+                            <p className={styles.cardDesc}>
+                                Search by name, mobile, member code or email.
+                            </p>
+                            <div className={styles.inputGroup}>
+                                <input
+                                    ref={inputRef}
+                                    className={styles.formInputGroup}
+                                    placeholder="Search member..."
+                                    aria-label="Search member for check-in"
+                                    value={search}
+                                    onChange={(event) => {
+                                        setSearch(event.target.value);
+                                        setSelected(null);
+                                        setMatches([]);
+                                    }}
+                                />
+                                <i className="fa-solid fa-magnifying-glass"></i>
+                            </div>
+                            {matches.length > 0 && search.trim().length >= 2 && !selected && (
+                                <div className={styles.memberSearchResults}>
+                                    {matches.map((member) => (
+                                        <button
+                                            type="button"
+                                            className={styles.memberSearchResult}
+                                            key={member.id}
+                                            onClick={() => {
+                                                setSelected(member);
+                                                setSearch(member.full_name);
+                                                setMatches([]);
+                                            }}
+                                        >
+                                            <strong>{member.full_name}</strong>
+                                            <small>
+                                                {member.member_code || "No code"} · {member.status}
+                                            </small>
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                            {selected && (
+                                <div className="mt-3 p-3 border border-secondary rounded">
+                                    <h4 className="text-white">{selected.full_name}</h4>
+                                    <p className="text-secondary mb-2">
+                                        {selected.plan_name || "No current plan"} · {selected.valid_until || "No expiry"}
+                                    </p>
+                                    {!["active", "expiring"].includes(selected.status) ? (
+                                        <p className="text-warning mb-0">
+                                            This member cannot check in. Please renew or see the front desk.
+                                        </p>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            disabled={busy}
+                                            className={styles.btnPrimaryFull}
+                                            onClick={checkIn}
+                                        >
+                                            <i className="fa-regular fa-circle-check"></i>{" "}
+                                            Check in
+                                        </button>
+                                    )}
+                                </div>
+                            )}
+                        </div>
                         {qr && (
                             <div className="mt-3 text-center">
                                 <img

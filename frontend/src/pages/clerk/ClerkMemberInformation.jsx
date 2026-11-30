@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import ClerkModal from "../../components/clerk/ClerkModal";
 import { api, getFriendlyError } from "../../lib/api";
 import { useToast } from "../../components/ui/toast/useToast";
+import InlineError from "../../components/ui/InlineError";
 import { Skeleton, SkeletonRegion } from "../../components/ui/Skeleton";
 import styles from "./ClerkMemberInformation.module.css";
 
@@ -30,6 +31,7 @@ function useMemberList(filters, setFilters, params, setParams) {
     const hasRowsRef = useRef(false);
     const syncedQueryRef = useRef(params.toString());
     useEffect(() => {
+        let cancelled = false;
         const load = () => {
             const requestId = ++requestRef.current;
             const queryString = queryFrom(filters);
@@ -44,7 +46,7 @@ function useMemberList(filters, setFilters, params, setParams) {
                 Promise.all(["active", "expiring", "expired", "no-membership"].map((status) =>
                     api(`/clerk/members?${queryFrom({ ...countFilters, status })}`))),
             ]).then(([nextResult, allResult, statusResults]) => {
-                if (requestId === requestRef.current) {
+                if (!cancelled && requestId === requestRef.current) {
                     setResult({
                         ...nextResult,
                         counts: {
@@ -59,16 +61,23 @@ function useMemberList(filters, setFilters, params, setParams) {
                     hasRowsRef.current = nextResult.rows.length > 0;
                     setError("");
                 }
-            }).catch((err) => { if (requestId === requestRef.current) setError(err.message); })
-                .finally(() => { if (requestId === requestRef.current) { setLoading(false); setRefreshing(false); } });
+            }).catch((err) => { if (!cancelled && requestId === requestRef.current) setError(err.message); })
+                .finally(() => { if (!cancelled && requestId === requestRef.current) { setLoading(false); setRefreshing(false); } });
         };
         const timer = window.setTimeout(load, filters.search ? 300 : 0);
-        const refreshTimer = window.setInterval(() => {
+        const refresh = () => {
             if (document.visibilityState === "visible" && navigator.onLine) load();
-        }, 15000);
+        };
+        const refreshTimer = window.setInterval(refresh, 15000);
+        window.addEventListener("fitmetrics:users-changed", refresh);
+        window.addEventListener("fitmetrics:membership-changed", refresh);
         return () => {
+            cancelled = true;
             window.clearTimeout(timer);
             window.clearInterval(refreshTimer);
+            window.removeEventListener("fitmetrics:users-changed", refresh);
+            window.removeEventListener("fitmetrics:membership-changed", refresh);
+            requestRef.current += 1;
         };
     }, [filters, setParams]);
     useEffect(() => {
@@ -165,7 +174,7 @@ export default function ClerkMemberInformation() {
     return <><header className={styles.pageHeader}><div><h1 className={styles.pageTitle}>Member Information</h1><p className={styles.pageDesc}>Search, view, and manage registered gym members</p><p className={styles.summary}>{result.counts.all || 0} members · {result.counts.active || 0} active · {result.counts.expiring || 0} expiring · {result.counts.expired || 0} expired</p></div><button className={styles.btnPrimaryOutline} onClick={() => navigate("/clerk/member-registration")}><i className="fa-solid fa-user-plus"></i> Register New Member</button></header>
         <section className={styles.toolbar}><div className={styles.toolbarRow}><div className={styles.searchBox}><i className={`fa-solid ${loading && filters.search ? "fa-spinner fa-spin" : "fa-magnifying-glass"}`}></i><input id="member-search" value={filters.search} onChange={(event) => update("search", event.target.value)} onKeyDown={(event) => event.key === "Escape" && update("search", "")} placeholder="Search by name, email, phone or member code" aria-label="Search members" />{filters.search && <button type="button" onClick={() => update("search", "")} aria-label="Clear search">×</button>}</div><label className={styles.sortControl}>Sort by<select value={`${filters.sort}:${filters.order}`} onChange={(event) => { const [sort, order] = event.target.value.split(":"); setFilters((current) => ({ ...current, sort, order, page: 1 })); }}><option value="name:asc">Name A-Z</option><option value="joined:desc">Newest joined</option><option value="expiry:asc">Soonest expiry</option><option value="status:asc">Status</option></select></label><button type="button" className={styles.filterButton} onClick={() => setShowFilters((value) => !value)}><i className="fa-solid fa-sliders"></i> Filters {activeFilterCount > 0 && <b>{activeFilterCount}</b>}</button><FiltersPanel open={showFilters} plans={plans} coaches={coaches} filters={filters} onChange={update} onReset={clear} onClose={() => setShowFilters(false)} /></div><StatusTabs counts={result.counts} active={filters.status} onChange={update} /></section>
         <ActiveChips filters={filters} plans={plans} coaches={coaches} onChange={update} onClear={clear} />
-        {error && <div className={styles.errorState}><i className="fa-solid fa-circle-exclamation"></i><span>{error}</span><button type="button" onClick={retry}>Try again</button></div>}
+        {error && <InlineError error={error} onRetry={retry} />}
         <div className={`${styles.tableCard} ${refreshing ? "fm-refreshing" : ""}`}>{loading ? <MembersLoading /> : result.rows.length ? <MembersTable rows={result.rows} onSend={setModalMember} sending={sending} onRenew={(member) => navigate(`/clerk/membership?member=${member.id}`)} /> : <div className={styles.emptyState}><i className="fa-solid fa-users-slash"></i><strong>No members match these filters</strong><span>Try adjusting your search or filters.</span><button type="button" onClick={clear}>Clear filters</button></div>}</div>
         <Pagination result={result} filters={filters} update={update} />
         {modalMember && <ClerkModal title="Send member information?" icon="fa-envelope" labelledBy="member-email-title" onClose={() => setModalMember(null)} footer={<><button type="button" className={styles.secondaryButton} onClick={() => setModalMember(null)}>Cancel</button><button type="button" className={styles.primaryButton} onClick={sendInfo}>Send email</button></>}><p>Send the latest information to <strong>{modalMember.full_name}</strong>?</p><p className={styles.muted}>{modalMember.email}</p></ClerkModal>}

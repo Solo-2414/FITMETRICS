@@ -10,8 +10,9 @@ import { addDays, manilaDateString, manilaHour, rangeFromDates } from '../lib/ti
 import { clearSettingsCache, getGymSettings } from '../services/maintenance.js';
 import { fanoutAnnouncement } from '../services/announcements.js';
 import { sendEmail } from '../services/mailer.js';
+import { getOpenMemberAttendanceCount } from '../services/attendance.js';
 import { buildReportCsv, buildReportPdf, buildReportXlsx, formatPeriod, reportFileName } from '../lib/reports/index.js';
-import { getMembershipState } from '../services/membershipState.js';
+import { getActiveMemberCount, getMembershipState, getQueuedMemberIds } from '../services/membershipState.js';
 
 const router = Router();
 router.use('/admin', requireAuth, requireRole('admin'));
@@ -435,7 +436,7 @@ router.get('/admin/dashboard', async (req, res, next) => {
     const dayFrom = dayStart(now);
     const dayTo = nextDayStart(now);
     const monthRange = rangeFromDates(`${currentDay.slice(0, 7)}-01`, addDays(currentDay, 1));
-    const [kpis, revenue, growth, peak, distribution, retention, daily, weekly, monthly, todayPayments, monthlyPayments, todayAttendance, expiringSoon, activeMemberships, activeMembers, recentActivity] = await Promise.all([
+    const [kpis, revenue, growth, peak, distribution, retention, daily, weekly, monthly, todayPayments, monthlyPayments, todayAttendance, expiringSoon, activeMemberships, activeMemberCount, queuedMemberIds, recentActivity] = await Promise.all([
       supabaseAdmin.from('analytics_kpis').select('*').single(),
       readView('revenue_trend'),
       readView('membership_growth_trend'),
@@ -445,18 +446,24 @@ router.get('/admin/dashboard', async (req, res, next) => {
       readView('revenue_daily_summary', { start: dateOr(req.query.start, today()), end: today() }, 'revenue_date'),
       readView('revenue_daily_summary', { start: addDays(currentDay, -6), end: currentDay }, 'revenue_date'),
       readView('revenue_daily_summary', { start: `${currentDay.slice(0, 7)}-01`, end: currentDay }, 'revenue_date'),
-      supabaseAdmin.from('payments').select('amount, created_at').eq('status', 'paid').gte('created_at', dayFrom).lt('created_at', dayTo),
-      supabaseAdmin.from('payments').select('amount, created_at').eq('status', 'paid').gte('created_at', monthRange.from).lt('created_at', monthRange.to).order('created_at'),
+      supabaseAdmin.from('payments').select('amount, paid_at').eq('status', 'paid').gte('paid_at', dayFrom).lt('paid_at', dayTo),
+      supabaseAdmin.from('payments').select('amount, paid_at').eq('status', 'paid').gte('paid_at', monthRange.from).lt('paid_at', monthRange.to).order('paid_at'),
       readAttendanceForToday(dayFrom, dayTo).then((data) => ({ data, error: null })),
       supabaseAdmin.from('memberships').select('id, member_id, end_date, membership_plans(name, price, duration_days)').eq('status', 'active').gte('end_date', currentDay).lte('end_date', addDays(currentDay, 3)).order('end_date').limit(20),
-      supabaseAdmin.from('memberships').select('member_id, plan_id, membership_plans(id, name, price)').eq('status', 'active').gte('end_date', currentDay),
-      supabaseAdmin.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'member').eq('status', 'active'),
+      supabaseAdmin.from('memberships').select('member_id, plan_id, membership_plans(id, name, price)').eq('status', 'active').lte('start_date', currentDay).gte('end_date', currentDay),
+      getActiveMemberCount(currentDay),
+      getQueuedMemberIds(currentDay),
       supabaseAdmin.from('audit_log').select('id, actor_id, action, entity_type, entity_id, created_at').order('created_at', { ascending: false }).limit(6),
     ]);
-    const failure = [kpis, revenue, growth, peak, distribution, retention, daily, weekly, monthly, todayPayments, monthlyPayments, todayAttendance, expiringSoon, activeMemberships, activeMembers, recentActivity].find((item) => item.error);
+    const failure = [kpis, revenue, growth, peak, distribution, retention, daily, weekly, monthly, todayPayments, monthlyPayments, todayAttendance, expiringSoon, activeMemberships, recentActivity].find((item) => item.error);
     if (failure) return next(failure.error);
     const attendance = todayAttendance.data || [];
-    const profileIds = [...new Set([...attendance.map((row) => row.member_id), ...(expiringSoon.data || []).map((row) => row.member_id), ...(recentActivity.data || []).map((row) => row.actor_id)].filter(Boolean))];
+    const expiringMemberships = (expiringSoon.data || []).filter((membership) => !queuedMemberIds.has(membership.member_id));
+    const profileIds = [...new Set([
+      ...attendance.map((row) => row.member_id),
+      ...expiringMemberships.map((row) => row.member_id),
+      ...(recentActivity.data || []).map((row) => row.actor_id),
+    ].filter(Boolean))];
     const profileResult = profileIds.length
       ? await supabaseAdmin.from('profiles').select('id, full_name, email, member_details(member_code)').in('id', profileIds)
       : { data: [], error: null };
@@ -471,12 +478,12 @@ router.get('/admin/dashboard', async (req, res, next) => {
     const hourlyVisits = Array.from({ length: 24 }, (_, hour) => ({ hour, visits: attendance.filter((row) => manilaHour(row.check_in_at) === hour).length }));
     const hourlySalesTotals = Array(24).fill(0);
     for (const payment of todayPayments.data || []) {
-      hourlySalesTotals[manilaHour(payment.created_at)] += Number(payment.amount || 0);
+      hourlySalesTotals[manilaHour(payment.paid_at)] += Number(payment.amount || 0);
     }
     const hourlySales = hourlySalesTotals.map((amount, hour) => ({ hour, amount }));
     const monthlyRevenue = new Map();
     for (const payment of monthlyPayments.data || []) {
-      const date = manilaDateString(payment.created_at);
+      const date = manilaDateString(payment.paid_at);
       monthlyRevenue.set(date, (monthlyRevenue.get(date) || 0) + Number(payment.amount || 0));
     }
     const planCounts = new Map();
@@ -487,8 +494,8 @@ router.get('/admin/dashboard', async (req, res, next) => {
 
     const memberPlans = new Map((activeMemberships.data || []).map((membership) => [membership.member_id, membership.membership_plans?.name]));
     res.json({
-      kpis: kpis.data,
-      activeMembers: activeMembers.count || 0,
+      kpis: { ...kpis.data, active_members: activeMemberCount },
+      activeMembers: activeMemberCount,
       charts: { revenue, membershipGrowth: growth, attendancePeak: peak, membershipTypes: distribution, retention },
       sales: { daily, weekly, monthly, monthlyRevenue: [...monthlyRevenue].map(([date, amount]) => ({ date, amount })) },
       today: {
@@ -496,15 +503,65 @@ router.get('/admin/dashboard', async (req, res, next) => {
         hourlySales,
         checkIns: attendance.length,
         openVisits: attendance.filter((row) => !row.check_out_at).length,
-        expiringCount: (expiringSoon.data || []).length,
+        expiringCount: expiringMemberships.length,
         hourlyVisits,
       },
       recentCheckIns: attendance.slice(0, 5).map((row) => ({ ...row, member: profiles.has(row.member_id) ? { ...profiles.get(row.member_id), membership_plan: memberPlans.get(row.member_id) } : null, recordedByName: staff.get(row.recorded_by) || 'Staff' })),
-      expiringSoon: (expiringSoon.data || []).map((membership) => ({ ...membership, member: profiles.get(membership.member_id) || null })),
+      expiringSoon: expiringMemberships.map((membership) => ({ ...membership, member: profiles.get(membership.member_id) || null })),
       recentActivity: (recentActivity.data || []).map((row) => ({ ...row, actorName: profiles.get(row.actor_id)?.full_name || 'System' })),
       planDistribution: [...planCounts.values()],
       updatedAt: new Date().toISOString(),
     });
+  } catch (error) { next(error); }
+});
+
+router.get('/admin/live-count', async (_req, res, next) => {
+  try {
+    const [attendance, settings] = await Promise.all([
+      getOpenMemberAttendanceCount(),
+      supabaseAdmin.from('gym_settings').select('floor_capacity').eq('id', true).maybeSingle(),
+    ]);
+    if (settings.error) return next(settings.error);
+    res.json({ active: attendance, capacity: Number(settings.data?.floor_capacity || 50), updatedAt: new Date().toISOString() });
+  } catch (error) { next(error); }
+});
+
+router.get('/admin/notifications/summary', async (req, res, next) => {
+  try {
+    const { data, error } = await supabaseAdmin.from('notifications')
+      .select('id, type, title, message, created_at, read_at, link')
+      .eq('user_id', req.user.id).order('created_at', { ascending: false }).limit(5);
+    if (error) return next(error);
+    const unread = await supabaseAdmin.from('notifications').select('id', { count: 'exact', head: true })
+      .eq('user_id', req.user.id).is('read_at', null);
+    if (unread.error) return next(unread.error);
+    res.json({ unread: unread.count || 0, latest: data || [] });
+  } catch (error) { next(error); }
+});
+
+router.patch('/admin/notifications/:id', async (req, res, next) => {
+  try {
+    if (!UUID_PATTERN.test(req.params.id)) return res.status(400).json({ error: 'Invalid notification ID.' });
+    const { data, error } = await supabaseAdmin.from('notifications')
+      .update({ read_at: new Date().toISOString() })
+      .eq('id', req.params.id)
+      .eq('user_id', req.user.id)
+      .select()
+      .maybeSingle();
+    if (error) return next(error);
+    if (!data) return res.status(404).json({ error: 'Notification not found.' });
+    res.json(data);
+  } catch (error) { next(error); }
+});
+
+router.patch('/admin/notifications', async (req, res, next) => {
+  try {
+    const { error } = await supabaseAdmin.from('notifications')
+      .update({ read_at: new Date().toISOString() })
+      .eq('user_id', req.user.id)
+      .is('read_at', null);
+    if (error) return next(error);
+    res.json({ ok: true });
   } catch (error) { next(error); }
 });
 

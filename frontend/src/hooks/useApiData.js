@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 
 /**
@@ -41,6 +41,7 @@ export function useMinimumLoading(active, minMs = 300) {
  */
 export function useApiData(path, { enabled = true, minMs = 300, refreshMs = 0 } = {}) {
     const [reloadKey, setReloadKey] = useState(0);
+    const reload = useCallback(() => setReloadKey((key) => key + 1), []);
     const requestKey = `${path}|${reloadKey}`;
     const [result, setResult] = useState({ key: null, data: null, error: "" });
     const [lastGood, setLastGood] = useState(null);
@@ -84,6 +85,6 @@ export function useApiData(path, { enabled = true, minMs = 300, refreshMs = 0 } 
         initialLoading,
         showSkeleton,
         refreshing: loading && lastGood !== null,
-        reload: () => setReloadKey((k) => k + 1),
+        reload,
     };
 }

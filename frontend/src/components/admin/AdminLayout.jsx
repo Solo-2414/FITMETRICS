@@ -6,6 +6,7 @@ import useManilaClock from "../../hooks/useManilaClock";
 import InlineError from "../ui/InlineError";
 import { useToast } from "../ui/toast/useToast";
 import { Skeleton } from "../ui/Skeleton";
+import clerkStyles from "../clerk/ClerkLayout.module.css";
 import styles from "./AdminLayout.module.css";
 
 export default function AdminLayout({ children }) {
@@ -13,6 +14,8 @@ export default function AdminLayout({ children }) {
     const navigate = useNavigate();
     const { signOut, profile } = useAuth();
     const toast = useToast();
+    const [notificationOpen, setNotificationOpen] = useState(false);
+    const [notificationError, setNotificationError] = useState("");
     const notificationRef = useRef(null);
 
     const handleLogout = async (e) => {
@@ -22,17 +25,22 @@ export default function AdminLayout({ children }) {
     };
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
     const [isChatOpen, setIsChatOpen] = useState(false);
-    const [notificationOpen, setNotificationOpen] = useState(false);
-    const now = useManilaClock();
     const [settings, setSettings] = useState(null);
     const [settingsError, setSettingsError] = useState(false);
     const [liveCount, setLiveCount] = useState(null);
     const [liveError, setLiveError] = useState(false);
     const [notifications, setNotifications] = useState(null);
-    const [notificationError, setNotificationError] = useState("");
-
+    const now = useManilaClock(liveCount?.updatedAt);
     const closeSidebar = () => setIsSidebarOpen(false);
 
+    const loadSettings = useCallback(async () => {
+        try {
+            setSettings(await api("/admin/settings"));
+            setSettingsError(false);
+        } catch {
+            setSettingsError(true);
+        }
+    }, []);
     const refreshLiveCount = useCallback(async () => {
         try {
             setLiveCount(await api("/admin/live-count"));
@@ -47,36 +55,33 @@ export default function AdminLayout({ children }) {
             setNotificationError("");
         } catch (error) {
             setNotificationError(getFriendlyError(error));
+            throw error;
         }
     }, []);
+    const loadNotifications = refreshNotifications;
 
     useEffect(() => {
-        let active = true;
-        const loadSettings = () => api("/admin/settings").then((value) => {
-            if (active) {
-                setSettings(value);
-                setSettingsError(false);
-            }
-        }).catch(() => {
-            if (active) setSettingsError(true);
-        });
-        const initialLoad = window.setTimeout(() => {
-            loadSettings();
-            refreshLiveCount();
-            refreshNotifications();
-        }, 0);
-        const timer = window.setInterval(() => {
+        const refresh = () => {
             if (document.visibilityState !== "visible" || !navigator.onLine) return;
-            refreshLiveCount();
-            refreshNotifications();
             loadSettings();
-        }, 15000);
+            refreshLiveCount();
+            refreshNotifications().catch(() => {});
+        };
+        const initialLoad = window.setTimeout(refresh, 0);
+        const events = [
+            "fitmetrics:notifications-changed",
+            "fitmetrics:attendance-changed",
+            "fitmetrics:membership-changed",
+            "fitmetrics:payment-changed",
+        ];
+        events.forEach((event) => window.addEventListener(event, refresh));
+        const timer = window.setInterval(refresh, 10000);
         return () => {
-            active = false;
             window.clearTimeout(initialLoad);
             window.clearInterval(timer);
+            events.forEach((event) => window.removeEventListener(event, refresh));
         };
-    }, [refreshLiveCount, refreshNotifications]);
+    }, [loadSettings, refreshLiveCount, refreshNotifications]);
     useEffect(() => {
         const close = (event) => {
             if (!notificationRef.current?.contains(event.target)) setNotificationOpen(false);
@@ -91,9 +96,18 @@ export default function AdminLayout({ children }) {
             document.removeEventListener("keydown", escape);
         };
     }, []);
-    const manilaTime = new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" }).format(now);
-    const manilaDate = new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(now);
-    const assistantEnabled = import.meta.env.VITE_ENABLE_ASSISTANT === "true";
+    const openNotifications = () => {
+        if (!notificationOpen) loadNotifications().catch(() => {});
+        setNotificationOpen((open) => !open);
+    };
+    const notificationLink = (item) => {
+        if (item.link?.startsWith("/admin/")) return item.link;
+        if (item.type === "payment") return "/admin/reports";
+        if (item.type === "registration") return "/admin/manage-users";
+        if (item.type === "announcement") return "/admin/announcements";
+        if (item.type === "membership_expiry") return "/admin/membership-plans";
+        return "/admin/announcements";
+    };
     const openNotification = async (item) => {
         try {
             if (!item.read_at) {
@@ -107,7 +121,8 @@ export default function AdminLayout({ children }) {
                 }));
             }
             setNotificationOpen(false);
-            navigate(item.link || "/admin/dashboard");
+            window.dispatchEvent(new Event("fitmetrics:notifications-changed"));
+            navigate(notificationLink(item));
         } catch (error) {
             toast.error(getFriendlyError(error));
         }
@@ -120,10 +135,24 @@ export default function AdminLayout({ children }) {
                 unread: 0,
                 latest: current.latest.map((item) => ({ ...item, read_at: item.read_at || readAt })),
             }));
+            window.dispatchEvent(new Event("fitmetrics:notifications-changed"));
         } catch (error) {
             toast.error(getFriendlyError(error));
         }
     };
+    const manilaTime = new Intl.DateTimeFormat("en-PH", {
+        timeZone: "Asia/Manila",
+        hour: "numeric",
+        minute: "2-digit",
+    }).format(now);
+    const manilaDate = new Intl.DateTimeFormat("en-PH", {
+        timeZone: "Asia/Manila",
+        weekday: "long",
+        month: "long",
+        day: "numeric",
+        year: "numeric",
+    }).format(now);
+    const assistantEnabled = import.meta.env.VITE_ENABLE_ASSISTANT === "true";
     const navSections = [
         {
             label: "Analytics",
@@ -152,6 +181,11 @@ export default function AdminLayout({ children }) {
                     to: "/admin/membership-plans",
                     label: "Membership Plans",
                     icon: "fa-regular fa-id-card",
+                },
+                {
+                    to: "/admin/identity-verification",
+                    label: "Identity Verification",
+                    icon: "fa-solid fa-id-card-clip",
                 },
                 {
                     to: "/admin/walk-in-customers",
@@ -288,10 +322,11 @@ export default function AdminLayout({ children }) {
                     <div className="d-flex align-items-center gap-3">
                         <div className={styles.notificationWrapper} ref={notificationRef}>
                             <button
+                                type="button"
                                 className={styles.btnNotification}
                                 aria-label={`Notifications${notifications?.unread ? `, ${notifications.unread} unread` : ""}`}
                                 aria-expanded={notificationOpen}
-                                onClick={() => setNotificationOpen((open) => !open)}
+                                onClick={openNotifications}
                             >
                                 <i className="fa-regular fa-bell"></i>
                                 {notifications?.unread > 0 && <span className={styles.notificationBadge}>{notifications.unread > 99 ? "99+" : notifications.unread}</span>}
@@ -314,6 +349,13 @@ export default function AdminLayout({ children }) {
                                 </button>)}
                                 {notifications?.latest?.length === 0 && <div className={styles.notificationMessage}>You're all caught up</div>}
                                 <button className={styles.markAllButton} onClick={markAllNotificationsRead}>Mark all as read</button>
+                                <Link
+                                    className={clerkStyles.viewAllLink}
+                                    to="/admin/announcements"
+                                    onClick={() => setNotificationOpen(false)}
+                                >
+                                    View all notifications
+                                </Link>
                             </div>}
                         </div>
                         <div className={styles.userInfo}>

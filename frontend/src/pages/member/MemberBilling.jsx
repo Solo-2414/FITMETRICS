@@ -21,6 +21,7 @@ const DEFAULT_RECEIPTS = [
         shift: "Counter Shift",
         amount: 1490.0,
         status: "Paid",
+        //added items placeholder values
         items: [
             {
                 name: "Monthly Regular Pass",
@@ -119,7 +120,7 @@ const formatPaymentMethod = (method) => {
 // Safely maps DB columns so UI and PDF never display "undefined"
 const normalizeReceipt = (item) => {
     if (!item) return null;
-
+    //replaced && to || (and to or)
     let formattedDate = item.date || "";
     let formattedTime = item.time || "";
     const rawTimestamp =
@@ -154,6 +155,7 @@ const normalizeReceipt = (item) => {
     }
 
     const lineItems =
+        //changed < to > (less than to greater than)
         Array.isArray(parsedItems) && parsedItems.length > 0
             ? parsedItems.map((i) => ({
                   name: i.name || i.item_name || i.title || "Gym Item",
@@ -421,7 +423,9 @@ export default function MemberBilling() {
             } else {
                 const printWindow = window.open("", "_blank");
                 if (!printWindow) {
-                    toast.warning("Please allow popups to download the receipt PDF.");
+                    toast.warning(
+                        "Please allow popups to download the receipt PDF.",
+                    );
                     return;
                 }
 
@@ -467,7 +471,9 @@ export default function MemberBilling() {
         const receipt = normalizeReceipt(rawReceipt);
 
         if (receipt.status?.toLowerCase() === "pending") {
-            toast.warning("This receipt cannot be emailed until the payment is confirmed as paid.");
+            toast.warning(
+                "This receipt cannot be emailed until the payment is confirmed as paid.",
+            );
             return;
         }
 
@@ -484,9 +490,14 @@ export default function MemberBilling() {
                 method: "POST",
             });
 
-            toast.success(`Official receipt (${receiptNo}) has been queued for ${profile.email}.`);
+            toast.success(
+                `Official receipt (${receiptNo}) has been queued for ${profile.email}.`,
+            );
         } catch (err) {
-            toast.error(err.message || "Failed to send receipt email. Please try again.");
+            toast.error(
+                err.message ||
+                    "Failed to send receipt email. Please try again.",
+            );
         } finally {
             setIsSendingEmail(false);
         }

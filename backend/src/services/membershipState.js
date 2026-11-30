@@ -33,4 +33,27 @@ export const getMembershipState = async (memberIdOrIds) => {
   return stateFor(grouped.get(validIds[0]), today());
 };
 
+export const getActiveMemberCount = async (currentDate = today()) => {
+  const { data, error } = await supabaseAdmin.from('memberships')
+    .select('member_id, profiles!memberships_member_id_fkey(status)')
+    .eq('status', 'active')
+    .lte('start_date', currentDate)
+    .gte('end_date', currentDate);
+  if (error) throw error;
+  return new Set((data || [])
+    .filter((membership) => membership.profiles?.status === 'active')
+    .map((membership) => membership.member_id)).size;
+};
+
+export const getQueuedMemberIds = async (currentDate = today()) => {
+  const { data, error } = await supabaseAdmin.from('memberships')
+    .select('member_id, profiles!memberships_member_id_fkey(status)')
+    .eq('status', 'active')
+    .gt('start_date', currentDate);
+  if (error) throw error;
+  return new Set((data || [])
+    .filter((membership) => membership.profiles?.status === 'active')
+    .map((membership) => membership.member_id));
+};
+
 export { stateFor };

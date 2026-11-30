@@ -7,6 +7,7 @@ import InlineError from "../../components/ui/InlineError";
 import { api } from "../../lib/api";
 import { subscribeAttendanceChanged } from "../../lib/attendanceEvents";
 
+// added Tuesday on the variables
 const MANILA_WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export default function MemberDashboard() {
@@ -32,6 +33,7 @@ export default function MemberDashboard() {
             unsubscribe();
         };
     }, []);
+    // added const membership and const plan to get the membership and plan data from the dashboard
     const membership = dashboard?.membership;
     const plan = membership?.membership_plans;
     const attendance = dashboard?.attendance;
@@ -41,7 +43,9 @@ export default function MemberDashboard() {
         weekday: "short",
     }).format(new Date());
     const todayIndex = MANILA_WEEKDAYS.indexOf(todayShortName);
-    const todayPlan = workoutPlan?.days?.find((day) => day.day_of_week === todayIndex);
+    const todayPlan = workoutPlan?.days?.find(
+        (day) => day.day_of_week === todayIndex,
+    );
     const todayName = new Intl.DateTimeFormat("en-US", {
         timeZone: "Asia/Manila",
         weekday: "long",
@@ -59,6 +63,7 @@ export default function MemberDashboard() {
             .then(setProfile)
             .catch((err) => setError(err.message));
     }, []);
+    // changed the && to || (and to or)
     const loading = !dashboard || !profile;
     const getDaysRemainingText = (expiration) => {
         if (!expiration) return "";
@@ -207,28 +212,72 @@ export default function MemberDashboard() {
                                             TODAY'S ROUTINE
                                         </span>
                                         <h4 className={styles.panelTitle}>
-                                            {todayName}: {todayPlan?.title || "No workout scheduled"}
-                                            {todayPlan?.focus ? ` (${todayPlan.focus})` : ""}
+                                            {todayName}:
+                                            {todayPlan?.title ||
+                                                "No workout scheduled"}
+                                            {todayPlan?.focus
+                                                ? ` (${todayPlan.focus})`
+                                                : ""}
                                         </h4>
                                     </div>
                                     <div className={styles.timeEst}>
                                         <i className="fa-solid fa-stopwatch"></i>{" "}
-                                        {todayPlan?.is_rest ? "Rest day" : `~${Math.max(1, Math.round((todayPlan?.exercises || []).reduce((total, exercise) => total + ((Number(exercise.sets) || 0) * 3 + (Number(exercise.rest_seconds) || 0) / 60), 0)))} Mins`}
+                                        {todayPlan?.is_rest
+                                            ? "Rest day"
+                                            : `~${Math.max(1, Math.round((todayPlan?.exercises || []).reduce((total, exercise) => total + ((Number(exercise.sets) || 0) * 3 + (Number(exercise.rest_seconds) || 0) / 60), 0)))} Mins`}
                                     </div>
                                 </div>
 
                                 <div className={styles.routineGrid}>
                                     {todayPlan?.is_rest ? (
-                                        <p className="text-secondary mb-0">Rest and recovery day. No exercises are scheduled.</p>
-                                    ) : todayPlan?.exercises?.length ? todayPlan.exercises.map((exercise, index) => (
-                                        <div className={styles.exerciseCard} key={exercise.id || exercise.name}>
-                                            <div className={styles.exerciseNum}>{index + 1}</div>
-                                            <h5>{exercise.name}</h5>
-                                            <p>{exercise.sets || 0} sets · {exercise.reps || "Reps not specified"} reps</p>
-                                            <span className={styles.targetArea}>Target: {exercise.target_muscle || "Not specified"}</span>
-                                        </div>
-                                    )) : (
-                                        <p className="text-secondary mb-0">No workout plan has been configured for today.</p>
+                                        <p className="text-secondary mb-0">
+                                            Rest and recovery day. No exercises
+                                            are scheduled.
+                                        </p>
+                                    ) : todayPlan?.exercises?.length ? (
+                                        todayPlan.exercises.map(
+                                            (exercise, index) => (
+                                                <div
+                                                    className={
+                                                        styles.exerciseCard
+                                                    }
+                                                    key={
+                                                        exercise.id ||
+                                                        exercise.name
+                                                    }
+                                                >
+                                                    <div
+                                                        className={
+                                                            styles.exerciseNum
+                                                        }
+                                                    >
+                                                        {index + 1}
+                                                    </div>
+                                                    <h5>{exercise.name}</h5>
+                                                    <p>
+                                                        {exercise.sets || 0}{" "}
+                                                        sets ·{" "}
+                                                        {exercise.reps ||
+                                                            "Reps not specified"}{" "}
+                                                        reps
+                                                    </p>
+                                                    <span
+                                                        className={
+                                                            styles.targetArea
+                                                        }
+                                                    >
+                                                        Target:{" "}
+                                                        {exercise.target_muscle ||
+                                                            "Not specified"}
+                                                    </span>
+                                                </div>
+                                            ),
+                                        )
+                                    ) : (
+                                        <p className="text-secondary mb-0">
+                                            No workout plan has been configured
+                                            for today.
+                                        </p>
                                     )}
                                 </div>
 
@@ -253,6 +302,7 @@ export default function MemberDashboard() {
                                 data-aos-delay="500"
                             >
                                 <div className="d-flex flex-column flex-sm-row justify-content-between align-items-sm-start mb-4 gap-3">
+                                    {/* added the attendance log panel */}
                                     <div>
                                         <span className={styles.panelLabel}>
                                             ATTENDANCE LOG
