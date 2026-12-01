@@ -1,6 +1,7 @@
 import { supabaseAdmin } from '../config/supabase.js';
 import { ADMIN_FACE_BUCKET } from '../lib/adminFaceImages.js';
 import { getAdminFaceRetentionDays, isAdminFaceRetentionExpired } from '../lib/adminFaceRetention.js';
+import { removeAdminTrustedDevices } from '../services/adminDeviceTrust.js';
 
 const ATTEMPT_RETENTION_DAYS = 30;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -11,6 +12,7 @@ const removeReference = async (enrollment, audit = {}) => {
       .remove([enrollment.reference_image_path]);
     if (error) throw error;
   }
+  await removeAdminTrustedDevices(enrollment.user_id, null, 'face_enrollment_cleanup');
   const { error: enrollmentError } = await supabaseAdmin.from('admin_face_enrollments')
     .delete().eq('user_id', enrollment.user_id);
   if (enrollmentError) throw enrollmentError;
@@ -74,6 +76,7 @@ const removeOrphanedReferences = async (enrollments) => {
     if (error) throw error;
     removed += paths.length;
     if (shouldRemoveAll) {
+      await removeAdminTrustedDevices(userId, null, 'face_enrollment_cleanup');
       const { error: enrollmentError } = await supabaseAdmin.from('admin_face_enrollments')
         .delete().eq('user_id', userId);
       if (enrollmentError) throw enrollmentError;

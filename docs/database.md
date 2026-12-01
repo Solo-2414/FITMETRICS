@@ -65,6 +65,9 @@ erDiagram
 - `gym_settings`: the single-row gym identity, hours, notification, reminder,
   maintenance configuration, and member AI enable/disable toggle.
 - `audit_log`: sensitive operational action history.
+- `admin_trusted_devices`: backend-only HMAC hashes and sanitized labels for
+  admin devices trusted after face confirmation; expired records remain until
+  an admin removes them or face enrollment is removed by an admin or retention cleanup.
 - `chatbot_conversations`, `chatbot_messages`: owner-scoped admin/member AI
   conversation history. Message access follows the parent conversation scope.
 - `ai_usage`: backend-only per-user, per-role daily request and token counters

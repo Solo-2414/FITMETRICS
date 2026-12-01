@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import InlineError from "../../components/ui/InlineError";
-import AdminFaceCapture from "../../components/admin/AdminFaceCapture";
 import { useStepUp } from "../../context/StepUpContext";
-import { api, getFriendlyError } from "../../lib/api";
-import { faceReasonMessage } from "../../lib/adminFaceReasons";
+import { api } from "../../lib/api";
 import { useToast, toastError } from "../../components/ui/toast/useToast";
 import { useConfirm } from "../../components/ui/toast/useConfirm";
 import { SkeletonRegion, Skeleton } from "../../components/ui/Skeleton";
 import { useMinimumLoading } from "../../hooks/useApiData";
+import AdminFaceEnrollWizard from "../../components/admin/AdminFaceEnrollWizard";
 import styles from "./AdminSecurity.module.css";
 import QRCode from "qrcode";
 
@@ -23,16 +22,32 @@ export default function AdminSecurity() {
     const [newFactor, setNewFactor] = useState(null);
     const [code, setCode] = useState("");
     const [submitting, setSubmitting] = useState(false);
+    const [trustedDevicesLoading, setTrustedDevicesLoading] = useState(true);
+    const [trustedDevicesError, setTrustedDevicesError] = useState("");
+    const [trustedDevices, setTrustedDevices] = useState([]);
     const [faceLoading, setFaceLoading] = useState(true);
     const [faceError, setFaceError] = useState("");
     const [faceStatus, setFaceStatus] = useState(null);
-    const [faceStep, setFaceStep] = useState("idle");
-    const [faceMode, setFaceMode] = useState("enroll");
-    const [faceConsent, setFaceConsent] = useState(false);
-    const [idImage, setIdImage] = useState(null);
-    const [selfieImage, setSelfieImage] = useState(null);
-    const [faceSubmitting, setFaceSubmitting] = useState(false);
+    const [faceWizardMode, setFaceWizardMode] = useState(null);
     const showFaceSkeleton = useMinimumLoading(faceLoading, 300);
+    const showDevicesSkeleton = useMinimumLoading(trustedDevicesLoading, 300);
+
+    const loadTrustedDevices = useCallback(async () => {
+        setTrustedDevicesLoading(true);
+        setTrustedDevicesError("");
+        try {
+            const result = await api("/admin/devices");
+            const now = Date.now();
+            setTrustedDevices((result.devices || []).map((device) => ({
+                ...device,
+                expired: Date.parse(device.expires_at) <= now,
+            })));
+        } catch (err) {
+            setTrustedDevicesError(err);
+        } finally {
+            setTrustedDevicesLoading(false);
+        }
+    }, []);
 
     const loadFaceStatus = useCallback(async () => {
         try {
@@ -71,6 +86,10 @@ export default function AdminSecurity() {
     useEffect(() => {
         void Promise.resolve().then(loadFaceStatus);
     }, [loadFaceStatus]);
+
+    useEffect(() => {
+        void Promise.resolve().then(loadTrustedDevices);
+    }, [loadTrustedDevices]);
 
     const addDevice = async () => {
         setAdding(true);
@@ -156,66 +175,11 @@ export default function AdminSecurity() {
         }
     };
 
-    const clearFaceWizard = () => {
-        setFaceStep("idle");
-        setFaceConsent(false);
-        setIdImage(null);
-        setSelfieImage(null);
-        setFaceSubmitting(false);
-    };
+    const clearFaceWizard = () => setFaceWizardMode(null);
 
     const startFaceWizard = async (replace = false) => {
         if (replace && !await requestStepUp()) return;
-        setFaceMode(replace ? "replace" : "enroll");
-        setFaceConsent(false);
-        setIdImage(null);
-        setSelfieImage(null);
-        setFaceStep("consent");
-    };
-
-    const advanceFaceWizard = () => {
-        if (faceStep === "consent") {
-            if (!faceConsent) return;
-            setFaceStep(faceStatus?.config?.require_id ? "id" : "selfie");
-        } else if (faceStep === "id" && idImage) {
-            setFaceStep("selfie");
-        } else if (faceStep === "selfie" && selfieImage) {
-            setFaceStep("review");
-        }
-    };
-
-    const submitFaceEnrollment = async () => {
-        if (!faceConsent || !selfieImage || (faceStatus?.config?.require_id && !idImage) || faceSubmitting) return;
-        setFaceSubmitting(true);
-        const body = new FormData();
-        body.append("consent", "true");
-        body.append("consent_version", "admin-face-consent-v1");
-        body.append("selfie_image", selfieImage, "selfie.jpg");
-        if (idImage) body.append("id_image", idImage, "government-id.jpg");
-        try {
-            let result;
-            try {
-                result = await api("/admin/face-stepup/enroll", { method: "POST", body });
-            } catch (err) {
-                if (err.code !== "STEPUP_REQUIRED") throw err;
-                if (!await requestStepUp()) {
-                    setFaceStep(faceStatus?.config?.require_id ? "id" : "selfie");
-                    return;
-                }
-                result = await api("/admin/face-stepup/enroll", { method: "POST", body });
-            }
-            if (!result.enrolled) throw new Error("Face confirmation could not be completed.");
-            toast.success(faceMode === "replace" ? "Face confirmation replaced." : "Face confirmation enabled.");
-            clearFaceWizard();
-            await loadFaceStatus();
-        } catch (err) {
-            setFaceStep(faceStatus?.config?.require_id ? "id" : "selfie");
-            toast.error(err.reason_codes?.length ? faceReasonMessage(err.reason_codes) : getFriendlyError(err));
-        } finally {
-            setFaceSubmitting(false);
-            setIdImage(null);
-            setSelfieImage(null);
-        }
+        setFaceWizardMode(replace ? "replace" : "enroll");
     };
 
     const removeFaceEnrollment = async () => {
@@ -236,6 +200,30 @@ export default function AdminSecurity() {
             }
             toast.success("Face confirmation removed.");
             await loadFaceStatus();
+            await loadTrustedDevices();
+        } catch (err) {
+            toast.error(toastError(err));
+        }
+    };
+
+    const removeTrustedDevice = async (device) => {
+        const confirmed = await confirm({
+            title: "Remove trusted device?",
+            message: device.this_device
+                ? `Remove "${device.label}"? This device will need to confirm again.`
+                : `Remove "${device.label}" from trusted devices?`,
+            confirmLabel: "Remove device",
+            danger: true,
+        });
+        if (!confirmed) return;
+        try {
+            const result = await api(`/admin/devices/${device.id}`, { method: "DELETE" });
+            toast.success("Trusted device removed.");
+            if (result.this_device) {
+                window.dispatchEvent(new Event("fitmetrics:device-required"));
+                return;
+            }
+            await loadTrustedDevices();
         } catch (err) {
             toast.error(toastError(err));
         }
@@ -257,8 +245,9 @@ export default function AdminSecurity() {
             </div>
             <section className={`${styles.settingsCard} mb-4`}>
                 <div className={styles.cardHeader}>
+                    <p className={styles.faceNotice}>Face verification is for administrators only. It is used by the admin to verify their own identity on a new device and for sensitive actions. It is not used for members or staff, and it is not a member ID check.</p>
                     <h2 className={styles.cardTitle}>Face confirmation</h2>
-                    <p className={styles.cardDesc}>An additional check for sensitive admin actions.</p>
+                    <p className={styles.cardDesc}>An additional check for sensitive admin actions. A short, randomized head-turn and blink check runs in your browser; live video is not uploaded, only submitted photos leave the browser.</p>
                 </div>
                 {showFaceSkeleton ? (
                     <SkeletonRegion label="Loading face confirmation" className={styles.cardBody}>
@@ -289,64 +278,74 @@ export default function AdminSecurity() {
                                     </span>
                                 )}
                             </div>
-                            {faceStep === "idle" && faceStatus?.enrolled && (
+                            {!faceWizardMode && faceStatus?.enrolled && (
                                 <>
                                     <button type="button" className={styles.btnSecondary} onClick={() => startFaceWizard(true)}>Replace</button>
                                     <button type="button" className={styles.btnSecondary} onClick={removeFaceEnrollment}>Remove</button>
                                 </>
                             )}
-                            {faceStep === "idle" && !faceStatus?.enrolled && (
+                            {!faceWizardMode && !faceStatus?.enrolled && (
                                 <button type="button" className={styles.btnPrimary} onClick={() => startFaceWizard(false)}>Set up</button>
                             )}
                         </div>
-                        {faceStep !== "idle" && (
-                            <div className={styles.faceWizard}>
-                                <p className={styles.cardDesc}>
-                                    {faceStep === "consent" && "Step 1: Review and agree before continuing."}
-                                    {faceStep === "id" && "Step 2: Add a clear photo of your government ID."}
-                                    {faceStep === "selfie" && `Step ${faceStatus?.config?.require_id ? "3" : "2"}: Capture a live selfie.`}
-                                    {faceStep === "review" && "Review your photos before submitting."}
-                                </p>
-                                {faceStep === "consent" && (
-                                    <label className={styles.faceConsent}>
-                                        <input type="checkbox" checked={faceConsent} onChange={(event) => setFaceConsent(event.target.checked)} />
-                                        <span>{faceStatus?.config?.consent_text}</span>
-                                    </label>
-                                )}
-                                {faceStep === "id" && (
-                                    <AdminFaceCapture label="Government ID photo" allowUpload onCapture={setIdImage} />
-                                )}
-                                {faceStep === "selfie" && (
-                                    <AdminFaceCapture label="Live selfie" onCapture={setSelfieImage} />
-                                )}
-                                {faceStep === "review" && (
-                                    <ul className={styles.faceReview}>
-                                        {faceStatus?.config?.require_id && <li>Government ID photo ready</li>}
-                                        <li>Live selfie ready</li>
-                                        <li>Your photos are sent only when you submit.</li>
-                                    </ul>
-                                )}
-                                <div className="d-flex flex-wrap gap-2 mt-3">
-                                    {faceStep !== "consent" && (
-                                        <button type="button" className={styles.btnSecondary} onClick={() => {
-                                            setFaceStep(faceStep === "review" ? "selfie" : faceStep === "selfie" && faceStatus?.config?.require_id ? "id" : "consent");
-                                        }}>Back</button>
-                                    )}
-                                    {faceStep === "review" ? (
-                                        <button type="button" className={styles.btnPrimary} onClick={submitFaceEnrollment} disabled={faceSubmitting}>
-                                            {faceSubmitting ? "Submitting..." : "Submit"}
-                                        </button>
-                                    ) : (
-                                        <button type="button" className={styles.btnPrimary} onClick={advanceFaceWizard} disabled={
-                                            (faceStep === "consent" && !faceConsent)
-                                            || (faceStep === "id" && !idImage)
-                                            || (faceStep === "selfie" && !selfieImage)
-                                        }>Continue</button>
-                                    )}
-                                    <button type="button" className={styles.btnSecondary} onClick={clearFaceWizard}>Cancel</button>
-                                </div>
-                            </div>
+                        {faceWizardMode && (
+                            <AdminFaceEnrollWizard
+                                mode={faceWizardMode}
+                                config={faceStatus?.config}
+                                onComplete={async () => {
+                                    clearFaceWizard();
+                                    await loadFaceStatus();
+                                }}
+                                onCancel={clearFaceWizard}
+                            />
                         )}
+                    </div>
+                )}
+            </section>
+            <section className={`${styles.settingsCard} mb-4`}>
+                <div className={styles.cardHeader}>
+                    <h2 className={styles.cardTitle}>Trusted devices</h2>
+                    <p className={styles.cardDesc}>Devices that can skip the new-device face check.</p>
+                </div>
+                {showDevicesSkeleton ? (
+                    <SkeletonRegion label="Loading trusted devices" className={styles.cardBody}>
+                        {[0, 1].map((row) => (
+                            <div className={`${styles.deviceRow} ${styles.faceStatusRow}`} key={row}>
+                                <Skeleton w={40} h={40} r={8} />
+                                <div style={{ flex: 1, display: "grid", gap: 8 }}>
+                                    <Skeleton w="42%" h={12} />
+                                    <Skeleton w="64%" h={10} />
+                                </div>
+                                <Skeleton w={80} h={32} r={8} />
+                            </div>
+                        ))}
+                    </SkeletonRegion>
+                ) : trustedDevicesError ? (
+                    <div className={styles.cardBody}>
+                        <InlineError error={trustedDevicesError} onRetry={loadTrustedDevices} />
+                    </div>
+                ) : trustedDevices.length === 0 ? (
+                    <div className={styles.cardBody}>
+                        <p className={styles.cardDesc}>No trusted devices.</p>
+                    </div>
+                ) : (
+                    <div className={styles.cardBody}>
+                        {trustedDevices.map((device) => (
+                            <div className={`${styles.deviceRow} ${styles.faceStatusRow}`} key={device.id}>
+                                <div className={styles.iconBoxPrimary}><i className="fa-solid fa-laptop" aria-hidden="true"></i></div>
+                                <div className={styles.deviceInfo}>
+                                    <strong>{device.label}</strong>
+                                    <span>
+                                        Added {device.created_at ? new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeZone: "Asia/Manila" }).format(new Date(device.created_at)) : "date unavailable"}
+                                        {" · "}Last used {device.last_used_at ? new Intl.DateTimeFormat("en-PH", { dateStyle: "medium", timeZone: "Asia/Manila" }).format(new Date(device.last_used_at)) : "date unavailable"}
+                                    </span>
+                                </div>
+                                {device.expired
+                                    ? <span className={styles.deviceTag}>Expired</span>
+                                    : device.this_device && <span className={styles.deviceTag}>This device</span>}
+                                <button type="button" className={styles.btnSecondary} onClick={() => removeTrustedDevice(device)}>Remove</button>
+                            </div>
+                        ))}
                     </div>
                 )}
             </section>

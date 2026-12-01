@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
@@ -10,7 +13,7 @@
     "admin:reset-mfa": "node scripts/reset-admin-mfa.mjs",
     "test:admin-mfa": "node scripts/test-admin-mfa.mjs",
     "test:admin-face": "node scripts/test-admin-face.mjs",
-    "test:identity-verification": "node scripts/test-identity-verification.mjs",
+    "test:admin-device": "node scripts/test-admin-device.mjs",
     "test:password-reset": "node scripts/test-password-reset.mjs",
     "test:maintenance": "node scripts/test-maintenance.mjs",
     "test:quick-checkin": "node scripts/test-quick-checkin.mjs",

@@ -3,7 +3,6 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { api, getFriendlyError } from "../../lib/api";
 import useManilaClock from "../../hooks/useManilaClock";
-import StepUpProvider from "../../context/StepUpProvider";
 import InlineError from "../ui/InlineError";
 import { useToast } from "../ui/toast/useToast";
 import { Skeleton } from "../ui/Skeleton";
@@ -184,11 +183,6 @@ export default function AdminLayout({ children }) {
                     icon: "fa-regular fa-id-card",
                 },
                 {
-                    to: "/admin/identity-verification",
-                    label: "Identity Verification",
-                    icon: "fa-solid fa-id-card-clip",
-                },
-                {
                     to: "/admin/walk-in-customers",
                     label: "Walk-In Customers",
                     icon: "fa-solid fa-person-walking",
@@ -248,7 +242,6 @@ export default function AdminLayout({ children }) {
     ];
 
     return (
-        <StepUpProvider>
         <div className={styles.layoutWrapper}>
             {isSidebarOpen && (
                 <div className={styles.backdrop} onClick={closeSidebar}></div>
@@ -427,6 +420,5 @@ export default function AdminLayout({ children }) {
                 </div>
             )}
         </div>
-        </StepUpProvider>
     );
 }

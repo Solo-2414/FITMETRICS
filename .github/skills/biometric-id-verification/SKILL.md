@@ -1,30 +1,23 @@
 ---
 name: biometric-id-verification
-description: "Use whenever a FITMETRICS task handles ID photos, selfies, face matching or any identity-verification data. Enforces consent, private storage, human review, retention and audit for sensitive personal data."
+description: "Use for FITMETRICS administrator face enrollment, new-device checks, and sensitive-action confirmation. Protects admin face images and consent."
 ---
 
-# Face and ID verification rules
+# Admin face verification rules
 
-IDs and face images are sensitive personal data. The gym is in the Philippines, so the Data Privacy Act of 2012 likely applies; tell the owner to
-confirm requirements with a lawyer or the National Privacy Commission (you are not giving legal advice). Treat this as the most sensitive data in the system.
+Face images and any optional enrollment ID image are sensitive personal data. The gym is in the Philippines, so the Data Privacy Act of 2012 likely applies; tell the owner to confirm requirements with a lawyer or the National Privacy Commission (you are not giving legal advice). Treat this as the most sensitive data in the system.
 
 ## Rules
-- Consent first: an explicit unticked checkbox with purpose and retention text, stored with timestamp and text version. No consent, no capture.
-- Storage: PRIVATE Supabase bucket only, never public, never in `/frontend/public`. Backend creates short-lived signed URLs for admin/clerk only.
-  Random uuid paths, no names. Strip EXIF. Limit size and MIME type, verify magic bytes.
-- Store the least: keep the result (`status`, `score`, `method`, `verified_at`, `verified_by`) and delete images after a configurable retention
-  window with a scheduled job. Do not persist face embeddings/templates unless unavoidable; if you do, say so clearly.
-- Never auto-reject on a model score alone. Statuses: `pending`, `verified`, `needs_review`, `rejected`, `expired`. Low confidence goes to a
-  clerk review queue (both images side by side, approve/reject with a required reason).
-- Anti-spoofing: at least a basic liveness step. State honestly what it does NOT stop.
-- ID checks: legibility checks (blur, glare, crop). Never log or display a full ID number; mask all but the last 3-4 characters in UI and audit rows.
-- Libraries/models: choose from current official docs and licenses, pin versions, load lazily, run in the browser where possible so raw frames
-  are not streamed to third parties. No third-party face API without telling me first.
-- Fairness and access: always keep a manual path (clerk checks the ID in person) so nobody is blocked by the algorithm. Works on low-end phones,
-  keyboard and screen-reader labels, camera-denied state handled.
-- Backend: validate everything, rate limit attempts per member and IP, audit every view/approve/reject/delete of an image, RLS on all new tables,
-  members may read only their own status, never the images.
-- Frontend: toast for results, `InlineError` for load failures, `Skeleton` for the review queue, `design-freeze` for existing pages.
+- Scope: administrator's own face enrollment, new-device verification, and sensitive-action confirmation only. Never add face-verification UI, APIs, or text to member or clerk flows.
+- Consent first: require an explicit unticked checkbox with purpose and retention text before capture; store consent timestamp and version. Keep v1 accepted when introducing a new consent-text version.
+- Storage: use only the private `admin-face-reference` bucket, never `/frontend/public`. Use random UUID paths, strip EXIF, validate file size/MIME/magic bytes, and never expose raw storage paths or public URLs.
+- Minimize data: keep only the reference selfie and the minimum enrollment result/ID fields required by the admin face flow. Delete the reference after the configured retention window or when the admin removes enrollment. Do not persist face embeddings/templates.
+- Liveness and comparison: use the existing server-side provider flow and state clearly that liveness and face matching do not stop every spoof or impersonation attempt. Never weaken the existing failure window, lockout, or fallback restrictions.
+- Optional enrollment ID: validate legibility and never log or display a full ID number; mask all but the final four characters in UI and audit rows. Do not create a member ID-verification or clerk review workflow.
+- Libraries/models: verify current official documentation and licenses before changing providers. No new third-party face API without telling the owner first.
+- Access and reliability: require admin authentication and MFA, keep storage private, handle camera denial with only the existing backend-allowed email fallback, and provide keyboard/screen-reader labels.
+- Backend: validate requests, rate limit attempts, audit enrollment/removal and trusted-device changes, and use RLS on backend-only tables with direct access revoked from `anon` and `authenticated`.
+- Frontend: route action results through toast feedback, load failures through `InlineError`, loading states through matching `Skeleton` components, and preserve existing page design with `design-freeze`.
 
 ## Final reply additions
-A data inventory table: what is stored, where, who can read it, for how long, how it is deleted.
+A data inventory table for admin face and trusted-device data: what is stored, where, who can read it, for how long, and how it is deleted.

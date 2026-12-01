@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { isValidAdminDeviceId } from './adminDeviceTrust.js';
 
 const signingKey = () => {
   const secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -21,6 +22,13 @@ export const matchesAdminStepUpCode = (userId, code, storedHash) => {
 
 export const hashAdminStepUpIp = (ip) =>
   createHmac('sha256', signingKey()).update(`ip:${String(ip || 'unknown')}`).digest('hex');
+
+export const hashAdminDeviceId = (deviceId) => {
+  if (!isValidAdminDeviceId(deviceId)) throw new TypeError('A valid admin device identifier is required.');
+  return createHmac('sha256', signingKey())
+    .update(`fitmetrics:admin-device-id:v1:${deviceId}`)
+    .digest('hex');
+};
 
 export const deriveAdminStepUpEmailPayloadKey = () => createHmac('sha256', signingKey())
   .update('fitmetrics:admin-face-stepup-email-payload:v1')

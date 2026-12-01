@@ -2,8 +2,52 @@ import { supabase } from "./supabase";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 const STEPUP_ENDPOINT_PREFIX = "/admin/face-stepup/";
+const DEVICE_STORAGE_KEY = "fm_device_id";
 let stepUpHandler = null;
 let pendingStepUp = null;
+let ephemeralDeviceId = null;
+
+function createDeviceId() {
+    if (!globalThis.crypto?.getRandomValues) {
+        throw new Error("This browser cannot create a secure device identifier.");
+    }
+    const bytes = globalThis.crypto.getRandomValues(new Uint8Array(32));
+    const binary = Array.from(bytes, (byte) => String.fromCharCode(byte)).join("");
+    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function getDeviceId() {
+    if (!globalThis.crypto?.getRandomValues) return null;
+    try {
+        const stored = window.localStorage.getItem(DEVICE_STORAGE_KEY);
+        if (/^[A-Za-z0-9_-]{43}$/.test(stored || "")) return stored;
+        const created = createDeviceId();
+        window.localStorage.setItem(DEVICE_STORAGE_KEY, created);
+        return created;
+    } catch {
+        try {
+            if (!ephemeralDeviceId) ephemeralDeviceId = createDeviceId();
+            return ephemeralDeviceId;
+        } catch {
+            return null;
+        }
+    }
+}
+
+function deviceHeaders() {
+    const deviceId = getDeviceId();
+    return deviceId ? { "X-Device-Id": deviceId } : {};
+}
+
+export function clearEphemeralDeviceId() {
+    ephemeralDeviceId = null;
+}
+
+function dispatchDeviceRequired(json) {
+    if (json?.code === "DEVICE_VERIFICATION_REQUIRED") {
+        window.dispatchEvent(new CustomEvent("fitmetrics:device-required"));
+    }
+}
 
 export function registerStepUpHandler(handler) {
     stepUpHandler = handler;
@@ -55,6 +99,7 @@ function createApiError(json, response) {
     error.expires_at = json.expires_at;
     error.maintenance = json.maintenance === true;
     error.reason_codes = json.reason_codes;
+    error.hints = json.hints;
     error.attempts_left = json.attempts_left;
     error.retry_after = json.retry_after;
     error.fallback_available = json.fallback_available;
@@ -107,6 +152,7 @@ export async function api(path, { method = "GET", body, signal } = {}) {
             headers: {
                 ...(isFormData ? {} : { "Content-Type": "application/json" }),
                 ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}),
+                ...deviceHeaders(),
             },
             body: body ? (isFormData ? body : JSON.stringify(body)) : undefined,
             signal,
@@ -129,6 +175,7 @@ export async function api(path, { method = "GET", body, signal } = {}) {
         if (res.status === 403 && json.code === "MFA_REQUIRED") {
             window.dispatchEvent(new CustomEvent("fitmetrics:mfa-required"));
         }
+        dispatchDeviceRequired(json);
         if (res.status === 503 && json.maintenance) {
             window.dispatchEvent(new CustomEvent("fitmetrics:maintenance", { detail: json }));
         }
@@ -153,7 +200,10 @@ export async function apiText(path) {
     const send = async () => {
         const { data: { session } } = await supabase.auth.getSession();
         return fetch(`${API_URL}${path}`, {
-            headers: session ? { Authorization: `Bearer ${session.access_token}` } : {},
+            headers: {
+                ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}),
+                ...deviceHeaders(),
+            },
         });
     };
     const res = await requestWithStepUp(path, send);
@@ -161,6 +211,7 @@ export async function apiText(path) {
         const json = await res.clone().json().catch(async () => ({
             error: await res.clone().text(),
         }));
+        dispatchDeviceRequired(json);
         throw createApiError(json, res);
     }
     return res.text();
@@ -174,6 +225,7 @@ export async function downloadApi(path, { method = "GET", body } = {}) {
             headers: {
                 "Content-Type": "application/json",
                 ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}),
+                ...deviceHeaders(),
             },
             body: body ? JSON.stringify(body) : undefined,
         });
@@ -181,6 +233,7 @@ export async function downloadApi(path, { method = "GET", body } = {}) {
     const res = await requestWithStepUp(path, send);
     if (!res.ok) {
         const json = await res.json().catch(() => ({}));
+        dispatchDeviceRequired(json);
         throw createApiError(json, res);
     }
     const disposition = res.headers.get("Content-Disposition") || "";

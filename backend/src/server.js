@@ -17,8 +17,8 @@ import videoRoutes from './routes/videos.js';
 import { mapDatabaseError } from './lib/errorMapper.js';
 import publicCheckinRoutes from './routes/publicCheckin.js';
 import aiRoutes from './routes/ai.js';
-import identityVerificationRoutes from './routes/identityVerification.js';
 import adminFaceRoutes from './routes/adminFace.js';
+import adminDeviceRoutes from './routes/adminDevices.js';
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -45,8 +45,8 @@ app.use('/api/auth', authRoutes);
 app.use('/api', publicRoutes);
 app.use('/api', publicCheckinRoutes);
 app.use('/api', aiRoutes);
+app.use('/api', adminDeviceRoutes);
 app.use('/api', adminFaceRoutes);
-app.use('/api', identityVerificationRoutes);
 app.use('/api', videoRoutes);
 app.use('/api', paymongoWebhookRouter);
 app.use('/api', userRoutes);
@@ -76,4 +76,11 @@ app.use((err, _req, res, _next) => {
 });
 
 app.listen(PORT, () => console.log(`FITMETRICS API running on http://localhost:${PORT}`));
+console.info('[admin-face] provider configuration', JSON.stringify({
+  IDANALYZER_API_KEY: Boolean(process.env.IDANALYZER_API_KEY?.trim()),
+  IDANALYZER_PROFILE: Boolean(process.env.IDANALYZER_PROFILE?.trim()),
+  FACEPP_API_KEY: Boolean(process.env.FACEPP_API_KEY?.trim()),
+  FACEPP_API_SECRET: Boolean(process.env.FACEPP_API_SECRET?.trim()),
+  ADMIN_FACE_REQUIRE_ID_ON_ENROLL: process.env.ADMIN_FACE_REQUIRE_ID_ON_ENROLL === 'false' ? 'false' : 'true',
+}));
 startEmailJobs();

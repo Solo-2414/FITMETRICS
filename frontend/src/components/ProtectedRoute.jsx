@@ -5,6 +5,8 @@ import { homePathForRole } from "../context/homePathForRole";
 import { api } from "../lib/api";
 import MaintenanceScreen from "./MaintenanceScreen";
 import AdminMfaGate from "./admin/AdminMfaGate";
+import AdminDeviceGate from "./admin/AdminDeviceGate";
+import StepUpProvider from "../context/StepUpProvider";
 
 /**
  * <Route element={<ProtectedRoute roles={["admin"]} />}> ...child routes... </Route>
@@ -47,7 +49,11 @@ export default function ProtectedRoute({ roles }) {
     }
     if (profile.role === "member" && maintenance) return <MaintenanceScreen {...maintenance} />;
     if (profile.role === "admin" && roles?.includes("admin")) {
-        return <AdminMfaGate>{<Outlet />}</AdminMfaGate>;
+        return <AdminMfaGate>
+            <StepUpProvider>
+                <AdminDeviceGate><Outlet /></AdminDeviceGate>
+            </StepUpProvider>
+        </AdminMfaGate>;
     }
 
     return <Outlet />;

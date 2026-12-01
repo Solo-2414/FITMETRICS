@@ -12,6 +12,12 @@ import {
   publicResult,
 } from '../src/lib/adminFaceDecision.js';
 import { matchAdminName } from '../src/lib/adminNameMatch.js';
+import { idQualityHintKeys, safeProviderFailure, sanitizeProviderDiagnostics } from '../src/lib/adminFaceDiagnostics.js';
+import {
+  FACE_IMAGE_MAX_FILE_BYTES,
+  sniffImageMime,
+  validateIdentityImage,
+} from '../src/lib/faceImageInput.js';
 import { normalizeAdminFaceImage } from '../src/lib/adminFaceImages.js';
 import { getAdminFaceRetentionDays, isAdminFaceRetentionExpired } from '../src/lib/adminFaceRetention.js';
 import { hashAdminStepUpCode, matchesAdminStepUpCode } from '../src/lib/adminFaceOtpCrypto.js';
@@ -120,10 +126,106 @@ assert.throws(() => getAdminFaceRetentionDays('0'), /ADMIN_FACE_RETENTION_DAYS/)
 const retentionNow = new Date('2026-01-01T00:00:00.000Z');
 assert.equal(isAdminFaceRetentionExpired('2024-12-31T00:00:00.000Z', retentionNow, 365), true);
 assert.equal(isAdminFaceRetentionExpired('2025-01-02T00:00:00.000Z', retentionNow, 365), false);
+const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0x00]);
+const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+assert.equal(sniffImageMime(jpeg), 'image/jpeg');
+assert.equal(sniffImageMime(png), 'image/png');
+assert.equal(validateIdentityImage({ buffer: jpeg, mimetype: 'image/jpeg' }), 'image/jpeg');
+assert.equal(validateIdentityImage({ buffer: png, mimetype: 'image/png' }), 'image/png');
+assert.throws(() => validateIdentityImage({ buffer: jpeg, mimetype: 'image/png' }), /valid JPG or PNG/);
+assert.throws(() => validateIdentityImage({
+  buffer: Buffer.alloc(FACE_IMAGE_MAX_FILE_BYTES + 1),
+  mimetype: 'image/jpeg',
+}), /smaller than 8 MB/);
 assert.deepEqual(publicResult({ verified: false, reasonCodes: ['face_no_match', 'score:99'] }), {
   verified: false,
   reason_codes: ['face_no_match'],
 });
+assert.deepEqual(publicResult({
+  verified: false,
+  reasonCodes: ['id_not_authentic'],
+  hints: ['glare', 'unrecognized_document'],
+}), {
+  verified: false,
+  reason_codes: ['id_not_authentic'],
+  hints: ['glare', 'unrecognized_document'],
+});
+assert.deepEqual(sanitizeProviderDiagnostics({
+  decision: ' REVIEW ',
+  warningCodes: [
+    'GLARE_DETECTED',
+    'image_too_blurry',
+    'bad code with personal data',
+    ...Array.from({ length: 10 }, (_, index) => `CODE_${String.fromCharCode(65 + index)}`),
+  ],
+  noPortraitFaceFound: true,
+}), {
+  decision: 'review',
+  warning_codes: [
+    'GLARE_DETECTED',
+    'IMAGE_TOO_BLURRY',
+    'CODE_A',
+    'CODE_B',
+    'CODE_C',
+    'CODE_D',
+    'CODE_E',
+    'CODE_F',
+    'CODE_G',
+    'CODE_H',
+  ],
+  no_portrait_face_found: true,
+});
+assert.deepEqual(safeProviderFailure({
+  name: 'IdAnalyzerError',
+  kind: 'not_configured',
+  message: 'Sensitive provider response must not be logged.',
+}), {
+  provider: 'ID Analyzer',
+  kind: 'not_configured',
+});
+assert.deepEqual(safeProviderFailure({
+  name: 'AdminFaceProviderError',
+  kind: 'unexpected',
+  message: 'Sensitive provider response must not be logged.',
+}), {
+  provider: 'Face++',
+  kind: 'unavailable',
+});
+assert.equal(safeProviderFailure(new Error('unrelated failure')), null);
+assert.deepEqual(sanitizeProviderDiagnostics(sanitizeProviderDiagnostics({
+  decision: 'accept',
+  warningCodes: ['GLARE_DETECTED'],
+  noPortraitFaceFound: true,
+})), {
+  decision: 'accept',
+  warning_codes: ['GLARE_DETECTED'],
+  no_portrait_face_found: true,
+});
+assert.deepEqual(sanitizeProviderDiagnostics({
+  decision: 'accept; admin name',
+  warningCodes: ['DOCUMENT_NUMBER_1234', 'IMAGE_TOO_SMALL'],
+}), {
+  decision: null,
+  warning_codes: ['IMAGE_TOO_SMALL'],
+  no_portrait_face_found: false,
+});
+assert.deepEqual(idQualityHintKeys([
+  'GLARE_DETECTED',
+  'IMAGE_TOO_BLURRY',
+  'IMAGE_TOO_SMALL',
+  'INVALID_CAMERA_PERSPECTIVE',
+  'UNRECOGNIZED_DOCUMENT',
+  'DOCUMENT_FACE_NOT_FOUND',
+  'FAKE_DOCUMENT',
+]), [
+  'glare',
+  'blurry',
+  'too_small',
+  'crop_or_angle',
+  'unrecognized_document',
+  'no_id_face',
+]);
+assert.deepEqual(idQualityHintKeys([], true), ['no_id_face']);
 
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-secret-for-offline-tests';
 const codeHash = hashAdminStepUpCode('admin-1', '012345');

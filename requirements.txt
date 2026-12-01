@@ -1,0 +1,113 @@
+# Informational. Install with `npm ci` in each folder; versions come from package-lock.json.
+
+# Minimum Node.js version
+Node.js >=22.12.0
+
+# Backend runtime dependencies
+@supabase/supabase-js==2.117.3
+cors==2.8.6
+dotenv==16.6.1
+exceljs==4.4.0
+express==4.22.3
+express-rate-limit==7.5.1
+helmet==8.3.0
+multer==2.4.0
+node-cron==4.6.0
+nodemailer==10.1.1
+pdfkit==0.20.2
+sharp==0.35.5
+
+# Frontend runtime dependencies
+@mediapipe/tasks-vision==1.1.0
+@supabase/supabase-js==2.117.3
+aos==2.3.4
+chart.js==4.5.1
+html2pdf.js==0.14.0
+html5-qrcode==2.3.8
+qrcode==1.5.4
+react==19.3.0
+react-chartjs-2==5.3.1
+react-dom==19.3.0
+react-router-dom==7.18.4
+
+# Backend development dependencies
+# None
+
+# Frontend development dependencies
+@eslint/js==10.0.1
+@types/react==19.3.0
+@types/react-dom==19.3.0
+@vitejs/plugin-react==6.1.1
+eslint==10.12.0
+eslint-plugin-react-hooks==7.1.1
+eslint-plugin-react-refresh==0.5.7
+globals==17.13.0
+vite==8.3.5
+
+# Deployment commands
+# Backend: npm ci --omit=dev, then npm start
+# Frontend: npm ci, then npm run build; serve frontend/dist
+
+# Environment variable names only
+# Backend application: PORT, CLIENT_URL, DB_PLAN_LIMIT_MB
+# Supabase: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_ANON_KEY, DATABASE_URL, DIRECT_URL
+# SMTP and email: SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP2_HOST, SMTP2_PORT, SMTP2_USER, SMTP2_PASS, MAIL_FROM, EMAIL_LOGO_URL, EMAIL_MAX_ATTEMPTS, EMAIL_RETRY_BASE_MINUTES, EMAIL_DAILY_LIMIT_PRIMARY, EMAIL_DAILY_LIMIT_BACKUP, EMAIL_TRANSACTIONAL_RESERVE, EMAIL_BULK_PER_MINUTE, EMAIL_DAILY_LIMIT, CRON_TIMEZONE
+# PayMongo: PAYMONGO_SECRET_KEY, PAYMONGO_WEBHOOK_SECRET, ALLOW_PAYMENT_SIMULATION
+# Gemini: AI_ENABLED, GEMINI_API_KEYS, GEMINI_MODELS, AI_MEMBER_DAILY_LIMIT, AI_MEMBER_MINUTE_LIMIT, AI_ADMIN_DAILY_LIMIT, AI_MAX_INPUT_CHARS, AI_MAX_OUTPUT_TOKENS
+# ID Analyzer: IDANALYZER_API_KEY, IDANALYZER_REGION, IDANALYZER_PROFILE
+# Face++: FACEPP_API_KEY, FACEPP_API_SECRET, FACEPP_PASS_BAND
+# Check-in secrets: CHECKIN_QR_SECRET, CHECKIN_CONFIRM_SECRET
+# Admin face and device settings: ADMIN_MFA_ENFORCED, ADMIN_FACE_STEPUP_ENFORCED, ADMIN_FACE_STEPUP_MINUTES, ADMIN_FACE_MAX_FAILURES, ADMIN_FACE_REQUIRE_ID_ON_ENROLL, ADMIN_FACE_RETENTION_DAYS, ADMIN_DEVICE_VERIFICATION_ENFORCED, ADMIN_DEVICE_TRUST_DAYS
+# Public URLs and encryption: PUBLIC_APP_URL, REGISTRATION_ENC_KEY
+# Frontend: VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY, VITE_API_URL
+
+# Required Supabase migrations, apply in order
+# supabase/migrations/001_core.sql
+# supabase/migrations/002_security_and_reporting.sql
+# supabase/migrations/003_product_integrations.sql
+# supabase/migrations/004_analytics.sql
+# supabase/migrations/005_auth_account_rules.sql
+# supabase/migrations/006_service_role_operational_actor.sql
+# supabase/migrations/007_fix_operational_actor_trigger.sql
+# supabase/migrations/008_email_queue_payload.sql
+# supabase/migrations/009_payment_discounts.sql
+# supabase/migrations/010_avatars_bucket.sql
+# supabase/migrations/011_email_provider_priority.sql
+# supabase/migrations/012_settings_maintenance.sql
+# supabase/migrations/013_attendance_analysis.sql
+# supabase/migrations/014_reports_summary.sql
+# supabase/migrations/015_announcements_email.sql
+# supabase/migrations/016_video_tutorial_rules.sql
+# supabase/migrations/017_report_downloads_xlsx.sql
+# supabase/migrations/018_clerk_payments_queue.sql
+# supabase/migrations/019_qr_attendance_checkin.sql
+# supabase/migrations/020_clerk_member_roster_rpc.sql
+# supabase/migrations/021_clerk_notifications_preferences.sql
+# supabase/migrations/022_cash_drawer_sessions.sql
+# supabase/migrations/023_clerk_qrph_receipts.sql
+# supabase/migrations/024_payments_subject_pending_registration.sql
+# supabase/migrations/025_registration_intents.sql
+# supabase/migrations/026_clerk_member_search_fields.sql
+# supabase/migrations/027_clerk_qrph_review_status.sql
+# supabase/migrations/028_enable_qrph_payment_mode.sql
+# supabase/migrations/029_repair_gym_settings_singleton.sql
+# supabase/migrations/030_clerk_walkin_customers_membership_state.sql
+# supabase/migrations/031_attendance_qr_phone_enum.sql
+# supabase/migrations/032_attendance_phone_qr.sql
+# supabase/migrations/033_checkin_device_email_verification.sql
+# supabase/migrations/034_auto_checkout_forgotten_attendance.sql
+# supabase/migrations/035_admin_analytics_settings.sql
+# supabase/migrations/036_admin_ai_assistant_quota.sql
+# supabase/migrations/037_gemini_ai_foundation.sql
+# supabase/migrations/038_fix_ai_usage_counter_ambiguity.sql
+# supabase/migrations/039_chatbot_message_metadata.sql
+# supabase/migrations/040_password_reset_otp.sql
+# supabase/migrations/041_identity_verification.sql
+# supabase/migrations/042_admin_face_stepup.sql
+# supabase/migrations/043_clerk_quickscan_coach_rates_saved_qr.sql
+# supabase/migrations/044_member_plan_coach_marketing_fields.sql
+# supabase/migrations/045_admin_reports_selective_export.sql
+# supabase/migrations/046_remove_member_identity_verification.sql
+# supabase/migrations/047_admin_trusted_devices.sql
+
+# Never commit or share backend/.env or frontend/.env. .gitignore covers both.

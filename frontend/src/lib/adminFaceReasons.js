@@ -12,7 +12,27 @@ const REASONS = {
     locked: "Too many attempts. Try again after the lockout ends.",
 };
 
+const ID_QUALITY_HINTS = {
+    glare: "Avoid reflections by moving the light or tilting the card slightly.",
+    blurry: "Retake the photo with the ID in focus and the text readable.",
+    too_small: "Move closer so the whole ID fills more of the frame.",
+    crop_or_angle: "Place the whole card flat and parallel to the camera.",
+    unrecognized_document: "Use the original, unexpired Philippine government photo ID.",
+    no_id_face: "Make sure the ID photo clearly shows the portrait.",
+};
+
 export function faceReasonMessage(reasonCodes = []) {
     const message = reasonCodes.map((code) => REASONS[code]).find(Boolean);
     return message || "We couldn't complete face confirmation. Please try again.";
+}
+
+export function faceQualityHintMessages(hints = []) {
+    return [...new Set(
+        (Array.isArray(hints) ? hints : [])
+            .filter((hint) => typeof hint === "string")
+            .map((hint) => Object.prototype.hasOwnProperty.call(ID_QUALITY_HINTS, hint)
+                ? ID_QUALITY_HINTS[hint]
+                : null)
+            .filter(Boolean),
+    )];
 }

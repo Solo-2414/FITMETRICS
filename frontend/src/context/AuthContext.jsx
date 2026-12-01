@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
-import { api, getFriendlyError } from "../lib/api";
+import { api, clearEphemeralDeviceId, getFriendlyError } from "../lib/api";
 
 const AuthContext = createContext(null);
 
@@ -26,7 +26,8 @@ export function AuthProvider({ children }) {
     useEffect(() => {
         const {
             data: { subscription },
-        } = supabase.auth.onAuthStateChange((_event, newSession) => {
+        } = supabase.auth.onAuthStateChange((event, newSession) => {
+            if (event === "SIGNED_OUT") clearEphemeralDeviceId();
             setSession(newSession); // keep this callback synchronous
             setInitializing(false);
         });

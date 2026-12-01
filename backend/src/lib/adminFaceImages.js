@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import { IdentityInputError, validateIdentityImage } from './identityVerification.js';
+import { IdentityInputError, validateIdentityImage } from './faceImageInput.js';
 
 const MAX_PROCESSED_BYTES = 900 * 1024;
 const MAX_INPUT_PIXELS = 20_000_000;

@@ -136,11 +136,18 @@ export function grantIsValid(grant, userId, sessionId, now = Date.now()) {
     && Date.parse(grant.expires_at) > now);
 }
 
-export function publicResult({ verified = false, reasonCodes = [], attemptsLeft = null, retryAfter = null } = {}) {
+export function publicResult({
+  verified = false,
+  reasonCodes = [],
+  attemptsLeft = null,
+  retryAfter = null,
+  hints = [],
+} = {}) {
   return {
     verified: Boolean(verified),
     reason_codes: safeReasonCodes(reasonCodes),
     ...(Number.isInteger(attemptsLeft) ? { attempts_left: attemptsLeft } : {}),
     ...(Number.isInteger(retryAfter) ? { retry_after: retryAfter } : {}),
+    ...(Array.isArray(hints) && hints.length ? { hints } : {}),
   };
 }

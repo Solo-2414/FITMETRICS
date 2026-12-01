@@ -166,3 +166,22 @@
     font-size: 0.85rem;
     line-height: 1.8;
 }
+
+/* added for admin device verification */
+.faceNotice {
+    margin: 0 0 12px;
+    color: var(--text-color);
+    font-size: 0.82rem;
+    line-height: 1.55;
+}
+
+.deviceTag {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 999px;
+    padding: 5px 10px;
+    color: var(--text-color);
+    font-size: 0.72rem;
+}

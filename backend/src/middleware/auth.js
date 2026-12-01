@@ -2,6 +2,9 @@ import { supabaseAdmin } from '../config/supabase.js';
 import { getGymSettings, maintenanceStatus } from '../services/maintenance.js';
 import { readAuthClaims } from '../lib/authClaims.js';
 import { mfaGate } from '../lib/mfaGate.js';
+import { hashAdminDeviceId } from '../lib/adminFaceOtpCrypto.js';
+import { isAdminDeviceExemptPath, isValidAdminDeviceId } from '../lib/adminDeviceTrust.js';
+import { getAdminDeviceStatus } from '../services/adminDeviceTrust.js';
 
 /**
  * Verifies the Supabase access token (JWT) sent by the frontend as
@@ -46,6 +49,27 @@ export async function requireAuth(req, res, next) {
         error: 'Confirm with your authenticator app.',
         code: gate.code,
       });
+    }
+    if (profile.role === 'admin'
+      && process.env.ADMIN_DEVICE_VERIFICATION_ENFORCED !== 'false'
+      && !isAdminDeviceExemptPath(req.originalUrl)) {
+      try {
+        const deviceId = req.get('X-Device-Id');
+        const deviceHash = isValidAdminDeviceId(deviceId) ? hashAdminDeviceId(deviceId) : null;
+        const deviceStatus = await getAdminDeviceStatus(profile.id, deviceHash);
+        if (deviceStatus.enrolled && !deviceStatus.trusted) {
+          return res.status(403).json({
+            error: 'Confirm your identity on this device.',
+            code: 'DEVICE_VERIFICATION_REQUIRED',
+          });
+        }
+      } catch (deviceError) {
+        console.error('Admin device verification failed closed; check migration 047 and server settings.', deviceError.message);
+        return res.status(503).json({
+          error: 'Admin device verification is temporarily unavailable.',
+          code: 'DEVICE_VERIFICATION_UNAVAILABLE',
+        });
+      }
     }
     next();
   } catch (err) {

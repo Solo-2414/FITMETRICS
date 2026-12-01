@@ -6,7 +6,6 @@ import { dayStart, today } from '../utils/time.js';
 import { publishDueAnnouncements } from '../services/announcements.js';
 import { expireRegistrationIntents } from '../services/registration.js';
 import { expirePendingQrPayments } from '../services/membership.js';
-import { runIdentityImageRetention } from './identityRetention.js';
 import { runAdminFaceCleanup } from './adminFaceCleanup.js';
 
 const expiryDate = (days) => {
@@ -86,6 +85,5 @@ export const startEmailJobs = () => {
   cron.schedule('* * * * *', () => expirePendingQrPayments().catch((error) => console.error(`QR payment expiry failed: ${error.message}`)));
   cron.schedule('* * * * *', () => checkoutPreviousDayAttendance().catch((error) => console.error(`Stale attendance checkout failed: ${error.message}`)), { timezone: 'Asia/Manila' });
   cron.schedule('5 0 * * *', () => runDailyEmailJobs().catch((error) => console.error(`Daily membership job failed: ${error.message}`)), { timezone: process.env.CRON_TIMEZONE || 'Asia/Manila' });
-  cron.schedule('*/15 * * * *', () => runIdentityImageRetention().catch((error) => console.error(`Identity image retention failed: ${error.message}`)), { timezone: 'Asia/Manila' });
   cron.schedule('0 * * * *', () => runAdminFaceCleanup().catch((error) => console.error(`Admin face cleanup failed: ${error.message}`)), { timezone: 'Asia/Manila' });
 };

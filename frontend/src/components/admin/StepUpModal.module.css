@@ -272,3 +272,45 @@
         to { opacity: 0.35; }
     }
 }
+
+/* added for /40-fix-id-photo-error-and-blink-liveness */
+.livenessOverlay {
+    position: absolute;
+    inset: auto 10px 10px;
+    z-index: 1;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 10px;
+    pointer-events: none;
+}
+
+.livenessStatus {
+    max-width: calc(100% - 48px);
+    padding: 7px 10px;
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 8px;
+    background: var(--card-bg-dark);
+    color: var(--header-text-color);
+    font-size: 0.78rem;
+    line-height: 1.4;
+}
+
+.livenessProgress {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    flex: 0 0 38px;
+    border: 2px solid var(--primary-color);
+    border-radius: 50%;
+    background: var(--card-bg-dark);
+    color: var(--header-text-color);
+    font-size: 0.68rem;
+    font-weight: 700;
+}
+
+.livenessComplete {
+    border-color: var(--green-color);
+    color: var(--green-color);
+}

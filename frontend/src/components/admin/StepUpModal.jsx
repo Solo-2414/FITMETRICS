@@ -17,11 +17,22 @@ const lockedUntilMessage = (value) => {
     }).format(date)}.`;
 };
 
-export default function StepUpModal({ open, onComplete }) {
+export default function StepUpModal({
+    open,
+    onComplete,
+    onCancel,
+    title = "Confirm it's you",
+    notice,
+    cancelLabel = "Not now",
+    autoSubmitOnLivenessComplete = true,
+}) {
     const toast = useToast();
     const dialogRef = useRef(null);
     const previousFocus = useRef(null);
     const requestController = useRef(null);
+    const activeRef = useRef(false);
+    const faceSubmitLock = useRef(false);
+    const autoSubmittedFile = useRef(null);
     const [phase, setPhase] = useState("loading");
     const [cameraUnavailable, setCameraUnavailable] = useState(false);
     const [providerUnavailable, setProviderUnavailable] = useState(false);
@@ -33,15 +44,19 @@ export default function StepUpModal({ open, onComplete }) {
     const [attemptsLeft, setAttemptsLeft] = useState(null);
     const [lockedMessage, setLockedMessage] = useState("");
     const [submitting, setSubmitting] = useState(false);
+    const [retryRequired, setRetryRequired] = useState(false);
+    const [autoSubmissionStarted, setAutoSubmissionStarted] = useState(false);
     const [resendSeconds, setResendSeconds] = useState(0);
     const [captureKey, setCaptureKey] = useState(0);
 
     const cancel = useCallback(() => {
+        activeRef.current = false;
         requestController.current?.abort();
         requestController.current = null;
         setCapturedSelfie(null);
-        onComplete(false);
-    }, [onComplete]);
+        if (onCancel) onCancel();
+        else onComplete(false);
+    }, [onCancel, onComplete]);
 
     const loadStatus = useCallback(async () => {
         try {
@@ -66,9 +81,11 @@ export default function StepUpModal({ open, onComplete }) {
 
     useEffect(() => {
         if (!open) return undefined;
+        activeRef.current = true;
         previousFocus.current = document.activeElement;
         void Promise.resolve().then(loadStatus);
         return () => {
+            activeRef.current = false;
             requestController.current?.abort();
             requestController.current = null;
             setCapturedSelfie(null);
@@ -115,22 +132,25 @@ export default function StepUpModal({ open, onComplete }) {
         setCameraUnavailable(state === "unavailable");
     }, []);
 
-    const handleFaceVerify = async (event) => {
-        event.preventDefault();
-        if (!capturedSelfie || submitting) return;
+    const submitCapturedSelfie = async (selfie) => {
+        if (!activeRef.current || !dialogRef.current || !selfie || faceSubmitLock.current) return;
+        faceSubmitLock.current = true;
         setSubmitting(true);
         setError("");
         const body = new FormData();
-        body.append("selfie_image", capturedSelfie, capturedSelfie.name || "selfie.jpg");
-        requestController.current = new AbortController();
+        body.append("selfie_image", selfie, selfie.name || "selfie.jpg");
+        const controller = new AbortController();
+        requestController.current = controller;
         try {
-            const result = await api("/admin/face-stepup/verify", { method: "POST", body, signal: requestController.current.signal });
+            const result = await api("/admin/face-stepup/verify", { method: "POST", body, signal: controller.signal });
+            if (!activeRef.current) return;
             if (!result.verified) throw Object.assign(new Error("Confirmation could not be completed."), { reason_codes: result.reason_codes });
             setCapturedSelfie(null);
             toast.success("Identity confirmed.");
             onComplete(true);
         } catch (requestError) {
-            if (requestError.name === "AbortError") return;
+            if (requestError.name === "AbortError" || !activeRef.current) return;
+            setRetryRequired(true);
             setCapturedSelfie(null);
             const reasons = requestError.reason_codes || [];
             setAttemptsLeft(Number.isInteger(requestError.attempts_left) ? requestError.attempts_left : null);
@@ -154,11 +174,36 @@ export default function StepUpModal({ open, onComplete }) {
                 setError(faceReasonMessage(reasons));
             }
         } finally {
-            requestController.current = null;
-            setCapturedSelfie(null);
-            setCaptureKey((key) => key + 1);
-            setSubmitting(false);
+            if (requestController.current === controller) requestController.current = null;
+            faceSubmitLock.current = false;
+            if (activeRef.current) {
+                setCapturedSelfie(null);
+                setCaptureKey((key) => key + 1);
+                setSubmitting(false);
+            }
         }
+    };
+
+    const handleFaceVerify = (event) => {
+        event.preventDefault();
+        void submitCapturedSelfie(capturedSelfie);
+    };
+
+    const handleLivenessComplete = (file) => {
+        if (!autoSubmitOnLivenessComplete || !activeRef.current || !dialogRef.current) return;
+        if (autoSubmittedFile.current === file) return;
+        autoSubmittedFile.current = file;
+        setAutoSubmissionStarted(true);
+        void submitCapturedSelfie(file);
+    };
+
+    const retryFaceVerification = () => {
+        setError("");
+        setRetryRequired(false);
+        setAutoSubmissionStarted(false);
+        setCapturedSelfie(null);
+        setCaptureKey((key) => key + 1);
+        autoSubmittedFile.current = null;
     };
 
     const requestEmailCode = async () => {
@@ -228,7 +273,8 @@ export default function StepUpModal({ open, onComplete }) {
                 aria-labelledby="stepup-title"
                 aria-describedby="stepup-guidance"
             >
-                <h2 id="stepup-title">Confirm it's you</h2>
+                <h2 id="stepup-title">{title}</h2>
+                {notice && <p className={styles.guidance}>{notice}</p>}
                 <p id="stepup-guidance">Center your face in the frame with good light. Remove hats or masks.</p>
                 {phase === "loading" && <p role="status" aria-live="polite">Checking confirmation options...</p>}
                 {error && <p className={styles.error} role="alert">{error}</p>}
@@ -245,23 +291,38 @@ export default function StepUpModal({ open, onComplete }) {
                 )}
                 {phase !== "face" && (
                     <div className={confirmStyles.actions}>
-                        <button type="button" onClick={cancel}>Not now</button>
+                        <button type="button" onClick={cancel}>{cancelLabel}</button>
                     </div>
                 )}
                 {phase === "face" && !fallbackMode && (
                     <form onSubmit={handleFaceVerify}>
-                        <AdminFaceCapture
-                            key={captureKey}
-                            label="Live selfie"
-                            disabled={submitting}
-                            onCapture={setCapturedSelfie}
-                            onCameraState={handleCameraState}
-                        />
+                        {retryRequired ? (
+                            <p className={styles.guidance} role="status" aria-live="polite">
+                                The last check did not pass. Start a new challenge when you are ready.
+                            </p>
+                        ) : (
+                            <AdminFaceCapture
+                                key={captureKey}
+                                label="Live selfie"
+                                disabled={submitting}
+                                autoSubmitOnLivenessComplete={autoSubmitOnLivenessComplete}
+                                onCapture={(file) => {
+                                    setCapturedSelfie(file);
+                                    setAutoSubmissionStarted(false);
+                                }}
+                                onLivenessComplete={handleLivenessComplete}
+                                onCameraState={handleCameraState}
+                            />
+                        )}
                         <div className={confirmStyles.actions}>
-                            <button type="button" onClick={cancel} disabled={submitting}>Not now</button>
-                            <button type="submit" disabled={!capturedSelfie || submitting}>
-                                {submitting ? "Checking..." : "Submit"}
-                            </button>
+                            <button type="button" onClick={cancel}>{cancelLabel}</button>
+                            {retryRequired ? (
+                                <button type="button" onClick={retryFaceVerification} disabled={submitting}>Try again</button>
+                            ) : capturedSelfie && !autoSubmissionStarted ? (
+                                <button type="submit" disabled={submitting}>
+                                    {submitting ? "Checking..." : "Submit"}
+                                </button>
+                            ) : null}
                         </div>
                         {submitting && <p className={styles.verifying} role="status" aria-live="assertive">Checking your photo. Please wait.</p>}
                         {fallbackAvailable && (cameraUnavailable || providerUnavailable) && (
@@ -284,7 +345,7 @@ export default function StepUpModal({ open, onComplete }) {
                             disabled={submitting}
                         />
                         <div className={confirmStyles.actions}>
-                            <button type="button" onClick={cancel} disabled={submitting}>Not now</button>
+                            <button type="button" onClick={cancel} disabled={submitting}>{cancelLabel}</button>
                             <button type="submit" disabled={emailCode.length !== 6 || submitting}>
                                 {submitting ? "Verifying..." : "Verify code"}
                             </button>
