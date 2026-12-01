@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api, getFriendlyError } from "../../lib/api";
 import { faceQualityHintMessages, faceReasonMessage } from "../../lib/adminFaceReasons";
 import { useStepUp } from "../../context/StepUpContext";
@@ -9,6 +9,7 @@ import styles from "../../pages/admin/AdminSecurity.module.css";
 export default function AdminFaceEnrollWizard({ config, mode = "enroll", onComplete, onCancel, onSubmittingChange }) {
     const toast = useToast();
     const { requestStepUp } = useStepUp();
+    const submitLock = useRef(false);
     const [step, setStep] = useState("consent");
     const [consent, setConsent] = useState(false);
     const [idImage, setIdImage] = useState(null);
@@ -28,7 +29,8 @@ export default function AdminFaceEnrollWizard({ config, mode = "enroll", onCompl
     };
 
     const submit = async () => {
-        if (!consent || !selfieImage || (config?.require_id && !idImage) || submitting) return;
+        if (!consent || !selfieImage || (config?.require_id && !idImage) || submitting || submitLock.current) return;
+        submitLock.current = true;
         setSubmitting(true);
         onSubmittingChange?.(true);
         setQualityReason("");
@@ -60,6 +62,7 @@ export default function AdminFaceEnrollWizard({ config, mode = "enroll", onCompl
             setQualityHints(faceQualityHintMessages(error.hints));
             toast.error(reason);
         } finally {
+            submitLock.current = false;
             setSubmitting(false);
             onSubmittingChange?.(false);
             setIdImage(null);

@@ -6,6 +6,52 @@ import {
 
 const API_BASE = 'https://api-us.faceplusplus.com/facepp/v3';
 const TIMEOUT_MS = 30_000;
+const DEFAULT_MIN_INTERVAL_MS = 1100;
+
+const readMinIntervalMs = () => {
+  const value = process.env.FACEPP_MIN_INTERVAL_MS;
+  if (value === undefined) return DEFAULT_MIN_INTERVAL_MS;
+  const normalized = value.trim();
+  if (!/^\d+$/.test(normalized)) {
+    throw new Error('FACEPP_MIN_INTERVAL_MS must be a whole number from 0 to 5000.');
+  }
+  const interval = Number(normalized);
+  if (!Number.isInteger(interval) || interval < 0 || interval > 5000) {
+    throw new Error('FACEPP_MIN_INTERVAL_MS must be a whole number from 0 to 5000.');
+  }
+  return interval;
+};
+
+export function createFaceppRequestQueue({
+  minIntervalMs,
+  now = Date.now,
+  sleep = (duration) => new Promise((resolve) => setTimeout(resolve, duration)),
+}) {
+  let tail = Promise.resolve();
+  let lastRequestEndedAt = null;
+
+  const run = (task) => {
+    const queued = tail.then(async () => task(async (sendRequest) => {
+      if (lastRequestEndedAt !== null) {
+        const remaining = minIntervalMs - (now() - lastRequestEndedAt);
+        if (remaining > 0) await sleep(remaining);
+      }
+      try {
+        return await sendRequest();
+      } finally {
+        lastRequestEndedAt = now();
+      }
+    }, sleep));
+    tail = queued.then(() => undefined, () => undefined);
+    return queued;
+  };
+
+  return { run };
+}
+
+const faceppRequestQueue = createFaceppRequestQueue({
+  minIntervalMs: readMinIntervalMs(),
+});
 
 export class AdminFaceProviderError extends Error {
   constructor(provider, kind = 'unavailable', {
@@ -61,47 +107,81 @@ export const classifyFaceProviderError = (status, body, operation) => (
 
 const request = async (endpoint, imageFields, operation) => {
   const { apiKey, apiSecret } = keys(operation);
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const form = new URLSearchParams({ api_key: apiKey, api_secret: apiSecret, ...imageFields });
-    let response;
-    try {
-      response = await fetch(`${API_BASE}/${endpoint}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: form,
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
-    } catch {
-      if (attempt === 0) continue;
+  return faceppRequestQueue.run(async (sendRequest, sleep) => {
+    let attempts = 0;
+    let rateLimitRetries = 0;
+    let networkRetries = 0;
+    let serverErrorRetries = 0;
+    while (attempts < 3) {
+      attempts += 1;
+      const form = new URLSearchParams({ api_key: apiKey, api_secret: apiSecret, ...imageFields });
+      let response;
+      let result;
+      try {
+        ({ response, result } = await sendRequest(async () => {
+          const providerResponse = await fetch(`${API_BASE}/${endpoint}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: form,
+            signal: AbortSignal.timeout(TIMEOUT_MS),
+          });
+          try {
+            return {
+              response: providerResponse,
+              result: await readJson(providerResponse, operation),
+            };
+          } catch (error) {
+            if (providerResponse.status !== 429
+              && !(providerResponse.status >= 500 && serverErrorRetries === 0)) throw error;
+            return { response: providerResponse, result: null };
+          }
+        }));
+      } catch (error) {
+        if (error instanceof AdminFaceProviderError) throw error;
+        if (networkRetries === 0 && attempts < 3) {
+          networkRetries += 1;
+          continue;
+        }
+        const failure = classifyAdminFaceProviderError({
+          provider: 'Face++',
+          operation,
+          networkFailure: true,
+        });
+        throw new AdminFaceProviderError('Face++', failure.kind, {
+          operation,
+          providerCode: failure.providerCode,
+        });
+      }
+      if (response.ok && !result?.error_message) {
+        return { result, status: response.status };
+      }
+
       const failure = classifyAdminFaceProviderError({
         provider: 'Face++',
+        status: response.status,
+        body: result,
         operation,
-        networkFailure: true,
       });
+      if (failure.kind === 'rate_limited'
+        && (response.status === 429 || concurrencyError(result))
+        && attempts < 3) {
+        await sleep(rateLimitRetries === 0 ? 1500 : 3000);
+        rateLimitRetries += 1;
+        continue;
+      }
+      if (response.status >= 500 && serverErrorRetries === 0 && attempts < 3) {
+        serverErrorRetries += 1;
+        continue;
+      }
       throw new AdminFaceProviderError('Face++', failure.kind, {
         operation,
+        status: response.status,
         providerCode: failure.providerCode,
       });
     }
-    if ((response.status === 429 || response.status >= 500) && attempt === 0) continue;
-    const result = await readJson(response, operation);
-    if (response.ok && !result?.error_message) {
-      return { result, status: response.status };
-    }
-    if (concurrencyError(result) && attempt === 0) continue;
-    const failure = classifyAdminFaceProviderError({
-      provider: 'Face++',
-      status: response.status,
-      body: result,
-      operation,
-    });
-    throw new AdminFaceProviderError('Face++', failure.kind, {
-      operation,
-      status: response.status,
-      providerCode: failure.providerCode,
-    });
-  }
-  throw new AdminFaceProviderError('Face++', 'unavailable', { operation });
+
+    throw new AdminFaceProviderError('Face++', 'unavailable', { operation });
+  });
 };
 
 export async function detectFace(imageBuffer, operation = 'detect_selfie') {

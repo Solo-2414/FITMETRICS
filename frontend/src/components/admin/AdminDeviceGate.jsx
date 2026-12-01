@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
 import { toastError, useToast } from "../ui/toast/useToast";
@@ -12,6 +12,7 @@ const FACE_NOTICE = "Face verification is for administrators only. It is used by
 export default function AdminDeviceGate({ children }) {
     const { signOut } = useAuth();
     const toast = useToast();
+    const trustLock = useRef(false);
     const [state, setState] = useState("checking");
     const [faceConfig, setFaceConfig] = useState(null);
     const [error, setError] = useState(null);
@@ -52,6 +53,8 @@ export default function AdminDeviceGate({ children }) {
     }, [loadStatus]);
 
     const trustThisDevice = useCallback(async () => {
+        if (trustLock.current) return;
+        trustLock.current = true;
         setTrusting(true);
         setError(null);
         try {
@@ -63,6 +66,7 @@ export default function AdminDeviceGate({ children }) {
             setError(requestError);
             setState("trust-error");
         } finally {
+            trustLock.current = false;
             setTrusting(false);
         }
     }, [toast]);

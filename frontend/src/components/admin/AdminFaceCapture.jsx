@@ -131,6 +131,7 @@ export default function AdminFaceCapture({
     const restartChallengeRef = useRef(null);
     const captureRef = useRef(null);
     const timeoutCountRef = useRef(0);
+    const livenessCaptureSentRef = useRef(false);
     const callbacksRef = useRef({ onCapture, onCameraState, onLivenessComplete, autoSubmitOnLivenessComplete });
     const [cameraState, setCameraState] = useState("idle");
     const [previewUrl, setPreviewUrl] = useState("");
@@ -186,6 +187,7 @@ export default function AdminFaceCapture({
         setManualFallback(false);
         setFallbackMessage("");
         timeoutCountRef.current = 0;
+        livenessCaptureSentRef.current = false;
         setTimeoutCount(0);
         updateCameraState("loading");
         try {
@@ -262,7 +264,8 @@ export default function AdminFaceCapture({
             }
             const file = new File([blob], "face-photo.jpg", { type: "image/jpeg" });
             setPreview(file);
-            if (fromLiveness && callbacksRef.current.autoSubmitOnLivenessComplete) {
+            if (fromLiveness && callbacksRef.current.autoSubmitOnLivenessComplete && !livenessCaptureSentRef.current) {
+                livenessCaptureSentRef.current = true;
                 callbacksRef.current.onLivenessComplete?.(file);
             }
         }, "image/jpeg", 0.9);
@@ -341,6 +344,7 @@ export default function AdminFaceCapture({
 
         const startChallenge = () => {
             if (!active || !landmarker) return;
+            livenessCaptureSentRef.current = false;
             currentChallenge = createBlinkLiveness();
             setChallenge(currentChallenge);
             lastProcessedAt = 0;

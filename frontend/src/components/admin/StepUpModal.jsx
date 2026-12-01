@@ -33,6 +33,7 @@ export default function StepUpModal({
     const requestController = useRef(null);
     const activeRef = useRef(false);
     const faceSubmitLock = useRef(false);
+    const fallbackSubmitLock = useRef(false);
     const autoSubmittedFile = useRef(null);
     const [phase, setPhase] = useState("loading");
     const [cameraUnavailable, setCameraUnavailable] = useState(false);
@@ -217,7 +218,8 @@ export default function StepUpModal({
     };
 
     const requestEmailCode = async () => {
-        if (!fallbackAvailable || submitting) return;
+        if (!fallbackAvailable || submitting || fallbackSubmitLock.current) return;
+        fallbackSubmitLock.current = true;
         setSubmitting(true);
         setError("");
         requestController.current = new AbortController();
@@ -234,13 +236,15 @@ export default function StepUpModal({
                 : getFriendlyError(requestError));
         } finally {
             requestController.current = null;
+            fallbackSubmitLock.current = false;
             setSubmitting(false);
         }
     };
 
     const verifyEmailCode = async (event) => {
         event.preventDefault();
-        if (!/^\d{6}$/.test(emailCode) || submitting) return;
+        if (!/^\d{6}$/.test(emailCode) || submitting || fallbackSubmitLock.current) return;
+        fallbackSubmitLock.current = true;
         setSubmitting(true);
         setError("");
         requestController.current = new AbortController();
@@ -267,6 +271,7 @@ export default function StepUpModal({
             }
         } finally {
             requestController.current = null;
+            fallbackSubmitLock.current = false;
             setSubmitting(false);
         }
     };

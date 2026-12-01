@@ -31,6 +31,7 @@ import { protectEmailPayload, revealEmailPayload } from '../src/lib/emailPayload
 import {
   classifyFaceProviderError,
   compareFaces,
+  createFaceppRequestQueue,
   detectFace,
 } from '../src/services/adminFace/faceppClient.js';
 import {
@@ -409,6 +410,28 @@ const protectedOtp = protectEmailPayload('admin_stepup_otp', { otp: '012345' });
 assert.equal(JSON.stringify(protectedOtp).includes('012345'), false);
 assert.deepEqual(revealEmailPayload('admin_stepup_otp', protectedOtp), { otp: '012345' });
 
+let fakeNow = 0;
+let activeFaceppCalls = 0;
+let maxActiveFaceppCalls = 0;
+const faceppCallStarts = [];
+const faceppCallEnds = [];
+const queueWithFakeClock = createFaceppRequestQueue({
+  minIntervalMs: 100,
+  now: () => fakeNow,
+  sleep: async (duration) => { fakeNow += duration; },
+});
+const queuedFaceppCall = () => queueWithFakeClock.run(async (sendRequest) => sendRequest(async () => {
+  activeFaceppCalls += 1;
+  maxActiveFaceppCalls = Math.max(maxActiveFaceppCalls, activeFaceppCalls);
+  faceppCallStarts.push(fakeNow);
+  await Promise.resolve();
+  activeFaceppCalls -= 1;
+  faceppCallEnds.push(fakeNow);
+}));
+await Promise.all([queuedFaceppCall(), queuedFaceppCall()]);
+assert.equal(maxActiveFaceppCalls, 1);
+assert.ok(faceppCallStarts[1] - faceppCallEnds[0] >= 100);
+
 const sourceJpeg = await sharp({
   create: { width: 20, height: 30, channels: 3, background: '#777777' },
 }).jpeg().withMetadata({ orientation: 6 }).toBuffer();
@@ -460,6 +483,7 @@ try {
   };
 
   assert.deepEqual(await detectFace(Buffer.from('selfie')), []);
+  assert.equal(faceDetectCalls, 2);
   assert.equal(await compareFaces(Buffer.from('selfie'), Buffer.from('reference')).then(faceppBand), 'strong');
   const faceResult = await verifyFaceAgainstReference(Buffer.from('reference'), Buffer.from('selfie'));
   assert.equal(faceResult.decision, 'accept');
@@ -477,6 +501,29 @@ try {
   assert.equal(scanCall.url.startsWith('https://api2-eu.idanalyzer.com/'), true);
   await deleteTransaction('transaction-2');
   assert.equal(providerCalls.some((call) => call.options.headers?.['X-API-KEY'] === 'id-key'), true);
+
+  let limitedCalls = 0;
+  global.fetch = async () => {
+    limitedCalls += 1;
+    return response(403, { error_code: 'CONCURRENCY_LIMIT_EXCEEDED' });
+  };
+  await assert.rejects(detectFace(Buffer.from('selfie')), (error) => {
+    assert.equal(error.kind, 'rate_limited');
+    assert.equal(error.status, 403);
+    assert.equal(error.providerCode, 'CONCURRENCY_LIMIT_EXCEEDED');
+    return true;
+  });
+  assert.equal(limitedCalls, 3);
+
+  let http429Calls = 0;
+  global.fetch = async () => {
+    http429Calls += 1;
+    return http429Calls === 1
+      ? response(429, { error_code: 'RATE_LIMIT_EXCEEDED' })
+      : response(200, { faces: [] });
+  };
+  assert.deepEqual(await detectFace(Buffer.from('selfie')), []);
+  assert.equal(http429Calls, 2);
 } finally {
   global.fetch = originalFetch;
 }
@@ -508,10 +555,14 @@ assert.deepEqual(missingTransactionWarnings, ['liveness']);
 
 try {
   const providerText = 'provider message must not escape';
-  global.fetch = async () => response(401, {
-    error_message: 'AUTHENTICATION_ERROR',
-    message: providerText,
-  });
+  let authCalls = 0;
+  global.fetch = async () => {
+    authCalls += 1;
+    return response(401, {
+      error_message: 'AUTHENTICATION_ERROR',
+      message: providerText,
+    });
+  };
   await assert.rejects(detectFace(Buffer.from('selfie'), 'detect_selfie'), (error) => {
     assert.equal(error.kind, 'auth_failed');
     assert.equal(error.operation, 'detect_selfie');
@@ -521,6 +572,7 @@ try {
     assert.equal(JSON.stringify(safeProviderFailure(error)).includes(providerText), false);
     return true;
   });
+  assert.equal(authCalls, 1);
 
   let networkAttempts = 0;
   global.fetch = async () => {
