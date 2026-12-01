@@ -22,6 +22,9 @@ import {
 } from '../lib/adminFaceDecision.js';
 import { matchAdminName } from '../lib/adminNameMatch.js';
 import { idQualityHintKeys, safeProviderFailure, sanitizeProviderDiagnostics } from '../lib/adminFaceDiagnostics.js';
+import { evaluateIdPortraitFaces } from '../lib/adminFacePortrait.js';
+import { badImageReasonForOperation } from '../lib/adminFaceProviderErrors.js';
+import { runAndDeleteIdAnalyzerTransaction } from '../lib/adminFaceTransactions.js';
 import { hashAdminStepUpCode, hashAdminStepUpIp, matchesAdminStepUpCode } from '../lib/adminFaceOtpCrypto.js';
 import { compareFaces, detectFace } from '../services/adminFace/faceppClient.js';
 import { removeAdminTrustedDevices } from '../services/adminDeviceTrust.js';
@@ -100,24 +103,6 @@ const config = () => {
   }
   if (!PASS_BANDS.has(passBand)) throw new Error('FACEPP_PASS_BAND must be 1e-3, 1e-4, or 1e-5.');
   return { minutes, maxFailures, requireId, passBand, retentionDays };
-};
-
-const runAndDeleteIdAnalyzerTransaction = async (call) => {
-  let response;
-  try {
-    response = await call();
-    if (typeof response?.transactionId !== 'string' || !response.transactionId) {
-      throw Object.assign(new Error('ID Analyzer transaction identifier was not returned.'), {
-        name: 'IdAnalyzerError',
-        kind: 'invalid_response',
-      });
-    }
-    return response;
-  } finally {
-    if (typeof response?.transactionId === 'string' && response.transactionId) {
-      await deleteTransaction(response.transactionId);
-    }
-  }
 };
 
 const audit = async (actorId, action, entityId, reasonCodes = [], providerDiagnostics = null) => {
@@ -315,16 +300,13 @@ const faceQuality = (face) => {
 };
 
 const detectedSelfieQuality = async (image) => {
-  const faces = await detectFace(image);
+  const faces = await detectFace(image, 'detect_selfie');
   return faces.length === 1 && faceQuality(faces[0]);
 };
 
 const detectIdPortrait = async (image) => {
-  const faces = await detectFace(image);
-  return {
-    exactlyOne: faces.length === 1,
-    noPortraitFaceFound: faces.length === 0,
-  };
+  const faces = await detectFace(image, 'detect_id');
+  return evaluateIdPortraitFaces(faces);
 };
 
 const errorIsProviderUnavailable = (error) =>
@@ -332,8 +314,35 @@ const errorIsProviderUnavailable = (error) =>
 
 const logProviderFailure = (operation, error) => {
   const failure = safeProviderFailure(error);
-  if (failure) console.warn(`[admin-face] ${operation} provider failure`, JSON.stringify(failure));
+  if (failure) {
+    console.warn(`[admin-face] ${operation} provider failure`, JSON.stringify({
+      provider_error: failure,
+    }));
+  }
+  return failure;
 };
+
+const runIdAnalyzerTransaction = (operation, call) => runAndDeleteIdAnalyzerTransaction(
+  operation,
+  call,
+  deleteTransaction,
+  (error) => logProviderFailure('transaction cleanup', error),
+  (missingOperation) => {
+    const failure = safeProviderFailure({
+      provider: 'ID Analyzer',
+      operation: missingOperation,
+      kind: 'invalid_response',
+    });
+    console.warn('[admin-face] ID Analyzer transaction missing', JSON.stringify({
+      provider_error: failure,
+    }));
+  },
+);
+
+const isMissingStorageObject = (error) => [error?.statusCode, error?.status]
+  .some((status) => Number(status) === 404)
+  || error?.error === 'Object not found'
+  || error?.message === 'Object not found';
 
 const attemptsResponse = async (userId) => {
   const state = await checkLocked(userId);
@@ -448,22 +457,30 @@ router.post('/admin/face-stepup/enroll', upload.fields([
     let liveness;
     if (idImage) {
       const portraitCheck = await detectIdPortrait(idImage);
-      if (!portraitCheck.exactlyOne) {
+      if (!portraitCheck.accepted) {
         providerDiagnostics = sanitizeProviderDiagnostics({
           noPortraitFaceFound: portraitCheck.noPortraitFaceFound,
+          idFaceCount: portraitCheck.idFaceCount,
         });
         idResult = { readable: true, authentic: false, expired: false, livenessPassed: false, faceMatched: false, nameResult: 'unreadable' };
       } else {
-        scan = await runAndDeleteIdAnalyzerTransaction(() => scanId(idImage, selfie));
+        scan = await runIdAnalyzerTransaction('scan', () => scanId(idImage, selfie));
         providerDiagnostics = sanitizeProviderDiagnostics({
+          response: scan,
           decision: scan?.decision,
           warningCodes: warningCodes(scan),
+          idFaceCount: portraitCheck.idFaceCount,
         });
         idResult = scanResult(scan, req.profile.full_name || '');
         idFaceBand = faceppBand(await compareFaces(selfie, idImage));
       }
     } else {
-      liveness = await runAndDeleteIdAnalyzerTransaction(() => checkFaceLiveness(selfie));
+      liveness = await runIdAnalyzerTransaction('liveness', () => checkFaceLiveness(selfie));
+      providerDiagnostics = sanitizeProviderDiagnostics({
+        response: liveness,
+        decision: liveness?.decision,
+        warningCodes: warningCodes(liveness),
+      });
       idResult = { livenessPassed: livenessResult(liveness) };
     }
     const result = evaluateEnrollment({
@@ -555,16 +572,32 @@ router.post('/admin/face-stepup/enroll', upload.fields([
   } catch (error) {
     if (uploadedPath) await removeReference(uploadedPath);
     if (!attemptRecorded) {
-      const providerUnavailable = errorIsProviderUnavailable(error);
-      if (providerUnavailable) logProviderFailure('enrollment', error);
-      const reasonCodes = providerUnavailable ? ['provider_unavailable'] : [];
-      await recordAttempt(req.user.id, 'enroll', providerUnavailable ? 'provider_unavailable' : 'fail', reasonCodes);
-      await audit(req.user.id, 'admin_face_enroll_failed', req.user.id, reasonCodes, providerDiagnostics);
-      if (providerDiagnostics) {
-        console.warn('[admin-face] enrollment ID diagnostics', JSON.stringify(providerDiagnostics));
+      const providerError = errorIsProviderUnavailable(error)
+        ? logProviderFailure('enrollment', error)
+        : null;
+      if (providerError) {
+        providerDiagnostics = sanitizeProviderDiagnostics({
+          ...providerDiagnostics,
+          providerError,
+        });
       }
+      const badImage = providerError?.kind === 'bad_image';
+      const providerUnavailable = Boolean(providerError && !badImage);
+      const reasonCodes = badImage
+        ? [badImageReasonForOperation(error.operation, Boolean(fileAt(req, 'id_image')))]
+        : providerUnavailable ? ['provider_unavailable'] : [];
+      await recordAttempt(
+        req.user.id,
+        'enroll',
+        providerUnavailable ? 'provider_unavailable' : 'fail',
+        reasonCodes,
+      );
+      await audit(req.user.id, 'admin_face_enroll_failed', req.user.id, reasonCodes, providerDiagnostics);
       if (providerUnavailable) {
         return res.status(503).json(publicResult({ verified: false, reasonCodes }));
+      }
+      if (badImage) {
+        return res.status(422).json(publicResult({ verified: false, reasonCodes }));
       }
     }
     if (error instanceof IdentityInputError) return res.status(error.statusCode).json({ error: error.message });
@@ -575,6 +608,7 @@ router.post('/admin/face-stepup/enroll', upload.fields([
 router.post('/admin/face-stepup/verify', upload.fields([
   { name: 'selfie_image', maxCount: 1 },
 ]), async (req, res, next) => {
+  let providerDiagnostics = null;
   try {
     if (!fieldsAreOnly(req.body, [])) throw new IdentityInputError('The verification request contains unsupported fields.');
     const sessionId = req.auth?.sessionId;
@@ -598,23 +632,50 @@ router.post('/admin/face-stepup/verify', upload.fields([
     if (!enrollment) {
       return res.status(409).json(publicResult({ verified: false, reasonCodes: ['no_reference'] }));
     }
+    const referenceResult = await supabaseAdmin.storage.from(ADMIN_FACE_BUCKET).download(enrollment.reference_image_path);
+    if (referenceResult.error && isMissingStorageObject(referenceResult.error)) {
+      console.warn('[admin-face] face reference unavailable', JSON.stringify({
+        code: 'FACE_REFERENCE_MISSING',
+      }));
+      return res.status(409).json({
+        ...publicResult({ verified: false, reasonCodes: ['no_reference'] }),
+        code: 'FACE_REFERENCE_MISSING',
+      });
+    }
+    if (referenceResult.error) throw referenceResult.error;
+    const selfieFile = fileAt(req, 'selfie_image');
+    if (!selfieFile) throw new IdentityInputError('A selfie is required.');
+    const selfie = await normalizeAdminFaceImage(selfieFile);
+    const qualityOk = await detectedSelfieQuality(selfie);
     const invalidateCodes = await supabaseAdmin.from('admin_stepup_codes')
       .update({ used_at: new Date().toISOString() })
       .eq('user_id', req.user.id)
       .is('used_at', null);
     if (invalidateCodes.error) return next(invalidateCodes.error);
-    const selfieFile = fileAt(req, 'selfie_image');
-    if (!selfieFile) throw new IdentityInputError('A selfie is required.');
-    const selfie = await normalizeAdminFaceImage(selfieFile);
-    const qualityOk = await detectedSelfieQuality(selfie);
-    const referenceResult = await supabaseAdmin.storage.from(ADMIN_FACE_BUCKET).download(enrollment.reference_image_path);
-    if (referenceResult.error) throw referenceResult.error;
     const reference = Buffer.from(await referenceResult.data.arrayBuffer());
-    const [faceResult, livenessCheck, faceppResult] = await Promise.all([
-      runAndDeleteIdAnalyzerTransaction(() => verifyFaceAgainstReference(reference, selfie)),
-      runAndDeleteIdAnalyzerTransaction(() => checkFaceLiveness(selfie)),
+    const responseResults = {};
+    const captureResponse = (operation, response) => {
+      responseResults[operation] = response;
+      const responses = Object.values(responseResults);
+      providerDiagnostics = sanitizeProviderDiagnostics({
+        responseDiagnostics: responseResults,
+        decision: responseResults.face_verify?.decision,
+        warningCodes: responses.flatMap(warningCodes),
+      });
+    };
+    const verificationResults = await Promise.allSettled([
+      runIdAnalyzerTransaction('face_verify', () => verifyFaceAgainstReference(reference, selfie)),
+      runIdAnalyzerTransaction('liveness', () => checkFaceLiveness(selfie)),
       compareFaces(selfie, reference),
     ]);
+    const [faceResponse, livenessResponse, faceppResponse] = verificationResults;
+    if (faceResponse.status === 'fulfilled') captureResponse('face_verify', faceResponse.value);
+    if (livenessResponse.status === 'fulfilled') captureResponse('liveness', livenessResponse.value);
+    const failedResult = verificationResults.find((result) => result.status === 'rejected');
+    if (failedResult) throw failedResult.reason;
+    const faceResult = faceResponse.value;
+    const livenessCheck = livenessResponse.value;
+    const faceppResult = faceppResponse.value;
     const idFace = faceVerificationResult(faceResult);
     const band = faceppBand(faceppResult);
     const result = evaluateVerification({
@@ -636,7 +697,7 @@ router.post('/admin/face-stepup/verify', upload.fields([
     }
     const reasonCodes = result.reasonCodes;
     await recordAttempt(req.user.id, 'verify', 'fail', reasonCodes);
-    await audit(req.user.id, 'admin_face_verify_failed', req.user.id, reasonCodes);
+    await audit(req.user.id, 'admin_face_verify_failed', req.user.id, reasonCodes, providerDiagnostics);
     const lockState = await checkLocked(req.user.id);
     if (lockState.locked) {
       const retryAfter = Math.max(1, Math.ceil((Date.parse(lockState.lockedUntil) - Date.now()) / 1000));
@@ -654,17 +715,33 @@ router.post('/admin/face-stepup/verify', upload.fields([
   } catch (error) {
     if (error instanceof IdentityInputError) return res.status(error.statusCode).json({ error: error.message });
     if (errorIsProviderUnavailable(error)) {
-      logProviderFailure('verification', error);
+      const providerError = logProviderFailure('verification', error);
+      providerDiagnostics = sanitizeProviderDiagnostics({
+        ...providerDiagnostics,
+        providerError,
+      });
+      const badImage = providerError?.kind === 'bad_image';
+      const reasonCodes = badImage
+        ? [badImageReasonForOperation(error.operation)]
+        : ['provider_unavailable'];
       try {
         const invalidateCodes = await supabaseAdmin.from('admin_stepup_codes')
           .update({ used_at: new Date().toISOString() })
           .eq('user_id', req.user.id)
           .is('used_at', null);
         if (invalidateCodes.error) throw invalidateCodes.error;
-        await recordAttempt(req.user.id, 'verify', 'provider_unavailable', ['provider_unavailable']);
-        await audit(req.user.id, 'admin_face_verify_failed', req.user.id, ['provider_unavailable']);
+        await recordAttempt(
+          req.user.id,
+          'verify',
+          badImage ? 'fail' : 'provider_unavailable',
+          reasonCodes,
+        );
+        await audit(req.user.id, 'admin_face_verify_failed', req.user.id, reasonCodes, providerDiagnostics);
       } catch (auditError) {
         return next(auditError);
+      }
+      if (badImage) {
+        return res.status(422).json(publicResult({ verified: false, reasonCodes }));
       }
       return res.status(503).json(publicResult({ verified: false, reasonCodes: ['provider_unavailable'] }));
     }
@@ -789,18 +866,25 @@ router.delete('/admin/face-stepup/enrollment', requireFaceStepUp, async (req, re
     if (!enrollment) return res.status(404).json({ error: 'No face confirmation is enrolled.' });
     const storedReference = await supabaseAdmin.storage.from(ADMIN_FACE_BUCKET)
       .download(enrollment.reference_image_path);
-    if (storedReference.error) return next(storedReference.error);
+    if (storedReference.error && !isMissingStorageObject(storedReference.error)) {
+      return next(storedReference.error);
+    }
+    const referenceBuffer = storedReference.data
+      ? Buffer.from(await storedReference.data.arrayBuffer())
+      : null;
     await removeAdminTrustedDevices(req.user.id, req.user.id, 'face_enrollment_removed');
-    await removeReference(enrollment.reference_image_path);
+    if (referenceBuffer) await removeReference(enrollment.reference_image_path);
     const { data: deleted, error } = await supabaseAdmin.from('admin_face_enrollments')
       .delete().eq('user_id', req.user.id)
       .select('user_id')
       .maybeSingle();
     if (error || !deleted) {
-      try {
-        await uploadReference(enrollment.reference_image_path, Buffer.from(await storedReference.data.arrayBuffer()));
-      } catch (restoreError) {
-        return next(restoreError);
+      if (referenceBuffer) {
+        try {
+          await uploadReference(enrollment.reference_image_path, referenceBuffer);
+        } catch (restoreError) {
+          return next(restoreError);
+        }
       }
       if (error) return next(error);
       return res.status(409).json({ error: 'The face confirmation changed. Try again.' });

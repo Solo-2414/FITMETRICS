@@ -13,6 +13,12 @@ import {
 } from '../src/lib/adminFaceDecision.js';
 import { matchAdminName } from '../src/lib/adminNameMatch.js';
 import { idQualityHintKeys, safeProviderFailure, sanitizeProviderDiagnostics } from '../src/lib/adminFaceDiagnostics.js';
+import { evaluateIdPortraitFaces, ID_GHOST_FACE_AREA_RATIO } from '../src/lib/adminFacePortrait.js';
+import { runAndDeleteIdAnalyzerTransaction } from '../src/lib/adminFaceTransactions.js';
+import {
+  badImageReasonForOperation,
+  safeAdminFaceProviderCode,
+} from '../src/lib/adminFaceProviderErrors.js';
 import {
   FACE_IMAGE_MAX_FILE_BYTES,
   sniffImageMime,
@@ -22,9 +28,14 @@ import { normalizeAdminFaceImage } from '../src/lib/adminFaceImages.js';
 import { getAdminFaceRetentionDays, isAdminFaceRetentionExpired } from '../src/lib/adminFaceRetention.js';
 import { hashAdminStepUpCode, matchesAdminStepUpCode } from '../src/lib/adminFaceOtpCrypto.js';
 import { protectEmailPayload, revealEmailPayload } from '../src/lib/emailPayload.js';
-import { compareFaces, detectFace } from '../src/services/adminFace/faceppClient.js';
+import {
+  classifyFaceProviderError,
+  compareFaces,
+  detectFace,
+} from '../src/services/adminFace/faceppClient.js';
 import {
   checkFaceLiveness,
+  classifyIdAnalyzerError,
   deleteTransaction,
   scanId,
   verifyFaceAgainstReference,
@@ -174,22 +185,39 @@ assert.deepEqual(sanitizeProviderDiagnostics({
     'CODE_H',
   ],
   no_portrait_face_found: true,
+  id_face_count: null,
+  response_keys: [],
+  decision_present: false,
+  transaction_id_present: false,
+  response_diagnostics: {},
 });
 assert.deepEqual(safeProviderFailure({
   name: 'IdAnalyzerError',
   kind: 'not_configured',
+  operation: 'scan',
+  status: null,
+  providerCode: null,
   message: 'Sensitive provider response must not be logged.',
 }), {
   provider: 'ID Analyzer',
+  operation: 'scan',
   kind: 'not_configured',
+  status: null,
+  code: null,
 });
 assert.deepEqual(safeProviderFailure({
   name: 'AdminFaceProviderError',
   kind: 'unexpected',
+  operation: 'compare',
+  status: 403,
+  providerCode: 'not a provider code',
   message: 'Sensitive provider response must not be logged.',
 }), {
   provider: 'Face++',
+  operation: 'compare',
   kind: 'unavailable',
+  status: 403,
+  code: null,
 });
 assert.equal(safeProviderFailure(new Error('unrelated failure')), null);
 assert.deepEqual(sanitizeProviderDiagnostics(sanitizeProviderDiagnostics({
@@ -200,6 +228,11 @@ assert.deepEqual(sanitizeProviderDiagnostics(sanitizeProviderDiagnostics({
   decision: 'accept',
   warning_codes: ['GLARE_DETECTED'],
   no_portrait_face_found: true,
+  id_face_count: null,
+  response_keys: [],
+  decision_present: false,
+  transaction_id_present: false,
+  response_diagnostics: {},
 });
 assert.deepEqual(sanitizeProviderDiagnostics({
   decision: 'accept; admin name',
@@ -208,7 +241,148 @@ assert.deepEqual(sanitizeProviderDiagnostics({
   decision: null,
   warning_codes: ['IMAGE_TOO_SMALL'],
   no_portrait_face_found: false,
+  id_face_count: null,
+  response_keys: [],
+  decision_present: false,
+  transaction_id_present: false,
+  response_diagnostics: {},
 });
+const diagnosticResponse = {
+  decision: 'review',
+  transactionId: 'private-transaction',
+  face: { confidence: 99 },
+  faceMatch: { score: 0.9 },
+  scores: { faceCompare: 80 },
+  verification: { liveness: true },
+  data: { fullName: 'Private Admin Name', documentNumber: '123456789' },
+  'bad-key': 'not allowed',
+};
+const sanitizedResponse = sanitizeProviderDiagnostics({ response: diagnosticResponse });
+assert.deepEqual(sanitizedResponse.response_keys, [
+  'decision',
+  'transactionId',
+  'face',
+  'faceMatch',
+  'scores',
+  'verification',
+  'data',
+  'confidence',
+  'score',
+  'faceCompare',
+  'liveness',
+  'fullName',
+  'documentNumber',
+]);
+assert.equal(sanitizedResponse.decision_present, true);
+assert.equal(sanitizedResponse.transaction_id_present, true);
+assert.equal(JSON.stringify(sanitizedResponse).includes('Private Admin Name'), false);
+assert.equal(JSON.stringify(sanitizedResponse).includes('123456789'), false);
+assert.equal(JSON.stringify(sanitizedResponse).includes('private-transaction'), false);
+const responseGroups = sanitizeProviderDiagnostics({
+  responseDiagnostics: {
+    face_verify: { decision: 'accept', faceMatch: { confidence: 1 } },
+    liveness: { decision: 'accept', transactionId: 'private-transaction', verification: { passive: true } },
+  },
+});
+assert.deepEqual(Object.keys(responseGroups.response_diagnostics), ['face_verify', 'liveness']);
+assert.equal(responseGroups.decision_present, true);
+assert.equal(responseGroups.transaction_id_present, true);
+assert.equal(responseGroups.response_keys.includes('confidence'), true);
+assert.equal(responseGroups.response_keys.includes('passive'), true);
+assert.equal(sanitizeProviderDiagnostics({
+  responseKeys: Array.from({ length: 45 }, (_, index) => `Key_${index}`),
+}).response_keys.length, 40);
+assert.equal(sanitizeProviderDiagnostics({ idFaceCount: 2 }).id_face_count, 2);
+assert.equal(ID_GHOST_FACE_AREA_RATIO, 2.5);
+assert.deepEqual(evaluateIdPortraitFaces([{
+  face_rectangle: { width: 100, height: 100 },
+}]), {
+  accepted: true,
+  noPortraitFaceFound: false,
+  idFaceCount: 1,
+});
+assert.deepEqual(evaluateIdPortraitFaces([]), {
+  accepted: false,
+  noPortraitFaceFound: true,
+  idFaceCount: 0,
+});
+assert.deepEqual(evaluateIdPortraitFaces([
+  { face_rectangle: { width: 100, height: 100 } },
+  { face_rectangle: { width: 40, height: 40 } },
+]), {
+  accepted: true,
+  noPortraitFaceFound: false,
+  idFaceCount: 2,
+});
+assert.equal(evaluateIdPortraitFaces([
+  { face_rectangle: { width: 100, height: 100 } },
+  { face_rectangle: { width: 80, height: 50 } },
+]).accepted, true);
+assert.equal(evaluateIdPortraitFaces([
+  { face_rectangle: { width: 100, height: 100 } },
+  { face_rectangle: { width: 100, height: 100 } },
+]).accepted, false);
+assert.deepEqual(
+  classifyFaceProviderError(403, { error_message: 'AUTHENTICATION_ERROR' }, 'detect_selfie'),
+  { kind: 'auth_failed', providerCode: 'AUTHENTICATION_ERROR' },
+);
+assert.deepEqual(
+  classifyFaceProviderError(400, { error_code: 'IMAGE_ERROR_UNSUPPORTED_FORMAT' }, 'detect_id'),
+  { kind: 'bad_image', providerCode: 'IMAGE_ERROR_UNSUPPORTED_FORMAT' },
+);
+assert.deepEqual(
+  classifyFaceProviderError(403, { error_message: 'CONCURRENCY_LIMIT_EXCEEDED' }, 'scan'),
+  { kind: 'rate_limited', providerCode: 'CONCURRENCY_LIMIT_EXCEEDED' },
+);
+assert.deepEqual(
+  classifyFaceProviderError(503, { error_message: 'maintenance' }, 'compare'),
+  { kind: 'unavailable', providerCode: 'MAINTENANCE' },
+);
+assert.deepEqual(
+  classifyIdAnalyzerError(400, { error: { code: 'ERROR_BAD_REQUEST', message: 'bad image' } }, 'scan'),
+  { kind: 'bad_image', providerCode: 'ERROR_BAD_REQUEST' },
+);
+assert.deepEqual(
+  classifyIdAnalyzerError(400, { error: { code: 'ERROR_BAD_REQUEST', message: 'invalid JSON structure' } }, 'scan'),
+  { kind: 'invalid_response', providerCode: 'ERROR_BAD_REQUEST' },
+);
+assert.deepEqual(
+  classifyIdAnalyzerError(401, { error: { code: 'ERROR_UNAUTHORIZED' } }, 'liveness'),
+  { kind: 'auth_failed', providerCode: 'ERROR_UNAUTHORIZED' },
+);
+assert.deepEqual(
+  classifyIdAnalyzerError(429, {}, 'face_verify'),
+  { kind: 'rate_limited', providerCode: null },
+);
+assert.deepEqual(
+  classifyIdAnalyzerError(500, {}, 'delete_transaction'),
+  { kind: 'unavailable', providerCode: null },
+);
+assert.deepEqual(
+  classifyFaceProviderError(400, { error_message: 'unclassified provider message' }, 'compare'),
+  { kind: 'invalid_response', providerCode: null },
+);
+assert.equal(safeAdminFaceProviderCode('valid_provider_code'), 'VALID_PROVIDER_CODE');
+assert.equal(safeAdminFaceProviderCode('provider text with details'), null);
+assert.equal(badImageReasonForOperation('detect_selfie', true), 'selfie_quality_low');
+assert.equal(badImageReasonForOperation('detect_id', true), 'id_unreadable');
+assert.equal(badImageReasonForOperation('liveness'), 'selfie_quality_low');
+const safeProviderError = safeProviderFailure({
+  name: 'AdminFaceProviderError',
+  operation: 'detect_selfie',
+  kind: 'auth_failed',
+  status: 403,
+  providerCode: 'INVALID_API_KEY',
+  message: 'Sensitive provider response must not be logged.',
+});
+assert.deepEqual(safeProviderError, {
+  provider: 'Face++',
+  operation: 'detect_selfie',
+  kind: 'auth_failed',
+  status: 403,
+  code: 'INVALID_API_KEY',
+});
+assert.equal(JSON.stringify(safeProviderError).includes('Sensitive provider'), false);
 assert.deepEqual(idQualityHintKeys([
   'GLARE_DETECTED',
   'IMAGE_TOO_BLURRY',
@@ -303,6 +477,86 @@ try {
   assert.equal(scanCall.url.startsWith('https://api2-eu.idanalyzer.com/'), true);
   await deleteTransaction('transaction-2');
   assert.equal(providerCalls.some((call) => call.options.headers?.['X-API-KEY'] === 'id-key'), true);
+} finally {
+  global.fetch = originalFetch;
+}
+
+const cleanupWarnings = [];
+const retainedScanResult = { transactionId: 'private-id', decision: 'accept' };
+const cleanupResult = await runAndDeleteIdAnalyzerTransaction(
+  'scan',
+  async () => retainedScanResult,
+  async () => {
+    throw new Error('delete failed for private-id');
+  },
+  (error) => cleanupWarnings.push(error.message),
+  () => assert.fail('A transaction id was present.'),
+);
+assert.strictEqual(cleanupResult, retainedScanResult);
+assert.deepEqual(cleanupWarnings, ['delete failed for private-id']);
+const missingTransactionWarnings = [];
+const responseWithoutTransaction = { decision: 'accept' };
+const responseWithoutTransactionResult = await runAndDeleteIdAnalyzerTransaction(
+  'liveness',
+  async () => responseWithoutTransaction,
+  async () => assert.fail('A missing transaction must not be deleted.'),
+  () => assert.fail('There was no delete failure.'),
+  (operation) => missingTransactionWarnings.push(operation),
+);
+assert.strictEqual(responseWithoutTransactionResult, responseWithoutTransaction);
+assert.deepEqual(missingTransactionWarnings, ['liveness']);
+
+try {
+  const providerText = 'provider message must not escape';
+  global.fetch = async () => response(401, {
+    error_message: 'AUTHENTICATION_ERROR',
+    message: providerText,
+  });
+  await assert.rejects(detectFace(Buffer.from('selfie'), 'detect_selfie'), (error) => {
+    assert.equal(error.kind, 'auth_failed');
+    assert.equal(error.operation, 'detect_selfie');
+    assert.equal(error.status, 401);
+    assert.equal(error.providerCode, 'AUTHENTICATION_ERROR');
+    assert.equal(error.message.includes(providerText), false);
+    assert.equal(JSON.stringify(safeProviderFailure(error)).includes(providerText), false);
+    return true;
+  });
+
+  let networkAttempts = 0;
+  global.fetch = async () => {
+    networkAttempts += 1;
+    throw new Error(providerText);
+  };
+  await assert.rejects(checkFaceLiveness(Buffer.from('selfie')), (error) => {
+    assert.equal(error.kind, 'unavailable');
+    assert.equal(error.operation, 'liveness');
+    assert.equal(error.status, null);
+    assert.equal(error.message.includes(providerText), false);
+    return true;
+  });
+  assert.equal(networkAttempts, 2);
+
+  global.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => { throw new Error(providerText); },
+  });
+  await assert.rejects(detectFace(Buffer.from('selfie')), (error) => {
+    assert.equal(error.kind, 'invalid_response');
+    assert.equal(error.operation, 'detect_selfie');
+    assert.equal(error.status, 200);
+    assert.equal(error.message.includes(providerText), false);
+    return true;
+  });
+
+  const faceKey = process.env.FACEPP_API_KEY;
+  process.env.FACEPP_API_KEY = '';
+  await assert.rejects(detectFace(Buffer.from('selfie')), (error) => {
+    assert.equal(error.kind, 'not_configured');
+    assert.equal(error.operation, 'detect_selfie');
+    return true;
+  });
+  process.env.FACEPP_API_KEY = faceKey;
 } finally {
   global.fetch = originalFetch;
 }

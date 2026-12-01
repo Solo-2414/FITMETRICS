@@ -31,6 +31,11 @@ erDiagram
   profiles ||--o{ chatbot_conversations : owns
   chatbot_conversations ||--o{ chatbot_messages : contains
   profiles ||--o{ maintenance_backups : requests
+  profiles ||--o| admin_face_enrollments : enrolls
+  profiles ||--o{ admin_face_attempts : attempts
+  profiles ||--o{ admin_stepup_grants : receives
+  profiles ||--o{ admin_stepup_codes : receives
+  profiles ||--o{ admin_trusted_devices : trusts
 ```
 
 ## Tables
@@ -66,14 +71,38 @@ erDiagram
   maintenance configuration, and member AI enable/disable toggle.
 - `audit_log`: sensitive operational action history.
 - `admin_trusted_devices`: backend-only HMAC hashes and sanitized labels for
-  admin devices trusted after face confirmation; expired records remain until
-  an admin removes them or face enrollment is removed by an admin or retention cleanup.
+  admin devices trusted after face confirmation.
+- `admin_face_enrollments`: backend-only consent version/timestamp, minimal
+  enrollment outcome fields, and a private storage object path for the admin's
+  reference selfie. The image itself is in the private
+  `admin-face-reference` bucket, not in this table.
+- `admin_face_attempts`: backend-only outcome and allow-listed reason history;
+  cleanup deletes records older than 30 days.
+- `admin_stepup_grants` and `admin_stepup_codes`: backend-only, short-lived
+  sensitive-action grants and hashed email confirmation codes.
 - `chatbot_conversations`, `chatbot_messages`: owner-scoped admin/member AI
   conversation history. Message access follows the parent conversation scope.
 - `ai_usage`: backend-only per-user, per-role daily request and token counters
   used for persistent AI quotas.
 - `maintenance_backups`: admin-visible data-export status records and row-count
   summaries. These exports are CSV archives, not full Supabase database backups.
+
+## Admin face and trusted-device retention
+
+| Data | Location | Reader | Retention and deletion |
+|---|---|---|---|
+| Reference selfie | Private `admin-face-reference` bucket; random UUID path | Backend service role; never exposed as a public URL or raw path | Up to `ADMIN_FACE_RETENTION_DAYS` (default 365), or until enrollment removal, retention cleanup, or `admin:reset-face`; reset lists then removes every object under the admin's folder |
+| Enrollment metadata and consent timestamp/version | `admin_face_enrollments` | Backend service role | Deleted with enrollment removal, retention cleanup, or full admin face reset |
+| Last four ID-number characters, document type, ID name-match result, provider decision and Face++ match band | `admin_face_enrollments` | Backend service role | Deleted with enrollment metadata; no full ID number or enrollment ID image is retained |
+| Trusted-device HMAC hash, sanitized label, timestamps and expiry | `admin_trusted_devices` | Backend service role; admin endpoints expose the sanitized label and timestamps, never the hash | Trust expires after `ADMIN_DEVICE_TRUST_DAYS` (default 30); records are removed with enrollment removal/retention cleanup or full reset |
+| Step-up grants | `admin_stepup_grants` | Backend service role | Short-lived (`ADMIN_FACE_STEPUP_MINUTES`, default 15); expired grants are removed by cleanup or reset |
+| Hashed email codes and request-IP hash | `admin_stepup_codes` | Backend service role | Codes expire after 10 minutes; used/expired rows are removed by cleanup or reset |
+| Attempt outcome and allow-listed reason codes | `admin_face_attempts` | Backend service role | Removed after 30 days by cleanup; `--attempts-only` clears these rows |
+| Admin-face diagnostics and trusted-device action metadata | `audit_log.details` | Backend writes; authenticated admins can read rows under the existing `audit_admin_read` policy | No application expiry was found for audit rows; deletion is not part of face reset. Diagnostics contain allow-listed provider codes, operation/status, warning codes and response key names only, never provider text or response values |
+
+These face-related tables have RLS enabled, direct access revoked from
+`anon` and `authenticated`, and service-role-only policies. The face image
+bucket is private and denies direct `anon` and `authenticated` access.
 
 ## Rules enforced in SQL
 

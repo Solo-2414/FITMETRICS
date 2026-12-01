@@ -11,6 +11,7 @@
     "start": "node src/server.js",
     "check:guards": "node scripts/check-guards.mjs",
     "admin:reset-mfa": "node scripts/reset-admin-mfa.mjs",
+    "admin:reset-face": "node scripts/reset-admin-face.mjs",
     "test:admin-mfa": "node scripts/test-admin-mfa.mjs",
     "test:admin-face": "node scripts/test-admin-face.mjs",
     "test:admin-device": "node scripts/test-admin-device.mjs",

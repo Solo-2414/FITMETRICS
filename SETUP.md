@@ -68,6 +68,33 @@ Copy the files over your repo keeping the same paths. Commit first so you can di
    queue; the Supabase Auth "Reset Password" email template is no longer used
    by the self-service password-reset flow.
 
+## Admin face recovery
+
+Apply migrations in numbered order. Migration
+[`048_admin_device_trust_throttle.sql`](supabase/migrations/048_admin_device_trust_throttle.sql)
+must be run after `047_admin_trusted_devices.sql` in the Supabase SQL Editor.
+
+From `backend/`, reset all face-verification state for one administrator with:
+
+```text
+npm run admin:reset-face -- <admin-email> --yes
+```
+
+This removes the administrator's trusted devices, grants, email codes, attempt
+history, enrollment row, and every stored reference object under that admin's
+private bucket folder, then writes an audit entry. To clear a face lockout
+without changing enrollment, trusted devices, grants, or codes, use:
+
+```text
+npm run admin:reset-face -- <admin-email> --yes --attempts-only
+```
+
+Only run the full reset after verifying the administrator's identity. Face
+matching and liveness are supplementary checks and do not prevent every spoof
+or impersonation attempt. Confirm applicable Philippine data-protection
+requirements with a lawyer or the National Privacy Commission; this is not
+legal advice.
+
 Receipt emails are queued after paid member payments. Walk-in Session Passes
 do not receive a receipt email because they do not create a member account or
 have a member email address. Failed email delivery is retained in `email_log`

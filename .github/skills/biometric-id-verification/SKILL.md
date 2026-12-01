@@ -17,6 +17,8 @@ Face images and any optional enrollment ID image are sensitive personal data. Th
 - Libraries/models: verify current official documentation and licenses before changing providers. No new third-party face API without telling the owner first.
 - Access and reliability: require admin authentication and MFA, keep storage private, handle camera denial with only the existing backend-allowed email fallback, and provide keyboard/screen-reader labels.
 - Backend: validate requests, rate limit attempts, audit enrollment/removal and trusted-device changes, and use RLS on backend-only tables with direct access revoked from `anon` and `authenticated`.
+- Provider failures: retain only the allow-listed provider, operation, kind, HTTP status, and provider error code. Never log provider response text, request/response values, images, names, document numbers, or storage paths. Transaction cleanup is best-effort and must not overturn a verification result.
+- Recovery: if the private reference object is missing, do not count it as a failed face attempt; return `FACE_REFERENCE_MISSING` and direct the admin to log out and ask the owner to run `npm run admin:reset-face -- <admin-email> --yes`. `--attempts-only` clears only the failure window/lockout.
 - Frontend: route action results through toast feedback, load failures through `InlineError`, loading states through matching `Skeleton` components, and preserve existing page design with `design-freeze`.
 
 ## Final reply additions

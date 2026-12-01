@@ -15,6 +15,7 @@ import { paymongoWebhookRouter } from './routes/paymongo.js';
 import publicRoutes from './routes/public.js';
 import videoRoutes from './routes/videos.js';
 import { mapDatabaseError } from './lib/errorMapper.js';
+import { parseTrustProxyHops } from './lib/trustProxy.js';
 import publicCheckinRoutes from './routes/publicCheckin.js';
 import aiRoutes from './routes/ai.js';
 import adminFaceRoutes from './routes/adminFace.js';
@@ -22,7 +23,9 @@ import adminDeviceRoutes from './routes/adminDevices.js';
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+const trustProxyHops = parseTrustProxyHops(process.env.TRUST_PROXY_HOPS);
 
+app.set('trust proxy', trustProxyHops);
 app.use(helmet());
 const configuredClientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
 const allowedOrigins = new Set([configuredClientUrl]);
@@ -82,5 +85,6 @@ console.info('[admin-face] provider configuration', JSON.stringify({
   FACEPP_API_KEY: Boolean(process.env.FACEPP_API_KEY?.trim()),
   FACEPP_API_SECRET: Boolean(process.env.FACEPP_API_SECRET?.trim()),
   ADMIN_FACE_REQUIRE_ID_ON_ENROLL: process.env.ADMIN_FACE_REQUIRE_ID_ON_ENROLL === 'false' ? 'false' : 'true',
+  IDANALYZER_REGION: process.env.IDANALYZER_REGION || 'us',
 }));
 startEmailJobs();

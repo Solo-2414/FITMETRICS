@@ -8,6 +8,7 @@ import {
   sanitizeDeviceLabel,
 } from '../src/lib/adminDeviceTrust.js';
 import { hashAdminDeviceId } from '../src/lib/adminFaceOtpCrypto.js';
+import { parseTrustProxyHops } from '../src/lib/trustProxy.js';
 
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-secret-for-offline-device-tests';
 
@@ -21,6 +22,14 @@ assert.notEqual(hashAdminDeviceId('B'.repeat(43)), deviceHash);
 
 assert.equal(getAdminDeviceTrustDays('30'), 30);
 assert.throws(() => getAdminDeviceTrustDays('0'), /ADMIN_DEVICE_TRUST_DAYS/);
+assert.equal(parseTrustProxyHops(undefined), 0);
+assert.equal(parseTrustProxyHops('0'), 0);
+assert.equal(parseTrustProxyHops('1'), 1);
+assert.equal(parseTrustProxyHops('5'), 5);
+assert.throws(() => parseTrustProxyHops(''), /TRUST_PROXY_HOPS/);
+assert.throws(() => parseTrustProxyHops('1.5'), /TRUST_PROXY_HOPS/);
+assert.throws(() => parseTrustProxyHops('-1'), /TRUST_PROXY_HOPS/);
+assert.throws(() => parseTrustProxyHops('6'), /TRUST_PROXY_HOPS/);
 const now = Date.parse('2026-01-01T00:00:00.000Z');
 const firstExpiry = deviceExpiryFrom(now, 30);
 const laterExpiry = deviceExpiryFrom(now + 7 * 86_400_000, 30);

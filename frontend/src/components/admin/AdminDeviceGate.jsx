@@ -79,6 +79,10 @@ export default function AdminDeviceGate({ children }) {
         void signOut();
     }, [signOut]);
 
+    const handleReferenceMissing = useCallback(() => {
+        setState("missing-reference");
+    }, []);
+
     if (state === "allowed") return children;
     if (state === "verify") {
         return (
@@ -89,6 +93,7 @@ export default function AdminDeviceGate({ children }) {
                 cancelLabel="Log out"
                 autoSubmitOnLivenessComplete
                 onCancel={logout}
+                onReferenceMissing={handleReferenceMissing}
                 onComplete={handleFaceComplete}
             />
         );
@@ -117,6 +122,15 @@ export default function AdminDeviceGate({ children }) {
                         <button type="button" className={styles.later} onClick={() => setState("allowed")} disabled={enrollingFace}>
                             Set up later
                         </button>
+                        <button type="button" className={styles.logout} onClick={logout}>Log out</button>
+                    </>
+                )}
+                {state === "missing-reference" && (
+                    <>
+                        <h1>Stored face photo is missing</h1>
+                        <p className={styles.notice}>
+                            The stored face photo is missing. The owner must run the admin face reset. Log out and contact the owner.
+                        </p>
                         <button type="button" className={styles.logout} onClick={logout}>Log out</button>
                     </>
                 )}

@@ -104,9 +104,9 @@ export async function runAdminFaceCleanup(now = new Date()) {
   const retentionDays = getAdminFaceRetentionDays();
   const oldAttempts = new Date(now.getTime() - ATTEMPT_RETENTION_DAYS * 86_400_000).toISOString();
   const [expiredGrants, expiredCodes, attempts] = await Promise.all([
-    supabaseAdmin.from('admin_stepup_grants').delete().lte('expires_at', nowIso),
-    supabaseAdmin.from('admin_stepup_codes').delete().or(`expires_at.lte.${nowIso},used_at.not.is.null`),
-    supabaseAdmin.from('admin_face_attempts').delete().lt('created_at', oldAttempts),
+    supabaseAdmin.from('admin_stepup_grants').delete({ count: 'exact' }).lte('expires_at', nowIso),
+    supabaseAdmin.from('admin_stepup_codes').delete({ count: 'exact' }).or(`expires_at.lte.${nowIso},used_at.not.is.null`),
+    supabaseAdmin.from('admin_face_attempts').delete({ count: 'exact' }).lt('created_at', oldAttempts),
   ]);
   if (expiredGrants.error) throw expiredGrants.error;
   if (expiredCodes.error) throw expiredCodes.error;

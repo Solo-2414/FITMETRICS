@@ -21,6 +21,7 @@ export default function StepUpModal({
     open,
     onComplete,
     onCancel,
+    onReferenceMissing,
     title = "Confirm it's you",
     notice,
     cancelLabel = "Not now",
@@ -154,7 +155,16 @@ export default function StepUpModal({
             setCapturedSelfie(null);
             const reasons = requestError.reason_codes || [];
             setAttemptsLeft(Number.isInteger(requestError.attempts_left) ? requestError.attempts_left : null);
-            if (requestError.code === "FACE_LOCKED" || requestError.status === 429) {
+            if (requestError.code === "FACE_REFERENCE_MISSING") {
+                setFallbackAvailable(false);
+                setProviderUnavailable(false);
+                if (onReferenceMissing) {
+                    onReferenceMissing();
+                } else {
+                    setError("The stored face photo is missing. The owner must run the admin face reset. Log out and contact the owner.");
+                    setPhase("missing-reference");
+                }
+            } else if (requestError.code === "FACE_LOCKED" || requestError.status === 429) {
                 const retryAt = Date.now() + Math.max(1, Number(requestError.retry_after || requestError.retryAfter || 60)) * 1000;
                 setLockedMessage(lockedUntilMessage(new Date(retryAt).toISOString()));
                 setPhase("locked");
