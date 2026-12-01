@@ -1115,7 +1115,9 @@ export default function AdminChurnAnalytics() {
                                                     : ""}
                                             </th>
                                             <th
-                                                onClick={() => changeSort(dateSortKey)}
+                                                onClick={() =>
+                                                    changeSort(dateSortKey)
+                                                }
                                                 role="button"
                                             >
                                                 {segment === "churned"

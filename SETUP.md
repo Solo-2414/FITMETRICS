@@ -73,6 +73,21 @@ Copy the files over your repo keeping the same paths. Commit first so you can di
 Apply migrations in numbered order. Migration
 [`048_admin_device_trust_throttle.sql`](supabase/migrations/048_admin_device_trust_throttle.sql)
 must be run after `047_admin_trusted_devices.sql` in the Supabase SQL Editor.
+For existing databases, also run
+[`049_fix_operational_actor_qr_phone_enum_cast.sql`](supabase/migrations/049_fix_operational_actor_qr_phone_enum_cast.sql)
+in the SQL Editor. It fixes member registration and renewal payment inserts by
+preventing the attendance-only `qr_phone` value from being cast to the
+`payment_method` enum. If migration 049 has already been applied, run
+[`050_fix_operational_actor_table_field_access.sql`](supabase/migrations/050_fix_operational_actor_table_field_access.sql)
+next. It ensures the trigger reads only fields present on the table that fired
+it, preventing payment inserts from trying to read `recorded_by`. Apply these
+migrations to the Supabase project used by the local backend; if localhost uses
+a separate database, apply them there as well.
+Migration
+[`051_walkin_coach_rates.sql`](supabase/migrations/051_walkin_coach_rates.sql)
+must be run after `050_fix_operational_actor_table_field_access.sql`. It sets
+the walk-in-only rates for Analyn, Coach Mark, and Vincent Castillo Turla; it
+leaves the shared member registration and renewal rates unchanged.
 
 From `backend/`, reset all face-verification state for one administrator with:
 

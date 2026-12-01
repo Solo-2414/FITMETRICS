@@ -10,6 +10,7 @@ process.env.MAIL_FROM = 'test@fitmetrics.local';
 
 const { isCurrentDuplicateValue, normalizedDuplicateFields, registrationErrors, encryptFormForIntent, decryptForm } = await import('../src/services/registration.js');
 const { simulatePaidRegistration } = await import('../src/routes/clerk.js');
+const { priceFor } = await import('../src/routes/paymongo.js');
 const { qrPaymentResponse } = await import('../src/lib/qrPayment.js');
 const { stateFor } = await import('../src/services/membershipState.js');
 const { paymentMethodError } = await import('../src/lib/paymentModes.js');
@@ -22,6 +23,8 @@ const migration = await readFile(new URL('../../supabase/migrations/025_registra
 const coreSchema = await readFile(new URL('../../supabase/migrations/001_core.sql', import.meta.url), 'utf8');
 const receiptSchema = await readFile(new URL('../../supabase/migrations/023_clerk_qrph_receipts.sql', import.meta.url), 'utf8');
 const walkInMigration = await readFile(new URL('../../supabase/migrations/030_clerk_walkin_customers_membership_state.sql', import.meta.url), 'utf8');
+const operationalActorMigration = await readFile(new URL('../../supabase/migrations/049_fix_operational_actor_qr_phone_enum_cast.sql', import.meta.url), 'utf8');
+const operationalActorFieldAccessMigration = await readFile(new URL('../../supabase/migrations/050_fix_operational_actor_table_field_access.sql', import.meta.url), 'utf8');
 
 const tableColumns = (sql, tableName) => {
   const table = sql.match(new RegExp(`create table public\\.${tableName} \\(([\\s\\S]*?)\\r?\\n\\s*\\);`));
@@ -133,6 +136,16 @@ test('QR availability follows configured payment modes', async () => {
   assert.match(clerkSource, /qrPaymentResponse/);
 });
 
+test('operational actor trigger compares attendance QR enum values without coercing payment_method', async () => {
+  assert.match(operationalActorMigration, /new\.method::text\s*=\s*'qr_phone'/);
+  assert.doesNotMatch(operationalActorMigration, /new\.method\s*=\s*'qr_phone'/);
+});
+
+test('operational actor trigger reads table-specific fields only in that table branch', async () => {
+  assert.match(operationalActorFieldAccessMigration, /if tg_table_name = 'attendance' then\s+if new\.method::text = 'qr_phone'[\s\S]*actor_id := new\.recorded_by;\s+elsif tg_table_name = 'payments' then\s+actor_id := new\.received_by;/);
+  assert.doesNotMatch(operationalActorFieldAccessMigration, /if tg_table_name = 'attendance'\s+and[\s\S]*?new\.recorded_by/);
+});
+
 test('QR cancel is conditional and idempotent', async () => {
   assert.match(clerkSource, /status: 'cancelled'/);
   assert.match(registrationSource, /form_encrypted: null/);
@@ -206,6 +219,24 @@ test('cash completion validates tendered amount and compensates auth failures', 
   assert.match(registration, /deleteUser/);
   const membership = await readFile(new URL('../src/services/membership.js', import.meta.url), 'utf8');
   assert.match(membership, /Cash tendered must cover/);
+});
+
+test('registration promo pricing is applied and retained for both payment paths', async () => {
+  const promo = { discount_type: 'percent', discount_value: 20 };
+  assert.deepEqual(priceFor({ price: 1000, student_price: 800 }, true, promo), {
+    gross: 800, discount: 160, amount: 640,
+  });
+  assert.equal((clerkSource.match(/getRegistrationPromo\(body\.promo_code, plan\.id\)/g) || []).length, 2);
+  assert.match(clerkSource, /promoId: promo\?\.id \|\| null/);
+  assert.match(clerkSource, /promo_id: promo\?\.id \|\| null, discount: pricing\.discount, gross_amount: pricing\.gross/);
+  assert.match(registrationSource, /discount, promoId, method, actorId/);
+  assert.match(registrationSource, /promoId: form\.promo_id \|\| null/);
+  assert.match(registrationSource, /form\.gross_amount \?\?/);
+});
+
+test('registration persists after staff notification failures', async () => {
+  assert.match(registrationSource, /Registration notification could not be created for member/);
+  assert.match(membershipSource, /Payment notification could not be created for payment/);
 });
 
 test('membership state keeps current monthly and queues weekly without overwriting', async () => {

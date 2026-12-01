@@ -5,7 +5,9 @@ const STEPUP_ENDPOINT_PREFIX = "/admin/face-stepup/";
 const DEVICE_STORAGE_KEY = "fm_device_id";
 let stepUpHandler = null;
 let pendingStepUp = null;
+let pendingSessionRefresh = null;
 let ephemeralDeviceId = null;
+const INVALID_TOKEN_ERROR = "Invalid or expired token.";
 
 function createDeviceId() {
     if (!globalThis.crypto?.getRandomValues) {
@@ -81,6 +83,36 @@ async function requestWithStepUp(path, send) {
     }
     response = await send();
     return response;
+}
+
+async function clearLocalSession() {
+    const { error } = await supabase.auth.signOut({ scope: "local" });
+    if (error) console.error("Could not clear the invalid local session:", error.message);
+}
+
+async function sendWithSessionRefresh(send) {
+    const response = await send();
+    if (response.status !== 401) return response;
+    const body = await response.clone().json().catch(() => ({}));
+    if (body.error !== INVALID_TOKEN_ERROR) return response;
+
+    if (!pendingSessionRefresh) {
+        pendingSessionRefresh = supabase.auth.refreshSession().finally(() => {
+            pendingSessionRefresh = null;
+        });
+    }
+    const { data, error } = await pendingSessionRefresh;
+    if (error || !data.session) {
+        await clearLocalSession();
+        return response;
+    }
+
+    const retried = await send();
+    if (retried.status === 401) {
+        const retryBody = await retried.clone().json().catch(() => ({}));
+        if (retryBody.error === INVALID_TOKEN_ERROR) await clearLocalSession();
+    }
+    return retried;
 }
 
 function createApiError(json, response) {
@@ -160,7 +192,7 @@ export async function api(path, { method = "GET", body, signal } = {}) {
     };
     let res;
     try {
-        res = await requestWithStepUp(path, send);
+        res = await requestWithStepUp(path, () => sendWithSessionRefresh(send));
     } catch (error) {
         if (error?.code === "STEPUP_CANCELLED" || error?.name === "AbortError") throw error;
         if (!path.startsWith(STEPUP_ENDPOINT_PREFIX)) {
@@ -206,7 +238,7 @@ export async function apiText(path) {
             },
         });
     };
-    const res = await requestWithStepUp(path, send);
+    const res = await requestWithStepUp(path, () => sendWithSessionRefresh(send));
     if (!res.ok) {
         const json = await res.clone().json().catch(async () => ({
             error: await res.clone().text(),
@@ -230,7 +262,7 @@ export async function downloadApi(path, { method = "GET", body } = {}) {
             body: body ? JSON.stringify(body) : undefined,
         });
     };
-    const res = await requestWithStepUp(path, send);
+    const res = await requestWithStepUp(path, () => sendWithSessionRefresh(send));
     if (!res.ok) {
         const json = await res.json().catch(() => ({}));
         dispatchDeviceRequired(json);

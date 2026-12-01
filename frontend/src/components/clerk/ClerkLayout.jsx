@@ -45,7 +45,9 @@ export default function ClerkLayout({ children }) {
     const [checkInMode, setCheckInMode] = useState("manual");
     const [checkInSearch, setCheckInSearch] = useState("");
     const [checkInMember, setCheckInMember] = useState(null);
+    const [checkInSelectionQuery, setCheckInSelectionQuery] = useState("");
     const [checkInMatches, setCheckInMatches] = useState([]);
+    const [checkInResultsQuery, setCheckInResultsQuery] = useState("");
     const [checkInLoading, setCheckInLoading] = useState(false);
     const [checkInSaving, setCheckInSaving] = useState(false);
     const scannerBufferRef = useRef("");
@@ -54,17 +56,19 @@ export default function ClerkLayout({ children }) {
     const lookupRequestRef = useRef(0);
 
     const closeSidebar = () => setIsSidebarOpen(false);
+    const currentCheckInQuery = checkInSearch.trim();
+    const selectedCheckInMember = checkInSelectionQuery === currentCheckInQuery ? checkInMember : null;
 
     const handleCheckInSubmit = async (e) => {
         e.preventDefault();
-        if (!checkInMember || checkInSaving) return;
-        if (!checkInMember.checkin_eligible) {
-            toast.warning(checkInMember.checkin_reason || "This member cannot check in.");
+        if (!selectedCheckInMember || checkInSaving) return;
+        if (!selectedCheckInMember.checkin_eligible) {
+            toast.warning(selectedCheckInMember.checkin_reason || "This member cannot check in.");
             return;
         }
         setCheckInSaving(true);
         try {
-            await api("/clerk/attendance", { method: "POST", body: { member_id: checkInMember.id, method: "manual" } });
+            await api("/clerk/attendance", { method: "POST", body: { member_id: selectedCheckInMember.id, method: "manual" } });
             toast.success("Check-in recorded.");
             setShowFastCheckInModal(false);
             notifyAttendanceChanged();
@@ -73,27 +77,38 @@ export default function ClerkLayout({ children }) {
             }
             setCheckInMatches([]);
             setCheckInMember(null);
+            setCheckInSelectionQuery("");
         } catch (error) { toast.error(toastError(error)); } finally { setCheckInSaving(false); }
     };
     useEffect(() => {
-        if (!showFastCheckInModal || checkInMode !== "manual" || checkInSearch.trim().length < 2) {
+        const query = checkInSearch.trim();
+        if (!showFastCheckInModal || checkInMode !== "manual" || query.length < 2) {
             setCheckInMatches([]);
+            setCheckInResultsQuery("");
             setCheckInLoading(false);
             return undefined;
         }
         const requestId = ++lookupRequestRef.current;
+        setCheckInMatches([]);
+        setCheckInResultsQuery("");
+        setCheckInLoading(true);
         const timer = window.setTimeout(async () => {
-            setCheckInLoading(true);
             try {
-                const matches = await api(`/clerk/members/lookup?q=${encodeURIComponent(checkInSearch.trim())}`);
-                if (requestId === lookupRequestRef.current) setCheckInMatches(matches.slice(0, 8));
+                const matches = await api(`/clerk/members/lookup?q=${encodeURIComponent(query)}`);
+                if (requestId === lookupRequestRef.current) {
+                    setCheckInMatches(matches.slice(0, 8));
+                    setCheckInResultsQuery(query);
+                }
             } catch (error) {
                 if (requestId === lookupRequestRef.current) toast.error(toastError(error));
             } finally {
                 if (requestId === lookupRequestRef.current) setCheckInLoading(false);
             }
         }, 250);
-        return () => window.clearTimeout(timer);
+        return () => {
+            window.clearTimeout(timer);
+            if (lookupRequestRef.current === requestId) lookupRequestRef.current += 1;
+        };
     }, [checkInMode, checkInSearch, showFastCheckInModal, toast]);
     const handleQrScan = async (rawValue) => {
         const payload = readQrPayload(rawValue);
@@ -336,7 +351,7 @@ export default function ClerkLayout({ children }) {
                 <ClerkModal title="Fast Check-In" icon="fa-user-check" labelledBy="fast-check-in-title" onClose={() => setShowFastCheckInModal(false)} footer={
                     <div className={styles.modalFooter}>
                         <button type="button" className={styles.btnCancel} onClick={() => setShowFastCheckInModal(false)}>Cancel</button>
-                        {checkInMode === "manual" && <button type="submit" form="fast-check-in-form" className={styles.btnPrimaryModal} disabled={!checkInMember || !checkInMember.checkin_eligible || checkInSaving} title={checkInMember && !checkInMember.checkin_eligible ? checkInMember.checkin_reason : undefined}>
+                        {checkInMode === "manual" && <button type="submit" form="fast-check-in-form" className={styles.btnPrimaryModal} disabled={!selectedCheckInMember || !selectedCheckInMember.checkin_eligible || checkInSaving} title={selectedCheckInMember && !selectedCheckInMember.checkin_eligible ? selectedCheckInMember.checkin_reason : undefined}>
                             {checkInSaving ? "Checking in..." : "Log Check-In"}
                         </button>}
                     </div>
@@ -370,16 +385,19 @@ export default function ClerkLayout({ children }) {
                                         onChange={(event) => {
                                             setCheckInSearch(event.target.value);
                                             setCheckInMember(null);
+                                            setCheckInSelectionQuery("");
+                                            setCheckInMatches([]);
+                                            setCheckInResultsQuery("");
                                         }}
                                     />
                                     <i className="fa-solid fa-magnifying-glass"></i>
                                 </div>
                                 {checkInLoading && <p className="text-secondary mt-2 mb-0">Searching...</p>}
-                                {!checkInLoading && checkInSearch.trim().length >= 2 && !checkInMatches.length && <p className="text-secondary mt-2 mb-0">No members found</p>}
-                                {!checkInMember && checkInMatches.length > 0 && <div className="d-flex flex-column gap-2 mt-2">{checkInMatches.map((member) => <button type="button" className="btn btn-outline-secondary text-start" key={member.id} onClick={() => setCheckInMember(member)}><strong>{member.full_name}</strong><small className="d-block text-secondary">{member.member_code || member.email || "No member code"} · {member.status}</small></button>)}</div>}
-                                {checkInMember && <p className="text-success">Selected: {checkInMember.full_name || checkInMember.email}</p>}
+                                {!checkInLoading && checkInResultsQuery === currentCheckInQuery && currentCheckInQuery.length >= 2 && !checkInMatches.length && <p className="text-secondary mt-2 mb-0">No members found</p>}
+                                {checkInResultsQuery === currentCheckInQuery && !selectedCheckInMember && checkInMatches.length > 0 && <div className="d-flex flex-column gap-2 mt-2">{checkInMatches.map((member) => <button type="button" className="btn btn-outline-secondary text-start" key={member.id} onClick={() => { setCheckInMember(member); setCheckInSelectionQuery(currentCheckInQuery); }}><strong>{member.full_name}</strong><small className="d-block text-secondary">{member.member_code || member.email || "No member code"} · {member.status}</small></button>)}</div>}
+                                {selectedCheckInMember && <p className="text-success">Selected: {selectedCheckInMember.full_name || selectedCheckInMember.email}</p>}
                                 {/* field-error: check-in eligibility status */}
-                                {checkInMember && !checkInMember.checkin_eligible && <p className="text-danger mb-0">{checkInMember.checkin_reason}</p>}
+                                {selectedCheckInMember && !selectedCheckInMember.checkin_eligible && <p className="text-danger mb-0">{selectedCheckInMember.checkin_reason}</p>}
                             </div>
 
                             <div

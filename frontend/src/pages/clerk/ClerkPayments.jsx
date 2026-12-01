@@ -1,6 +1,5 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
 import ClerkModal from "../../components/clerk/ClerkModal";
 import QrPaymentPanel from "../../components/clerk/payments/QrPaymentPanel";
 import InlineError from "../../components/ui/InlineError";
@@ -48,9 +47,7 @@ export default function ClerkPayments() {
     const confirm = useConfirm();
     const { preferences: preferenceState, dashboard, cashDrawer, reloadCashDrawer } = useClerkData();
     const { preferences } = preferenceState;
-    const [searchParams, setSearchParams] = useSearchParams();
-    const isWalkIn = searchParams.get("mode") === "walkin";
-    const mode = isWalkIn ? "walkin" : "member";
+    const isWalkIn = true;
     const [plans, setPlans] = useState({});
     const [members, setMembers] = useState([]);
     const [coaches, setCoaches] = useState([]);
@@ -136,16 +133,17 @@ export default function ClerkPayments() {
             .catch((err) => { setError(err.message); setLoading(false); });
     }, []);
     const loadCoaches = useCallback(async () => {
+        setCoachesLoading(true);
         setCoachesError("");
         try {
-            const rows = await api("/clerk/coaches");
+            const rows = await api(isWalkIn ? "/clerk/coaches?walkin=true" : "/clerk/coaches");
             setCoaches(rows);
         } catch (err) {
             setCoachesError(err.message);
         } finally {
             setCoachesLoading(false);
         }
-    }, []);
+    }, [isWalkIn]);
     useEffect(() => {
         loadCoaches();
     }, [loadCoaches]);
@@ -198,9 +196,14 @@ export default function ClerkPayments() {
         : [];
     const activePlan = plans[isWalkIn ? "session" : selectedPlan];
     const basePrice = activePlan ? Number(isStudent && activePlan.student_price != null ? activePlan.student_price : activePlan.price) : 0;
-    const promoMatches = promoResult?.code === promoCode.trim().toUpperCase() && promoResult?.planCode === activePlan?.code && promoResult?.isStudent === isStudent && promoResult?.coachId === coachId;
+    const promoMatches = promoResult?.code === promoCode.trim().toUpperCase() && promoResult?.planCode === activePlan?.code && promoResult?.isStudent === isStudent && promoResult?.coachId === coachId && promoResult?.walkIn === isWalkIn;
     const selectedCoach = coaches.find((coach) => coach.id === coachId) || null;
-    const coachAddonAmount = Number(selectedCoach?.addon_amount || 0);
+    const coachRateForMode = (coach) => {
+        if (!coach) return 0;
+        const amount = isWalkIn ? coach.walkin_addon_amount ?? coach.addon_amount : coach.addon_amount;
+        return Number(amount || 0);
+    };
+    const coachAddonAmount = coachRateForMode(selectedCoach);
     useEffect(() => {
         if (!activePlan) {
             setPriceQuote(null);
@@ -216,9 +219,9 @@ export default function ClerkPayments() {
             try {
                 const quote = await api("/clerk/payments/quote", {
                     method: "POST",
-                    body: { plan_code: activePlan.code, is_student: isStudent, coach_id: coachId || null, promo_code: quotePromo },
+                    body: { plan_code: activePlan.code, is_student: isStudent, coach_id: coachId || null, promo_code: quotePromo, walk_in: isWalkIn },
                 });
-                if (current) setPriceQuote({ ...quote, planCode: activePlan.code, isStudent, coachId, promoCode: quotePromo });
+                if (current) setPriceQuote({ ...quote, planCode: activePlan.code, isStudent, coachId, promoCode: quotePromo, walkIn: isWalkIn });
             } catch (err) {
                 if (current) {
                     setPriceQuote(null);
@@ -232,8 +235,8 @@ export default function ClerkPayments() {
             current = false;
             window.clearTimeout(timer);
         };
-    }, [activePlan, coachId, isStudent, priceQuoteRetry, promoCode, promoMatches]);
-    const quoteMatches = priceQuote?.planCode === activePlan?.code && priceQuote?.isStudent === isStudent && priceQuote?.coachId === coachId && priceQuote?.promoCode === (promoMatches ? promoCode.trim() : null);
+    }, [activePlan, coachId, isStudent, isWalkIn, priceQuoteRetry, promoCode, promoMatches]);
+    const quoteMatches = priceQuote?.planCode === activePlan?.code && priceQuote?.isStudent === isStudent && priceQuote?.coachId === coachId && priceQuote?.promoCode === (promoMatches ? promoCode.trim() : null) && priceQuote?.walkIn === isWalkIn;
     const currentPrice = quoteMatches ? Number(priceQuote.total) : promoMatches ? Number(promoResult.total) : basePrice + coachAddonAmount;
     const change = Math.max(0, Number(cashTendered || 0) - currentPrice);
     const selectedTransaction = transactions.find((item) => item.id === selectedTransactionId);
@@ -261,9 +264,9 @@ export default function ClerkPayments() {
         try {
             const result = await api("/clerk/promos/validate", {
                 method: "POST",
-                body: { code, plan_code: activePlan.code, is_student: isStudent, coach_id: coachId || null },
+                body: { code, plan_code: activePlan.code, is_student: isStudent, coach_id: coachId || null, walk_in: isWalkIn },
             });
-            setPromoResult({ ...result, code, planCode: activePlan.code, isStudent, coachId });
+            setPromoResult({ ...result, code, planCode: activePlan.code, isStudent, coachId, walkIn: isWalkIn });
         } catch (err) {
             setPromoResult(null);
             setPromoError(err.message);
@@ -388,21 +391,6 @@ export default function ClerkPayments() {
         } finally { setSaving(false); }
     };
 
-    const setMode = async (nextMode) => {
-        if (pendingPayment) {
-            const confirmed = await confirm({ title: "Cancel pending QR payment?", message: "Switching payment type will cancel the current QR payment." });
-            if (!confirmed) return;
-            try {
-                const endpoint = isWalkIn ? `/clerk/walkins/qrph/${pendingPayment.payment_id}/cancel` : `/clerk/payments/${pendingPayment.payment_id}/cancel`;
-                await api(endpoint, { method: "POST" });
-                setPendingPayment(null);
-            } catch (err) {
-                toast.error(err.message);
-                return;
-            }
-        }
-        setSearchParams({ mode: nextMode });
-    };
     const drawerAction = async (action) => {
         const counted = Number(drawerForm.counted);
         const expected = Number(drawer?.expectedCash ?? stats?.cashCollected ?? 0);
@@ -434,7 +422,7 @@ export default function ClerkPayments() {
             <div><h1 className={styles.pageTitle}>Payments</h1><p className={styles.pageDesc}>Record payments and manage the daily cash drawer.</p></div>
             <div className={styles.headerActions}>
                 <span className={styles.timeBadge}><i className="fa-regular fa-calendar"></i>{new Date().toLocaleDateString("en-PH", { timeZone: "Asia/Manila", dateStyle: "medium" })}</span>
-                <div className={styles.segmented} role="group" aria-label="Payment type"><button className={mode === "walkin" ? styles.segmentActive : ""} type="button" disabled>Walk-in session</button><button className={mode === "member" ? styles.segmentActive : ""} type="button" disabled>Member payment</button></div>
+                <div className={styles.segmented} role="group" aria-label="Payment type"><button className={styles.segmentActive} type="button" disabled>Walk-in session</button></div>
             </div>
         </header>
         <SkeletonPayments />
@@ -442,7 +430,7 @@ export default function ClerkPayments() {
     return <>
         <header className={styles.pageHeader}>
             <div><h1 className={styles.pageTitle}>Payments</h1><p className={styles.pageDesc}>Record payments and manage the daily cash drawer.</p></div>
-            <div className={styles.headerActions}><span className={styles.timeBadge}><i className="fa-regular fa-calendar"></i>{new Date().toLocaleDateString("en-PH", { timeZone: "Asia/Manila", dateStyle: "medium" })}</span><div className={styles.segmented} role="group" aria-label="Payment type"><button className={mode === "walkin" ? styles.segmentActive : ""} onClick={() => setMode("walkin")} type="button">Walk-in session</button><button className={mode === "member" ? styles.segmentActive : ""} onClick={() => setMode("member")} type="button">Member payment</button></div></div>
+            <div className={styles.headerActions}><span className={styles.timeBadge}><i className="fa-regular fa-calendar"></i>{new Date().toLocaleDateString("en-PH", { timeZone: "Asia/Manila", dateStyle: "medium" })}</span><div className={styles.segmented} role="group" aria-label="Payment type"><button className={styles.segmentActive} type="button" disabled>Walk-in session</button></div></div>
         </header>
         {error && <InlineError error={error} onRetry={() => { setLoading(true); loadPayments().catch((err) => { setError(err.message); setLoading(false); }); }} />}
 
@@ -457,8 +445,8 @@ export default function ClerkPayments() {
         {pendingPayment && <div className={styles.infoLine}>A QR payment is pending. Complete or cancel it before starting another payment.</div>}
         <form onSubmit={submitPayment} className={styles.workspace}>
             <div className={styles.steps}>
-                <StepCard number="1" title={isWalkIn ? "Customer" : "Member"} hint={isWalkIn ? "Enter the guest details for today's visit." : "Search for a registered member."} complete={completeCustomer}>
-                    {isWalkIn ? <div className={styles.fieldGrid}><label>Full name *<input id="full_name-input" className={`${styles.input} ${fieldErrors.full_name ? styles.inputError : ""}`} value={memberSearch} maxLength={80} onBlur={() => { const name = normalizeName(memberSearch); setMemberSearch(name); setFieldError("full_name", validateWalkInCustomer({ full_name: name, phone: guestPhone, email: guestEmail, notes: guestNotes, is_student: isStudent, student_id_checked: studentIdChecked }, { plan: activePlan }).errors.find((item) => item.field === "full_name")?.message); if (!fieldErrors.full_name) checkCustomer(); }} onChange={(event) => { const value = event.target.value.replace(/[^\p{L}\p{M} .'’-]/gu, "").replace(/\s+/g, " ").slice(0, 80); setMemberSearch(value); setCustomerCheck(null); setFieldError("full_name", ""); }} placeholder="Customer name" {...fieldProps("full_name")} />{fieldMessage("full_name")}</label><label>Mobile *<input id="phone-input" className={`${styles.input} ${fieldErrors.phone ? styles.inputError : ""}`} value={formatPhone(guestPhone)} maxLength={13} onBlur={checkCustomer} onChange={(event) => { const value = event.target.value.replace(/\D/g, "").slice(0, 11); setGuestPhone(value); setCustomerCheck(null); setFieldError("phone", ""); }} placeholder="09XXXXXXXXX" inputMode="tel" {...fieldProps("phone")} />{fieldMessage("phone")}</label><label>Email optional<input id="email-input" className={`${styles.input} ${fieldErrors.email ? styles.inputError : ""}`} value={guestEmail} onBlur={checkCustomer} onChange={(event) => { setGuestEmail(normalizeEmail(event.target.value)); setCustomerCheck(null); setFieldError("email", ""); }} placeholder="For the receipt" type="email" {...fieldProps("email")} />{fieldErrors.email?.startsWith("Did you mean") && <button type="button" className={styles.textButton} onClick={() => { const suggestion = validateWalkInCustomer({ full_name: memberSearch, phone: guestPhone, email: guestEmail, is_student: isStudent, student_id_checked: studentIdChecked }, { plan: activePlan }).errors.find((item) => item.field === "email")?.suggestion; if (suggestion) { setGuestEmail(suggestion); setFieldError("email", ""); } }}>{fieldErrors.email}</button>}{fieldErrors.email && !fieldErrors.email.startsWith("Did you mean") && fieldMessage("email")}</label><label>Notes<input id="notes-input" className={`${styles.input} ${fieldErrors.notes ? styles.inputError : ""}`} value={guestNotes} maxLength={200} onChange={(event) => { setGuestNotes(event.target.value); setFieldError("notes", ""); }} placeholder="Optional notes" {...fieldProps("notes")} /> <small className={styles.muted}>{guestNotes.length}/200</small>{fieldMessage("notes")}</label><label className={styles.switchLabel}><input type="checkbox" checked={isStudent} onChange={(event) => { setIsStudent(event.target.checked); setStudentIdChecked(false); setFieldError("student_id_checked", ""); }} /> Student rate</label>{isStudent && <label className={styles.switchLabel}><input id="student_id_checked-input" type="checkbox" checked={studentIdChecked} onChange={(event) => { setStudentIdChecked(event.target.checked); setFieldError("student_id_checked", ""); }} {...fieldProps("student_id_checked")} /> I checked a valid student ID</label>}<label className={styles.switchLabel}><input type="checkbox" checked={checkInNow} onChange={(event) => setCheckInNow(event.target.checked)} /> Check in now</label>{customerCheck?.returning && <p className={styles.infoLine}>Returning customer: {customerCheck.returning.visit_count || 0} previous visits.</p>}{customerCheck?.member_match && <p className={styles.infoLine}>This person has an active member plan. Use Member payment instead.</p>}</div> : <div className={styles.memberPicker}><div className={styles.searchWrap}><i className="fa-solid fa-magnifying-glass"></i><input className={styles.input} value={memberSearch} onChange={(event) => { setMemberSearch(event.target.value); setSelectedMemberId(""); }} placeholder="Search name, email, phone or member code" /></div>{matchingMembers.length > 0 && <div className={styles.memberResults}>{matchingMembers.map((member) => <button type="button" key={member.id} onClick={() => { setSelectedMemberId(member.id); setMemberSearch(member.full_name || member.email); }}>{member.full_name}<small>{member.member_details?.member_code || member.email} · {member.status_label || "No plan"}</small></button>)}</div>}{selectedMember && <div className={styles.selectedMember}><span className={styles.avatar}>{initials(selectedMember.full_name)}</span><span><strong>{selectedMember.full_name}</strong><small>{selectedMember.member_details?.member_code || "No member code"} · {selectedMember.membership?.membership_plans?.name || "No current plan"}{selectedMember.next_membership ? ` · Next: ${selectedMember.next_membership.membership_plans?.name || "Queued plan"}` : ""}</small></span><button type="button" onClick={() => { setSelectedMemberId(""); setMemberSearch(""); }}>Change</button></div>}{members.filter((member) => ["Expiring", "Expired"].includes(member.status_label)).slice(0, 4).length > 0 && !memberSearch && <div className={styles.quickPicks}><span>Needs renewal</span>{members.filter((member) => ["Expiring", "Expired"].includes(member.status_label)).slice(0, 4).map((member) => <button type="button" key={member.id} onClick={() => { setSelectedMemberId(member.id); setMemberSearch(member.full_name); }}>{member.full_name}</button>)}</div>}</div>}
+                <StepCard number="1" title="Customer" hint="Enter the guest details for today's visit." complete={completeCustomer}>
+                    {isWalkIn ? <div className={styles.fieldGrid}><label>Full name *<input id="full_name-input" className={`${styles.input} ${fieldErrors.full_name ? styles.inputError : ""}`} value={memberSearch} maxLength={80} onBlur={() => { const name = normalizeName(memberSearch); setMemberSearch(name); setFieldError("full_name", validateWalkInCustomer({ full_name: name, phone: guestPhone, email: guestEmail, notes: guestNotes, is_student: isStudent, student_id_checked: studentIdChecked }, { plan: activePlan }).errors.find((item) => item.field === "full_name")?.message); if (!fieldErrors.full_name) checkCustomer(); }} onChange={(event) => { const value = event.target.value.replace(/[^\p{L}\p{M} .'’-]/gu, "").replace(/\s+/g, " ").slice(0, 80); setMemberSearch(value); setCustomerCheck(null); setFieldError("full_name", ""); }} placeholder="Customer name" {...fieldProps("full_name")} />{fieldMessage("full_name")}</label><label>Mobile *<input id="phone-input" className={`${styles.input} ${fieldErrors.phone ? styles.inputError : ""}`} value={formatPhone(guestPhone)} maxLength={13} onBlur={checkCustomer} onChange={(event) => { const value = event.target.value.replace(/\D/g, "").slice(0, 11); setGuestPhone(value); setCustomerCheck(null); setFieldError("phone", ""); }} placeholder="09XXXXXXXXX" inputMode="tel" {...fieldProps("phone")} />{fieldMessage("phone")}</label><label>Email optional<input id="email-input" className={`${styles.input} ${fieldErrors.email ? styles.inputError : ""}`} value={guestEmail} onBlur={checkCustomer} onChange={(event) => { setGuestEmail(normalizeEmail(event.target.value)); setCustomerCheck(null); setFieldError("email", ""); }} placeholder="For the receipt" type="email" {...fieldProps("email")} />{fieldErrors.email?.startsWith("Did you mean") && <button type="button" className={styles.textButton} onClick={() => { const suggestion = validateWalkInCustomer({ full_name: memberSearch, phone: guestPhone, email: guestEmail, is_student: isStudent, student_id_checked: studentIdChecked }, { plan: activePlan }).errors.find((item) => item.field === "email")?.suggestion; if (suggestion) { setGuestEmail(suggestion); setFieldError("email", ""); } }}>{fieldErrors.email}</button>}{fieldErrors.email && !fieldErrors.email.startsWith("Did you mean") && fieldMessage("email")}</label><label>Notes<input id="notes-input" className={`${styles.input} ${fieldErrors.notes ? styles.inputError : ""}`} value={guestNotes} maxLength={200} onChange={(event) => { setGuestNotes(event.target.value); setFieldError("notes", ""); }} placeholder="Optional notes" {...fieldProps("notes")} /> <small className={styles.muted}>{guestNotes.length}/200</small>{fieldMessage("notes")}</label><label className={styles.switchLabel}><input type="checkbox" checked={isStudent} onChange={(event) => { setIsStudent(event.target.checked); setStudentIdChecked(false); setFieldError("student_id_checked", ""); }} /> Student rate</label>{isStudent && <label className={styles.switchLabel}><input id="student_id_checked-input" type="checkbox" checked={studentIdChecked} onChange={(event) => { setStudentIdChecked(event.target.checked); setFieldError("student_id_checked", ""); }} {...fieldProps("student_id_checked")} /> I checked a valid student ID</label>}<label className={styles.switchLabel}><input type="checkbox" checked={checkInNow} onChange={(event) => setCheckInNow(event.target.checked)} /> Check in now</label>{customerCheck?.returning && <p className={styles.infoLine}>Returning customer: {customerCheck.returning.visit_count || 0} previous visits.</p>}{customerCheck?.member_match && <p className={styles.infoLine}>This person has an active or queued member plan. Manage their plan in the Membership module.</p>}</div> : <div className={styles.memberPicker}><div className={styles.searchWrap}><i className="fa-solid fa-magnifying-glass"></i><input className={styles.input} value={memberSearch} onChange={(event) => { setMemberSearch(event.target.value); setSelectedMemberId(""); }} placeholder="Search name, email, phone or member code" /></div>{matchingMembers.length > 0 && <div className={styles.memberResults}>{matchingMembers.map((member) => <button type="button" key={member.id} onClick={() => { setSelectedMemberId(member.id); setMemberSearch(member.full_name || member.email); }}>{member.full_name}<small>{member.member_details?.member_code || member.email} · {member.status_label || "No plan"}</small></button>)}</div>}{selectedMember && <div className={styles.selectedMember}><span className={styles.avatar}>{initials(selectedMember.full_name)}</span><span><strong>{selectedMember.full_name}</strong><small>{selectedMember.member_details?.member_code || "No member code"} · {selectedMember.membership?.membership_plans?.name || "No current plan"}{selectedMember.next_membership ? ` · Next: ${selectedMember.next_membership.membership_plans?.name || "Queued plan"}` : ""}</small></span><button type="button" onClick={() => { setSelectedMemberId(""); setMemberSearch(""); }}>Change</button></div>}{members.filter((member) => ["Expiring", "Expired"].includes(member.status_label)).slice(0, 4).length > 0 && !memberSearch && <div className={styles.quickPicks}><span>Needs renewal</span>{members.filter((member) => ["Expiring", "Expired"].includes(member.status_label)).slice(0, 4).map((member) => <button type="button" key={member.id} onClick={() => { setSelectedMemberId(member.id); setMemberSearch(member.full_name); }}>{member.full_name}</button>)}</div>}</div>}
                 </StepCard>
                 <StepCard number={isWalkIn ? "2" : "2"} title="Plan" hint={isWalkIn ? "A day pass is valid today until 11:59 PM." : "Choose the plan to add to this member."} complete={Boolean(activePlan)}>
                     <div className={styles.planList}>{Object.entries(plans).filter(([code]) => isWalkIn ? code === "session" : code !== "session").map(([code, plan]) => <PlanCard key={code} plan={plan} selected={selectedPlan === code || (isWalkIn && code === "session")} student={isStudent} onSelect={() => { setSelectedPlan(code); setPromoResult(null); setPromoError(""); }} />)}</div><label>Promo code optional<div className={styles.promoControls}><input className={styles.input} value={promoCode} onChange={(event) => { setPromoCode(event.target.value.toUpperCase()); setPromoResult(null); setPromoError(""); }} placeholder="Enter code" /><button type="button" className={styles.validatePromoButton} onClick={validatePromo} disabled={promoLoading || !promoCode.trim() || !activePlan}>{promoLoading ? "Checking..." : "Validate"}</button></div>{promoError && <small className={styles.fieldError}>{promoError}</small>}{promoMatches && <small className={styles.promoSuccess}>Promo applied: {money(promoResult.discount)} off</small>}</label>
@@ -470,7 +458,7 @@ export default function ClerkPayments() {
                             ? <InlineError error={coachesError} onRetry={loadCoaches} />
                             : <label>Coach optional<select className={styles.select} value={coachId} onChange={(event) => { setCoachId(event.target.value); setPromoResult(null); }}>
                                 <option value="">No coach</option>
-                                {coaches.map((coach) => <option key={coach.id} value={coach.id}>{coach.display_name} · {money(coach.addon_amount)}</option>)}
+                                {coaches.map((coach) => <option key={coach.id} value={coach.id}>{coach.display_name} · {money(coachRateForMode(coach))}</option>)}
                             </select>{coaches.length === 0 && <small className={styles.muted}>No active coaches yet. You can continue without an add-on.</small>}</label>
                         : <p className={styles.muted}>No coach selected. You can continue without an add-on.</p>}
                 </StepCard>

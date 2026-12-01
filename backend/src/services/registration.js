@@ -147,7 +147,7 @@ const cleanupAuthUser = async (id) => {
   if (result.error) console.error(`Could not compensate registration auth user ${id}: ${result.error.message}`);
 };
 
-export const completeRegistration = async ({ form, plan, coach, amount, grossAmount, discount, actorId, method, cashTendered, sendReceipt, providerPaymentId = null, coachAddonAmount = getCoachAddonAmount(coach) }) => {
+export const completeRegistration = async ({ form, plan, coach, amount, grossAmount, discount, promoId = null, actorId, method, cashTendered, sendReceipt, providerPaymentId = null, coachAddonAmount = getCoachAddonAmount(coach) }) => {
   const normalized = { ...form, email: normalizeEmail(form.email), phone: normalizePhone(form.phone), emergency_contact_phone: normalizePhone(form.emergency_contact_phone) };
   const { data: auth, error: authError } = await supabaseAdmin.auth.admin.createUser({
     email: normalized.email, password: normalized.password, email_confirm: true,
@@ -168,7 +168,7 @@ export const completeRegistration = async ({ form, plan, coach, amount, grossAmo
     if (detailError) throw detailError;
     const result = await createMembershipAndPayment({
       memberId, plan, coachId: coach?.id || null, coachAddonAmount,
-      amount, grossAmount, discount, method, actorId, cashTendered, sendReceipt,
+      amount, grossAmount, discount, promoId, method, actorId, cashTendered, sendReceipt,
       providerPaymentId,
     });
     if (sendReceipt) {
@@ -183,7 +183,11 @@ export const completeRegistration = async ({ form, plan, coach, amount, grossAmo
         console.error(`Welcome email could not be queued for member ${memberId}: ${emailError.message}`);
       }
     }
-    await notifyStaff({ type: 'registration', title: 'New member registered', message: `${normalized.full_name} registered for ${plan.name}.`, meta: { member_id: memberId } });
+    try {
+      await notifyStaff({ type: 'registration', title: 'New member registered', message: `${normalized.full_name} registered for ${plan.name}.`, meta: { member_id: memberId } });
+    } catch (notificationError) {
+      console.error(`Registration notification could not be created for member ${memberId}: ${notificationError.message}`);
+    }
     return { ...result, member: { id: memberId, full_name: normalized.full_name, email: normalized.email } };
   } catch (error) {
     await supabaseAdmin.from('payments').delete().eq('member_id', memberId);
@@ -344,15 +348,17 @@ export const finalizeIntent = async (intent, {
     if (conflict) throw Object.assign(new Error('A duplicate member was found after payment.'), { needsReview: true });
     const plan = await getPlan(form.plan_code);
     const coach = await getCoach(form.coach_id);
-    const pricing = Number(form.is_student && plan.student_price !== null ? plan.student_price : plan.price);
-    const coachAddonAmount = Number(intent.amount_total) - pricing;
-    if (!Number.isFinite(coachAddonAmount) || coachAddonAmount < 0) {
+    const grossAmount = Number(form.gross_amount ?? (form.is_student && plan.student_price !== null ? plan.student_price : plan.price));
+    const discount = Number(form.discount || 0);
+    const amount = grossAmount - discount;
+    const coachAddonAmount = Number(intent.amount_total) - amount;
+    if (!Number.isFinite(grossAmount) || grossAmount < 0 || !Number.isFinite(discount)
+      || discount < 0 || discount > grossAmount || !Number.isFinite(coachAddonAmount) || coachAddonAmount < 0) {
       throw Object.assign(new Error('The saved registration total no longer matches the membership price.'), { needsReview: true });
     }
     const result = await completeRegistration({
-      form, plan, coach, amount: pricing, coachAddonAmount,
-      grossAmount: Number(plan.price),
-      discount: 0, actorId: intent.created_by, method: 'qrph', sendReceipt: intent.send_receipt, providerPaymentId,
+      form, plan, coach, amount, coachAddonAmount, grossAmount, discount, promoId: form.promo_id || null,
+      actorId: intent.created_by, method: 'qrph', sendReceipt: intent.send_receipt, providerPaymentId,
     });
     const { data: paidIntent, error: paidError } = await supabaseAdmin.from('registration_intents').update({
       status: 'paid', form_encrypted: null, member_id: result.member.id, completed_at: new Date().toISOString(),

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { evaluateCheckinEligibility } from '../src/lib/checkinEligibility.js';
 
+const clerkRoutes = await readFile(new URL('../src/routes/clerk.js', import.meta.url), 'utf8');
+const lookupStart = clerkRoutes.indexOf("router.get('/clerk/members/lookup'");
+const lookupEnd = clerkRoutes.indexOf("router.get('/clerk/attendance/live'", lookupStart);
+const memberLookupRoute = clerkRoutes.slice(lookupStart, lookupEnd);
 const currentDate = '2026-12-01';
 const member = { role: 'member', status: 'active' };
 const activePlan = { id: 'm1', status: 'active', start_date: '2026-11-01', end_date: '2026-12-20' };
@@ -50,6 +55,10 @@ test('cancelled attendance does not block check-in', () => {
   assert.equal(evaluateCheckinEligibility({
     member, memberships: [activePlan], attendance: [{ status: 'cancelled' }], currentDate,
   }).eligible, true);
+});
+test('member lookup includes role required by eligibility checks', () => {
+  const roleSelections = memberLookupRoute.match(/\.select\('id, full_name, email, phone, phone_normalized, role, status, member_details\(member_code\)'\)/g) || [];
+  assert.equal(roleSelections.length, 2);
 });
 
 for (const [status, name, message] of results) console.log(`${status}  ${name}${message ? `\n      -> ${message}` : ''}`);

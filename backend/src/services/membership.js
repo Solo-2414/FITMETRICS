@@ -115,7 +115,11 @@ export const createMembershipAndPayment = async ({
   }
   if (status === 'paid') {
     await incrementPromo({ id: promoId });
-    await notifyStaff({ type: 'payment', title: 'Payment received', message: `A ${method} payment was recorded for ${plan.name}.`, meta: { member_id: memberId } });
+    try {
+      await notifyStaff({ type: 'payment', title: 'Payment received', message: `A ${method} payment was recorded for ${plan.name}.`, meta: { member_id: memberId } });
+    } catch (notificationError) {
+      console.error(`Payment notification could not be created for payment ${payment.id}: ${notificationError.message}`);
+    }
     try { if (payment.send_receipt !== false) await queueReceiptEmail({ memberId, plan, payment }); } catch (error) {
       console.error(`Receipt email could not be queued for payment ${payment.id}: ${error.message}`);
     }
