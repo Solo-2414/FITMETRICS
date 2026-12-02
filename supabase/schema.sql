@@ -329,26 +329,28 @@ begin
   end if;
 
   select exists (
-    select 1 from public.admin_face_enrollments where user_id = p_user_id
+    select 1
+    from public.admin_face_enrollments as enrollment
+    where enrollment.user_id = p_user_id
   ) into face_enrolled;
 
   if face_enrolled and p_device_hash ~ '^[a-f0-9]{64}$' then
-    update public.admin_trusted_devices
+    update public.admin_trusted_devices as trusted_device
     set last_used_at = p_now,
         expires_at = p_now + make_interval(days => p_trust_days)
-    where user_id = p_user_id
-      and device_hash = p_device_hash
-      and expires_at > p_now
-      and last_used_at < p_now - interval '1 hour'
-    returning admin_trusted_devices.expires_at into trusted_expiry;
+    where trusted_device.user_id = p_user_id
+      and trusted_device.device_hash = p_device_hash
+      and trusted_device.expires_at > p_now
+      and trusted_device.last_used_at < p_now - interval '1 hour'
+    returning trusted_device.expires_at into trusted_expiry;
 
     if not found then
-      select admin_trusted_devices.expires_at
+      select trusted_device.expires_at
       into trusted_expiry
-      from public.admin_trusted_devices
-      where user_id = p_user_id
-        and device_hash = p_device_hash
-        and expires_at > p_now;
+      from public.admin_trusted_devices as trusted_device
+      where trusted_device.user_id = p_user_id
+        and trusted_device.device_hash = p_device_hash
+        and trusted_device.expires_at > p_now;
     end if;
   end if;
 

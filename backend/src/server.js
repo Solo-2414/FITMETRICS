@@ -18,6 +18,7 @@ import { mapDatabaseError } from './lib/errorMapper.js';
 import { parseTrustProxyHops } from './lib/trustProxy.js';
 import publicCheckinRoutes from './routes/publicCheckin.js';
 import aiRoutes from './routes/ai.js';
+import { getIdAnalyzerConfigurationDiagnostics } from './services/adminFace/idAnalyzerClient.js';
 import adminFaceRoutes from './routes/adminFace.js';
 import adminDeviceRoutes from './routes/adminDevices.js';
 
@@ -81,11 +82,9 @@ app.use((err, _req, res, _next) => {
 
 app.listen(PORT, () => console.log(`FITMETRICS API running on http://localhost:${PORT}`));
 console.info('[admin-face] provider configuration', JSON.stringify({
-  IDANALYZER_API_KEY: Boolean(process.env.IDANALYZER_API_KEY?.trim()),
-  IDANALYZER_PROFILE: Boolean(process.env.IDANALYZER_PROFILE?.trim()),
+  id_analyzer: getIdAnalyzerConfigurationDiagnostics(),
   FACEPP_API_KEY: Boolean(process.env.FACEPP_API_KEY?.trim()),
   FACEPP_API_SECRET: Boolean(process.env.FACEPP_API_SECRET?.trim()),
   ADMIN_FACE_REQUIRE_ID_ON_ENROLL: process.env.ADMIN_FACE_REQUIRE_ID_ON_ENROLL === 'false' ? 'false' : 'true',
-  IDANALYZER_REGION: process.env.IDANALYZER_REGION || 'us',
 }));
 startEmailJobs();

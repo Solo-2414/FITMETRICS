@@ -2,6 +2,7 @@ import {
   safeAdminFaceOperation,
   safeAdminFaceProviderCode,
 } from './adminFaceProviderErrors.js';
+import { idAnalyzerHintsFromWarnings } from './idAnalyzerDiagnostics.js';
 
 const SAFE_WARNING_CODE = /^[A-Z_]{3,40}$/;
 const SAFE_RESPONSE_KEY = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
@@ -20,15 +21,6 @@ const SAFE_PROVIDER_ERROR_KINDS = new Set([
 ]);
 const SAFE_RESPONSE_OPERATIONS = new Set(['scan', 'liveness', 'face_verify']);
 const NESTED_RESPONSE_KEYS = ['face', 'faceMatch', 'scores', 'verification', 'data'];
-
-const HINT_BY_WARNING = new Map([
-  ['GLARE_DETECTED', 'glare'],
-  ['IMAGE_TOO_BLURRY', 'blurry'],
-  ['IMAGE_TOO_SMALL', 'too_small'],
-  ['INVALID_CAMERA_PERSPECTIVE', 'crop_or_angle'],
-  ['UNRECOGNIZED_DOCUMENT', 'unrecognized_document'],
-  ['DOCUMENT_FACE_NOT_FOUND', 'no_id_face'],
-]);
 
 export function sanitizeProviderDiagnostics({
   decision,
@@ -148,12 +140,9 @@ function sanitizeResponseKeys(value) {
 }
 
 export function idQualityHintKeys(warningCodes = [], noPortraitFaceFound = false) {
-  const hints = new Set();
+  const hints = new Set(idAnalyzerHintsFromWarnings(
+    (Array.isArray(warningCodes) ? warningCodes : []).map((code) => ({ code })),
+  ));
   if (noPortraitFaceFound) hints.add('no_id_face');
-  for (const code of Array.isArray(warningCodes) ? warningCodes : []) {
-    if (typeof code !== 'string') continue;
-    const hint = HINT_BY_WARNING.get(code.toUpperCase());
-    if (hint) hints.add(hint);
-  }
   return [...hints];
 }

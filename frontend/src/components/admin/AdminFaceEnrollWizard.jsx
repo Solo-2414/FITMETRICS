@@ -1,6 +1,11 @@
 import { useRef, useState } from "react";
 import { api, getFriendlyError } from "../../lib/api";
-import { faceQualityHintMessages, faceReasonMessage } from "../../lib/adminFaceReasons";
+import {
+    faceDebugMessages,
+    faceProviderFailureMessage,
+    faceQualityHintMessages,
+    faceReasonMessage,
+} from "../../lib/adminFaceReasons";
 import { useStepUp } from "../../context/StepUpContext";
 import { useToast } from "../ui/toast/useToast";
 import AdminFaceCapture from "./AdminFaceCapture";
@@ -15,8 +20,6 @@ export default function AdminFaceEnrollWizard({ config, mode = "enroll", onCompl
     const [idImage, setIdImage] = useState(null);
     const [selfieImage, setSelfieImage] = useState(null);
     const [submitting, setSubmitting] = useState(false);
-    const [qualityReason, setQualityReason] = useState("");
-    const [qualityHints, setQualityHints] = useState([]);
 
     const advance = () => {
         if (step === "consent" && consent) {
@@ -33,8 +36,6 @@ export default function AdminFaceEnrollWizard({ config, mode = "enroll", onCompl
         submitLock.current = true;
         setSubmitting(true);
         onSubmittingChange?.(true);
-        setQualityReason("");
-        setQualityHints([]);
         const body = new FormData();
         body.append("consent", "true");
         body.append("consent_version", config?.consent_version || "admin-face-consent-v3");
@@ -57,10 +58,11 @@ export default function AdminFaceEnrollWizard({ config, mode = "enroll", onCompl
             await onComplete?.(result);
         } catch (error) {
             setStep(config?.require_id ? "id" : "selfie");
-            const reason = error.reason_codes?.length ? faceReasonMessage(error.reason_codes) : getFriendlyError(error);
-            setQualityReason(reason);
-            setQualityHints(faceQualityHintMessages(error.hints));
-            toast.error(reason);
+            const reason = faceProviderFailureMessage(error.code)
+                || (error.reason_codes?.length ? faceReasonMessage(error.reason_codes) : getFriendlyError(error));
+            const debugMessages = faceDebugMessages(error.debug_diagnostics);
+            const hints = debugMessages.length ? debugMessages : faceQualityHintMessages(error.hints);
+            toast.error([reason, ...hints].join(" "));
         } finally {
             submitLock.current = false;
             setSubmitting(false);
@@ -98,20 +100,8 @@ export default function AdminFaceEnrollWizard({ config, mode = "enroll", onCompl
                         disabled={submitting}
                         onCapture={(file) => {
                             setIdImage(file);
-                            setQualityReason("");
-                            setQualityHints([]);
                         }}
                     />
-                    {qualityReason && step === "id" && (
-                        <div role="status" aria-live="polite">
-                            <p className={styles.cardDesc}>{qualityReason}</p>
-                            {qualityHints.length > 0 && (
-                                <ul className={styles.faceReview}>
-                                    {qualityHints.map((hint) => <li key={hint}>{hint}</li>)}
-                                </ul>
-                            )}
-                        </div>
-                    )}
                 </>
             )}
             {step === "selfie" && (

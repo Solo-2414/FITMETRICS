@@ -40,6 +40,16 @@ const auditDeviceAction = async (req, action, device) => {
   });
   if (error) throw error;
 };
+const logDeviceStatusFailure = (error) => {
+  const code = typeof error?.code === 'string' && /^[A-Z0-9]{5}$/.test(error.code)
+    ? error.code
+    : 'UNKNOWN';
+  console.error('[admin-device] status lookup failed', JSON.stringify({
+    route: '/api/admin/device/status',
+    operation: 'check_admin_device_trust',
+    database_code: code,
+  }));
+};
 
 router.use('/admin/device', requireAuth, requireRole('admin'), requireAal2, ipLimiter);
 router.use('/admin/devices', requireAuth, requireRole('admin'), requireAal2, ipLimiter);
@@ -56,6 +66,7 @@ router.get('/admin/device/status', async (req, res, next) => {
       enforced: process.env.ADMIN_DEVICE_VERIFICATION_ENFORCED !== 'false',
     });
   } catch (error) {
+    logDeviceStatusFailure(error);
     next(error);
   }
 });

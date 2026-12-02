@@ -5,11 +5,14 @@ import { useToast } from "../ui/toast/useToast";
 import InlineError from "../ui/InlineError";
 import styles from "./AdminMfaGate.module.css";
 import QRCode from "qrcode";
+import { getAdminMfaErrorMessage } from "../../lib/adminMfaErrors";
 
 function getGateErrorMessage(error) {
     if (/friendly name.*already exists/i.test(error?.message || "")) {
         return "An unfinished authenticator setup is already linked to your account. Choose “Restart setup” and we’ll create a fresh setup.";
     }
+    const mfaErrorMessage = getAdminMfaErrorMessage(error);
+    if (mfaErrorMessage) return mfaErrorMessage;
     return error?.message || "We couldn't check or set up your authenticator. Please try again.";
 }
 
@@ -139,8 +142,11 @@ export default function AdminMfaGate({ children }) {
             toast.success("Authenticator confirmed.");
             setStatus("allowed");
         } catch (err) {
-            setError(err.message || "The authenticator code could not be verified.");
-            toast.error(err);
+            const message = getAdminMfaErrorMessage(err, { verification: true })
+                || err.message
+                || "The authenticator code could not be verified.";
+            setError(message);
+            toast.error(message);
         } finally {
             setSubmitting(false);
         }

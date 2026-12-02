@@ -7,7 +7,19 @@ import { requireAuth, requireRole } from '../middleware/auth.js';
 import { requireFaceStepUp } from '../middleware/faceStepUp.js';
 import { FACE_IMAGE_MAX_FILE_BYTES, IdentityInputError } from '../lib/faceImageInput.js';
 import { latestGrant } from '../lib/adminFaceGrants.js';
-import { ADMIN_FACE_BUCKET, normalizeAdminFaceImage } from '../lib/adminFaceImages.js';
+import {
+  ADMIN_FACE_BUCKET,
+  normalizeAdminFaceImage,
+  normalizeAdminFaceImageWithDiagnostics,
+} from '../lib/adminFaceImages.js';
+import {
+  buildIdAnalyzerScanDiagnostics,
+  isIdAnalyzerDiagnosticsEnabled,
+} from '../lib/idAnalyzerDiagnostics.js';
+import {
+  firstIdAnalyzerValue,
+  normalizedNameFromIdAnalyzerScan,
+} from '../lib/adminFaceScanData.js';
 import { getAdminFaceRetentionDays } from '../lib/adminFaceRetention.js';
 import {
   evaluateEnrollment,
@@ -23,7 +35,10 @@ import {
 import { matchAdminName } from '../lib/adminNameMatch.js';
 import { idQualityHintKeys, safeProviderFailure, sanitizeProviderDiagnostics } from '../lib/adminFaceDiagnostics.js';
 import { evaluateIdPortraitFaces } from '../lib/adminFacePortrait.js';
-import { badImageReasonForOperation } from '../lib/adminFaceProviderErrors.js';
+import {
+  adminFaceProviderFailureResponse,
+  badImageReasonForOperation,
+} from '../lib/adminFaceProviderErrors.js';
 import { runAndDeleteIdAnalyzerTransaction } from '../lib/adminFaceTransactions.js';
 import { hashAdminStepUpCode, hashAdminStepUpIp, matchesAdminStepUpCode } from '../lib/adminFaceOtpCrypto.js';
 import { compareFaces, detectFace } from '../services/adminFace/faceppClient.js';
@@ -64,7 +79,7 @@ const ID_UNREADABLE_WARNINGS = new Set([
   'INVALID_CAMERA_PERSPECTIVE',
   'UNRECOGNIZED_DOCUMENT',
   'DOCUMENT_FACE_NOT_FOUND',
-  'MISSING_NAME',
+  'DOCUMENT_FACE_LANDMARK_ERR',
 ]);
 const consentText = (retentionDays, requireId) => `${requireId
   ? 'I agree to send my ID photo and selfie to ID Analyzer and Face++ for a one-time check.'
@@ -217,15 +232,18 @@ const removeReference = async (path) => {
 
 const fileAt = (req, field) => req.files?.[field]?.[0] || null;
 
-const normalizedNameFromScan = (scan) => {
-  const value = scan?.data?.fullName;
-  if (Array.isArray(value)) return typeof value[0]?.value === 'string' ? value[0].value : '';
-  return typeof value === 'string' ? value : '';
-};
+const withIdAnalyzerDebugDiagnostics = (payload, diagnostics) => (
+  isIdAnalyzerDiagnosticsEnabled() && diagnostics
+    ? { ...payload, debug_diagnostics: diagnostics }
+    : payload
+);
 
-const firstValue = (value) => {
-  if (Array.isArray(value)) return value.find((entry) => typeof entry?.value === 'string')?.value || '';
-  return typeof value === 'string' ? value : '';
+const imageDiagnosticsFromInputError = (error) => {
+  const image = error?.imageDiagnostics;
+  if (!image || typeof image !== 'object' || Array.isArray(image)) return null;
+  return image.purpose === 'document'
+    ? { document: image }
+    : { selfie: image };
 };
 
 const warningCodes = (response) => (Array.isArray(response?.warning) ? response.warning : [])
@@ -239,9 +257,9 @@ const livenessResult = (result) => {
 };
 
 const scanResult = (scan, profileName) => {
-  const name = normalizedNameFromScan(scan);
-  const documentNumber = firstValue(scan?.data?.documentNumber);
-  const documentType = firstValue(scan?.data?.documentType);
+  const name = normalizedNameFromIdAnalyzerScan(scan);
+  const documentNumber = firstIdAnalyzerValue(scan?.data?.documentNumber);
+  const documentType = firstIdAnalyzerValue(scan?.data?.documentType);
   const warnings = warningCodes(scan);
   const decision = typeof scan?.decision === 'string' ? scan.decision.toLowerCase() : '';
   const score = Number(scan?.scores?.faceCompare);
@@ -424,6 +442,8 @@ router.post('/admin/face-stepup/enroll', upload.fields([
   let previousPath = null;
   let attemptRecorded = false;
   let providerDiagnostics = null;
+  let scanDebugDiagnostics = null;
+  let imagePrecheckDiagnostics = null;
   try {
     if (!requireAal2(req, res)) return;
     if (!fieldsAreOnly(req.body, ['consent', 'consent_version'])) {
@@ -445,10 +465,18 @@ router.post('/admin/face-stepup/enroll', upload.fields([
     if (!selfieFile) throw new IdentityInputError('A selfie is required.');
     if (settings.requireId && !idFile) throw new IdentityInputError('A government ID photo is required.');
     if (!settings.requireId && idFile) throw new IdentityInputError('An ID photo is not needed for this enrollment.');
-    const [selfie, idImage] = await Promise.all([
-      normalizeAdminFaceImage(selfieFile),
-      idFile ? normalizeAdminFaceImage(idFile) : Promise.resolve(null),
+    const [selfieResult, idImageResult] = await Promise.all([
+      normalizeAdminFaceImageWithDiagnostics(selfieFile, 'selfie'),
+      idFile
+        ? normalizeAdminFaceImageWithDiagnostics(idFile, 'document')
+        : Promise.resolve(null),
     ]);
+    const selfie = selfieResult.buffer;
+    const idImage = idImageResult?.buffer || null;
+    imagePrecheckDiagnostics = {
+      selfie: selfieResult.diagnostics,
+      document: idImageResult?.diagnostics || null,
+    };
 
     const qualityOk = await detectedSelfieQuality(selfie);
     let idResult = null;
@@ -458,13 +486,25 @@ router.post('/admin/face-stepup/enroll', upload.fields([
     if (idImage) {
       const portraitCheck = await detectIdPortrait(idImage);
       if (!portraitCheck.accepted) {
+        scanDebugDiagnostics = buildIdAnalyzerScanDiagnostics({
+          imageDiagnostics: imagePrecheckDiagnostics,
+          localCheck: {
+            portraitCheckAccepted: false,
+            portraitFaceCount: portraitCheck.idFaceCount,
+          },
+        });
         providerDiagnostics = sanitizeProviderDiagnostics({
           noPortraitFaceFound: portraitCheck.noPortraitFaceFound,
           idFaceCount: portraitCheck.idFaceCount,
         });
         idResult = { readable: true, authentic: false, expired: false, livenessPassed: false, faceMatched: false, nameResult: 'unreadable' };
       } else {
-        scan = await runIdAnalyzerTransaction('scan', () => scanId(idImage, selfie));
+        scan = await runIdAnalyzerTransaction('scan', () => scanId(idImage, selfie, {
+          imageDiagnostics: imagePrecheckDiagnostics,
+          onDiagnostics: (diagnostics) => {
+            scanDebugDiagnostics = diagnostics;
+          },
+        }));
         providerDiagnostics = sanitizeProviderDiagnostics({
           response: scan,
           decision: scan?.decision,
@@ -497,14 +537,14 @@ router.post('/admin/face-stepup/enroll', upload.fields([
       if (providerDiagnostics) {
         console.warn('[admin-face] enrollment ID diagnostics', JSON.stringify(providerDiagnostics));
       }
-      return res.status(422).json(publicResult({
+      return res.status(422).json(withIdAnalyzerDebugDiagnostics(publicResult({
         verified: false,
         reasonCodes: result.reasonCodes,
         hints: idQualityHintKeys(
           providerDiagnostics?.warning_codes,
           providerDiagnostics?.no_portrait_face_found,
         ),
-      }));
+      }), scanDebugDiagnostics));
     }
 
     const referencePath = `${req.user.id}/${crypto.randomUUID()}.jpg`;
@@ -568,10 +608,23 @@ router.post('/admin/face-stepup/enroll', upload.fields([
       currentEnrollment ? 'admin_face_replaced' : 'admin_face_enrolled',
       req.user.id,
     );
-    res.status(201).json({ enrolled: true, grant: { expires_at: grant.expires_at, method: grant.method } });
+    res.status(201).json(withIdAnalyzerDebugDiagnostics({
+      enrolled: true,
+      grant: { expires_at: grant.expires_at, method: grant.method },
+    }, scanDebugDiagnostics));
   } catch (error) {
     if (uploadedPath) await removeReference(uploadedPath);
+    if (error instanceof IdentityInputError) {
+      const inputDiagnostics = imageDiagnosticsFromInputError(error);
+      const debugDiagnostics = inputDiagnostics
+        ? buildIdAnalyzerScanDiagnostics({ imageDiagnostics: inputDiagnostics })
+        : null;
+      return res.status(error.statusCode).json(withIdAnalyzerDebugDiagnostics({
+        error: error.message,
+      }, debugDiagnostics));
+    }
     if (!attemptRecorded) {
+      if (error?.debugDiagnostics) scanDebugDiagnostics = error.debugDiagnostics;
       const providerError = errorIsProviderUnavailable(error)
         ? logProviderFailure('enrollment', error)
         : null;
@@ -594,13 +647,20 @@ router.post('/admin/face-stepup/enroll', upload.fields([
       );
       await audit(req.user.id, 'admin_face_enroll_failed', req.user.id, reasonCodes, providerDiagnostics);
       if (providerUnavailable) {
-        return res.status(503).json(publicResult({ verified: false, reasonCodes }));
+        const failure = adminFaceProviderFailureResponse(providerError);
+        return res.status(failure.status).json(withIdAnalyzerDebugDiagnostics({
+          ...publicResult({ verified: false, reasonCodes }),
+          code: failure.code,
+          error: failure.error,
+        }, scanDebugDiagnostics));
       }
       if (badImage) {
-        return res.status(422).json(publicResult({ verified: false, reasonCodes }));
+        return res.status(422).json(withIdAnalyzerDebugDiagnostics(
+          publicResult({ verified: false, reasonCodes }),
+          scanDebugDiagnostics,
+        ));
       }
     }
-    if (error instanceof IdentityInputError) return res.status(error.statusCode).json({ error: error.message });
     next(error);
   }
 });
@@ -743,7 +803,12 @@ router.post('/admin/face-stepup/verify', upload.fields([
       if (badImage) {
         return res.status(422).json(publicResult({ verified: false, reasonCodes }));
       }
-      return res.status(503).json(publicResult({ verified: false, reasonCodes: ['provider_unavailable'] }));
+      const failure = adminFaceProviderFailureResponse(providerError);
+      return res.status(failure.status).json({
+        ...publicResult({ verified: false, reasonCodes: ['provider_unavailable'] }),
+        code: failure.code,
+        error: failure.error,
+      });
     }
     next(error);
   }
