@@ -19,6 +19,7 @@
     "test:mailer": "node scripts/test-mailer.mjs",
     "test:maintenance": "node scripts/test-maintenance.mjs",
     "test:quick-checkin": "node scripts/test-quick-checkin.mjs",
+    "test:public-checkin": "node scripts/test-public-checkin.mjs",
     "test:coach-pricing": "node scripts/test-coach-pricing.mjs",
     "test:saved-checkin-qr": "node scripts/test-saved-checkin-qr.mjs",
     "preview:reports": "node scripts/preview-reports.mjs"
