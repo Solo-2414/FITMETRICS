@@ -145,6 +145,7 @@ export function getFriendlyError(error) {
     if (typeof error === "string") return error;
     const status = error?.status;
     if (error?.code === "STEPUP_CANCELLED") return "Please confirm your identity to continue.";
+    if (error?.code === "MEMBERSHIP_EXPIRED") return error.message;
     if (!status || error?.name === "TypeError" || error?.message === "Failed to fetch") {
         return "Can't reach the server. Check your connection and try again.";
     }
@@ -175,7 +176,10 @@ export function getFriendlyError(error) {
     return error.message || "Something went wrong. Please try again.";
 }
 
-export async function api(path, { method = "GET", body, signal } = {}) {
+export async function api(
+    path,
+    { method = "GET", body, signal, suppressSystemError = false } = {},
+) {
     const isFormData = body instanceof FormData;
     const send = async () => {
         const { data: { session } } = await supabase.auth.getSession();
@@ -195,7 +199,7 @@ export async function api(path, { method = "GET", body, signal } = {}) {
         res = await requestWithStepUp(path, () => sendWithSessionRefresh(send));
     } catch (error) {
         if (error?.code === "STEPUP_CANCELLED" || error?.name === "AbortError") throw error;
-        if (!path.startsWith(STEPUP_ENDPOINT_PREFIX)) {
+        if (!path.startsWith(STEPUP_ENDPOINT_PREFIX) && !suppressSystemError) {
             window.dispatchEvent(new CustomEvent("fitmetrics:system-error", {
                 detail: { message: "Can't reach the server. Check your connection and try again." },
             }));

@@ -1313,3 +1313,13 @@ a.hover-primary:hover {
 .req-list li.req-met {
     color: var(--green-color);
 }
+
+.login-auth-error {
+    margin-bottom: 1rem;
+    padding: 10px 12px;
+    border: 1px solid rgba(239, 68, 68, 0.4);
+    border-radius: 6px;
+    background-color: rgba(239, 68, 68, 0.08);
+    color: #f87171;
+    font-size: 0.85rem;
+}

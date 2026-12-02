@@ -58,17 +58,28 @@ const memberDisplayStatus = (profile, memberships, currentDate) => {
 };
 
 // GET /api/me  -> the logged-in user's profile
-router.get('/me', requireAuth, async (req, res) => {
-  const { data, error } = await supabaseAdmin
-    .from('profiles')
-    .select('*')
-    .eq('id', req.user.id)
-    .single();
-  if (error) return res.status(500).json({ error: error.message });
-  res.json(data);
+router.get('/me', requireAuth, async (req, res, next) => {
+  try {
+    const [profileResult, detailsResult] = await Promise.all([
+      supabaseAdmin.from('profiles').select('*').eq('id', req.user.id).single(),
+      supabaseAdmin.from('member_details')
+        .select('emergency_contact_relationship, health_notes')
+        .eq('member_id', req.user.id)
+        .maybeSingle(),
+    ]);
+    const failure = [profileResult, detailsResult].find((result) => result.error);
+    if (failure) return next(failure.error);
+    res.json({
+      ...profileResult.data,
+      emergency_contact_relationship: detailsResult.data?.emergency_contact_relationship || '',
+      health_notes: detailsResult.data?.health_notes || '',
+    });
+  } catch (error) {
+    next(error);
+  }
 });
 
-router.patch('/me', requireAuth, async (req, res) => {
+router.patch('/me', requireAuth, async (req, res, next) => {
   const allowed = [
     'full_name',
     'phone',
@@ -77,22 +88,50 @@ router.patch('/me', requireAuth, async (req, res) => {
     'emergency_contact_phone',
     'avatar_url',
   ];
+  const detailsAllowed = ['emergency_contact_relationship', 'health_notes'];
+  const hasDetailsUpdates = detailsAllowed.some((key) => Object.hasOwn(req.body || {}, key));
+  if (hasDetailsUpdates && req.profile.role !== 'member') {
+    return res.status(403).json({ error: 'Only members can update their emergency relationship and health notes.' });
+  }
+  const detailsUpdates = {};
+  for (const [key, maxLength] of [['emergency_contact_relationship', 80], ['health_notes', 2000]]) {
+    if (!Object.hasOwn(req.body || {}, key)) continue;
+    const value = req.body[key];
+    if (value !== null && typeof value !== 'string') {
+      return res.status(400).json({ error: `${key} must be text.` });
+    }
+    if (typeof value === 'string' && value.length > maxLength) {
+      return res.status(400).json({ error: `${key} must be ${maxLength} characters or fewer.` });
+    }
+    detailsUpdates[key] = typeof value === 'string' && value.trim() ? value.trim() : null;
+  }
   const updates = Object.fromEntries(
     allowed
       .filter((key) => Object.prototype.hasOwnProperty.call(req.body || {}, key))
       .map((key) => [key, req.body[key]]),
   );
-  if (!Object.keys(updates).length) {
+  if (!Object.keys(updates).length && !Object.keys(detailsUpdates).length) {
     return res.status(400).json({ error: 'Nothing to update.' });
   }
-  const { data, error } = await supabaseAdmin
-    .from('profiles')
-    .update(updates)
-    .eq('id', req.user.id)
-    .select('*')
-    .single();
-  if (error) return res.status(400).json({ error: error.message });
-  res.json(data);
+  try {
+    if (Object.keys(detailsUpdates).length) {
+      const { data: memberDetails, error: detailsError } = await supabaseAdmin
+        .from('member_details')
+        .update(detailsUpdates)
+        .eq('member_id', req.user.id)
+        .select('member_id')
+        .maybeSingle();
+      if (detailsError) return next(detailsError);
+      if (!memberDetails) return res.status(404).json({ error: 'Member details were not found.' });
+    }
+    const profileResult = Object.keys(updates).length
+      ? await supabaseAdmin.from('profiles').update(updates).eq('id', req.user.id).select('*').single()
+      : await supabaseAdmin.from('profiles').select('*').eq('id', req.user.id).single();
+    if (profileResult.error) return next(profileResult.error);
+    res.json({ ...profileResult.data, ...detailsUpdates });
+  } catch (error) {
+    next(error);
+  }
 });
 
 router.post('/me/avatar', requireAuth, avatarUpload.single('avatar'), async (req, res, next) => {

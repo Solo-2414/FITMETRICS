@@ -4,6 +4,7 @@ import { createTransientAuthClient, supabaseAdmin, supabaseAuth } from '../confi
 import { PasswordResetError, createPasswordResetService } from '../services/passwordReset.js';
 import { enqueueEmail } from '../services/emailQueue.js';
 import { getGymSettings, maintenanceStatus } from '../services/maintenance.js';
+import { isMembershipExpired, MEMBERSHIP_EXPIRED_MESSAGE } from '../services/membershipState.js';
 
 const router = Router();
 const identifierOk = (value) => typeof value === 'string' && value.trim().length >= 3 && value.trim().length <= 254;
@@ -251,7 +252,10 @@ router.post('/login', loginLimiter, async (req, res, next) => {
 
     const { data, error } = await supabaseAuth.auth.signInWithPassword({ email, password });
     if (error || !data?.session || !data?.user) {
-      return res.status(401).json({ error: 'Incorrect username/email or password.' });
+      return res.status(401).json({
+        error: 'Incorrect username/email or password.',
+        code: 'INVALID_CREDENTIALS',
+      });
     }
 
     const { data: profile, error: profileError } = await supabaseAdmin
@@ -261,11 +265,24 @@ router.post('/login', loginLimiter, async (req, res, next) => {
       .single();
     if (profileError || !profile) {
       await supabaseAuth.auth.signOut();
-      return res.status(401).json({ error: 'Incorrect username/email or password.' });
+      return res.status(401).json({
+        error: 'Incorrect username/email or password.',
+        code: 'INVALID_CREDENTIALS',
+      });
     }
     if (profile.status !== 'active') {
       await supabaseAuth.auth.signOut();
       return res.status(403).json({ error: `This account is ${profile.status}. Please contact the gym.` });
+    }
+
+    if (profile.role === 'member') {
+      if (await isMembershipExpired(profile.id)) {
+        await supabaseAuth.auth.signOut();
+        return res.status(403).json({
+          error: MEMBERSHIP_EXPIRED_MESSAGE,
+          code: 'MEMBERSHIP_EXPIRED',
+        });
+      }
     }
 
     const status = profile.role === 'member' ? maintenanceStatus(await getGymSettings()) : null;

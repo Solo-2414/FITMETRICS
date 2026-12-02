@@ -63,6 +63,7 @@ export function AuthProvider({ children }) {
             const result = await api("/auth/login", {
                 method: "POST",
                 body: { identifier: identifier.trim(), password },
+                suppressSystemError: true,
             });
             const { data, error } = await supabase.auth.setSession(result.session);
             if (error) {
@@ -75,7 +76,12 @@ export function AuthProvider({ children }) {
             return { profile: result.profile };
         } catch (error) {
             if (error.maintenance) await supabase.auth.signOut();
-            return { error: getFriendlyError(error) };
+            return {
+                error: error.code === "MEMBERSHIP_EXPIRED"
+                    ? error.message
+                    : getFriendlyError(error),
+                code: error.code,
+            };
         }
     };
 
