@@ -6,6 +6,58 @@ import { SkeletonMemberProfile } from "../../components/ui/Skeleton";
 import InlineError from "../../components/ui/InlineError";
 import { useToast } from "../../components/ui/toast/useToast";
 
+const profileNamePattern = /^[\p{L}\p{M}][\p{L}\p{M} .'-]*$/u;
+
+const validateMemberProfile = (values) => {
+    const errors = {};
+    const firstName = String(values.first_name || "").trim();
+    const lastName = String(values.last_name || "").trim();
+    const phone = String(values.phone || "").trim();
+    const contactName = String(values.emergency_contact_name || "").trim();
+    const relationship = String(values.emergency_contact_relationship || "").trim();
+    const contactPhone = String(values.emergency_contact_phone || "").trim();
+    const healthNotes = String(values.health_notes || "");
+
+    if (!firstName) errors.first_name = "Enter your first name.";
+    else if (firstName.length > 80 || !profileNamePattern.test(firstName)) {
+        errors.first_name = "Use up to 80 letters, spaces, apostrophes, periods, or hyphens.";
+    }
+
+    if (!lastName) errors.last_name = "Enter your last name.";
+    else if (lastName.length > 80 || !profileNamePattern.test(lastName)) {
+        errors.last_name = "Use up to 80 letters, spaces, apostrophes, periods, or hyphens.";
+    }
+
+    if (`${firstName} ${lastName}`.length > 120) {
+        errors.last_name = "First and last names must total 120 characters or fewer.";
+    }
+    if (!["Male", "Female", "Other"].includes(values.gender)) {
+        errors.gender = "Choose a gender.";
+    }
+    if (!/^09\d{9}$/.test(phone)) {
+        errors.phone = "Enter an 11-digit Philippine mobile number starting with 09.";
+    }
+    const hasEmergencyContact = Boolean(contactName || relationship || contactPhone);
+    if (hasEmergencyContact && !contactName) {
+        errors.emergency_contact_name = "Enter a name when providing emergency contact details.";
+    } else if (contactName && (contactName.length > 80 || !profileNamePattern.test(contactName))) {
+        errors.emergency_contact_name = "Use up to 80 letters, spaces, apostrophes, periods, or hyphens.";
+    }
+    if (relationship.length > 80) {
+        errors.emergency_contact_relationship = "Relationship must be 80 characters or fewer.";
+    }
+    if (hasEmergencyContact && !contactPhone) {
+        errors.emergency_contact_phone = "Enter a phone number when providing emergency contact details.";
+    } else if (contactPhone && !/^09\d{9}$/.test(contactPhone)) {
+        errors.emergency_contact_phone = "Enter an 11-digit Philippine mobile number starting with 09.";
+    }
+    if (healthNotes.length > 1000) {
+        errors.health_notes = "Notes must be 1,000 characters or fewer.";
+    }
+
+    return errors;
+};
+
 export default function MemberProfile() {
     const toast = useToast();
     const fileInputRef = useRef(null);
@@ -16,6 +68,7 @@ export default function MemberProfile() {
     const [profile, setProfile] = useState(null);
     const [error, setError] = useState("");
     const [isSaving, setIsSaving] = useState(false);
+    const [fieldErrors, setFieldErrors] = useState({});
 
     // Staged photo states (only persisted when "Save Profile Changes" is clicked)
     const [stagedPhotoFile, setStagedPhotoFile] = useState(null);
@@ -113,6 +166,7 @@ export default function MemberProfile() {
     // Revert unsaved form inputs and staged photo changes
     const handleCancel = () => {
         formRef.current?.reset();
+        setFieldErrors({});
         if (stagedPhotoPreview && stagedPhotoPreview.startsWith("blob:")) {
             URL.revokeObjectURL(stagedPhotoPreview);
         }
@@ -133,24 +187,26 @@ export default function MemberProfile() {
 
     const save = async (event) => {
         event.preventDefault();
-        setIsSaving(true);
-
         const formEntries = Object.fromEntries(
             new FormData(event.currentTarget).entries(),
         );
+        const validationErrors = validateMemberProfile(formEntries);
+        setFieldErrors(validationErrors);
+        if (Object.keys(validationErrors).length) {
+            formRef.current?.elements.namedItem(Object.keys(validationErrors)[0])?.focus();
+            return;
+        }
+
+        setIsSaving(true);
 
         try {
             const payload = {
-                full_name: `${formEntries.first_name || ""} ${
-                    formEntries.last_name || ""
-                }`.trim(),
-                email: formEntries.email,
-                phone: formEntries.phone,
+                full_name: `${formEntries.first_name} ${formEntries.last_name}`.trim(),
+                phone: String(formEntries.phone).trim(),
                 gender: formEntries.gender,
-                emergency_contact_name: formEntries.emergency_contact_name,
-                emergency_contact_relationship:
-                    formEntries.emergency_contact_relationship,
-                emergency_contact_phone: formEntries.emergency_contact_phone,
+                emergency_contact_name: String(formEntries.emergency_contact_name).trim(),
+                emergency_contact_relationship: String(formEntries.emergency_contact_relationship || "").trim(),
+                emergency_contact_phone: String(formEntries.emergency_contact_phone).trim(),
                 health_notes: formEntries.health_notes,
             };
 
@@ -158,11 +214,8 @@ export default function MemberProfile() {
             if (stagedPhotoFile) {
                 const base64Photo = await fileToDataUrl(stagedPhotoFile);
                 payload.avatar_url = base64Photo;
-                payload.profile_photo = base64Photo;
             } else if (isPhotoMarkedDeleted) {
                 payload.avatar_url = null;
-                payload.profile_photo = null;
-                payload.remove_avatar = true;
             }
 
             const result = await api("/me", {
@@ -197,6 +250,7 @@ export default function MemberProfile() {
             setStagedPhotoFile(null);
             setStagedPhotoPreview(null);
             setIsPhotoMarkedDeleted(false);
+            setFieldErrors({});
             if (fileInputRef.current) fileInputRef.current.value = "";
 
             const successMsg = "Profile changes have been successfully saved!";
@@ -208,6 +262,14 @@ export default function MemberProfile() {
             setIsSaving(false);
         }
     };
+    const clearFieldError = (field) => {
+        setFieldErrors((current) => ({ ...current, [field]: "" }));
+    };
+    const fieldError = (field) => fieldErrors[field] && (
+        <small id={`${field}-error`} className={styles.fieldError}>
+            {fieldErrors[field]}
+        </small>
+    );
 
     useEffect(() => {
         // Existing fetch
@@ -338,6 +400,7 @@ export default function MemberProfile() {
                     <form
                         ref={formRef}
                         onSubmit={save}
+                        noValidate
                         key={profile?.updated_at || "profile-loading"}
                     >
                         <div className="row g-4 mb-4">
@@ -364,13 +427,19 @@ export default function MemberProfile() {
 
                                     <div className="row g-3">
                                         <div className="col-12 col-md-6">
-                                            <label className={styles.formLabel}>
+                                            <label className={styles.formLabel} htmlFor="first-name-input">
                                                 First Name
                                             </label>
                                             <input
+                                                id="first-name-input"
                                                 type="text"
                                                 className={styles.formInput}
                                                 name="first_name"
+                                                required
+                                                maxLength={80}
+                                                aria-invalid={Boolean(fieldErrors.first_name)}
+                                                aria-describedby={fieldErrors.first_name ? "first_name-error" : undefined}
+                                                onChange={() => clearFieldError("first_name")}
                                                 defaultValue={
                                                     profile?.full_name
                                                         ?.split(" ")
@@ -378,51 +447,71 @@ export default function MemberProfile() {
                                                         .join(" ") || ""
                                                 }
                                             />
+                                            {fieldError("first_name")}
                                         </div>
                                         <div className="col-12 col-md-6">
-                                            <label className={styles.formLabel}>
+                                            <label className={styles.formLabel} htmlFor="last-name-input">
                                                 Last Name
                                             </label>
                                             <input
+                                                id="last-name-input"
                                                 type="text"
                                                 className={styles.formInput}
                                                 name="last_name"
+                                                required
+                                                maxLength={80}
+                                                aria-invalid={Boolean(fieldErrors.last_name)}
+                                                aria-describedby={fieldErrors.last_name ? "last_name-error" : undefined}
+                                                onChange={() => clearFieldError("last_name")}
                                                 defaultValue={
                                                     profile?.full_name
                                                         ?.split(" ")
                                                         .slice(-1)[0] || ""
                                                 }
                                             />
+                                            {fieldError("last_name")}
                                         </div>
                                         <div className="col-12 col-md-6">
-                                            <label className={styles.formLabel}>
+                                            <label className={styles.formLabel} htmlFor="email-input">
                                                 Email Address
                                             </label>
                                             <div className={styles.inputGroup}>
                                                 <i className="fa-regular fa-envelope"></i>
                                                 <input
+                                                    id="email-input"
                                                     type="email"
                                                     name="email"
                                                     className={
                                                         styles.formInputGroup
                                                     }
+                                                    readOnly
+                                                    maxLength={254}
                                                     defaultValue={
                                                         profile?.email || ""
                                                     }
                                                 />
                                             </div>
+                                            {fieldError("email")}
                                         </div>
                                         <div className="col-12 col-md-6">
-                                            <label className={styles.formLabel}>
+                                            <label className={styles.formLabel} htmlFor="gender-input">
                                                 Gender
                                             </label>
                                             <select
+                                                id="gender-input"
                                                 className={styles.formSelect}
                                                 name="gender"
+                                                required
+                                                aria-invalid={Boolean(fieldErrors.gender)}
+                                                aria-describedby={fieldErrors.gender ? "gender-error" : undefined}
+                                                onChange={() => clearFieldError("gender")}
                                                 defaultValue={
                                                     profile?.gender || ""
                                                 }
                                             >
+                                                <option value="" disabled>
+                                                    Select gender
+                                                </option>
                                                 <option value="Male">
                                                     Male
                                                 </option>
@@ -433,24 +522,36 @@ export default function MemberProfile() {
                                                     Other
                                                 </option>
                                             </select>
+                                            {fieldError("gender")}
                                         </div>
                                         <div className="col-12 col-md-6">
-                                            <label className={styles.formLabel}>
+                                            <label className={styles.formLabel} htmlFor="phone-input">
                                                 Phone Number
                                             </label>
                                             <div className={styles.inputGroup}>
                                                 <i className="fa-solid fa-phone"></i>
                                                 <input
-                                                    type="text"
+                                                    id="phone-input"
+                                                    type="tel"
+                                                    inputMode="numeric"
+                                                    maxLength={11}
+                                                    required
                                                     className={
                                                         styles.formInputGroup
                                                     }
                                                     name="phone"
+                                                    aria-invalid={Boolean(fieldErrors.phone)}
+                                                    aria-describedby={fieldErrors.phone ? "phone-error" : undefined}
+                                                    onChange={(event) => {
+                                                        event.target.value = event.target.value.replace(/\D/g, "").slice(0, 11);
+                                                        clearFieldError("phone");
+                                                    }}
                                                     defaultValue={
                                                         profile?.phone || ""
                                                     }
                                                 />
                                             </div>
+                                            {fieldError("phone")}
                                         </div>
                                     </div>
                                 </div>
@@ -476,52 +577,74 @@ export default function MemberProfile() {
 
                                     <div className="row g-3">
                                         <div className="col-12 col-md-4">
-                                            <label className={styles.formLabel}>
+                                            <label className={styles.formLabel} htmlFor="emergency-contact-name-input">
                                                 Contact Person
                                             </label>
                                             <input
+                                                id="emergency-contact-name-input"
                                                 type="text"
                                                 className={styles.formInput}
                                                 name="emergency_contact_name"
+                                                maxLength={80}
+                                                aria-invalid={Boolean(fieldErrors.emergency_contact_name)}
+                                                aria-describedby={fieldErrors.emergency_contact_name ? "emergency_contact_name-error" : undefined}
+                                                onChange={() => clearFieldError("emergency_contact_name")}
                                                 defaultValue={
                                                     profile?.emergency_contact_name ||
                                                     ""
                                                 }
                                             />
+                                            {fieldError("emergency_contact_name")}
                                         </div>
                                         <div className="col-12 col-md-4">
-                                            <label className={styles.formLabel}>
+                                            <label className={styles.formLabel} htmlFor="emergency-contact-relationship-input">
                                                 Relationship
                                             </label>
                                             <input
+                                                id="emergency-contact-relationship-input"
                                                 type="text"
                                                 className={styles.formInput}
                                                 name="emergency_contact_relationship"
+                                                maxLength={80}
+                                                aria-invalid={Boolean(fieldErrors.emergency_contact_relationship)}
+                                                aria-describedby={fieldErrors.emergency_contact_relationship ? "emergency_contact_relationship-error" : undefined}
+                                                onChange={() => clearFieldError("emergency_contact_relationship")}
                                                 defaultValue={
                                                     profile?.emergency_contact_relationship ||
                                                     ""
                                                 }
                                                 placeholder="e.g., Mother, Brother, Spouse"
                                             />
+                                            {fieldError("emergency_contact_relationship")}
                                         </div>
                                         <div className="col-12 col-md-4">
-                                            <label className={styles.formLabel}>
+                                            <label className={styles.formLabel} htmlFor="emergency-contact-phone-input">
                                                 Emergency Phone Number
                                             </label>
                                             <div className={styles.inputGroup}>
                                                 <i className="fa-solid fa-phone"></i>
                                                 <input
-                                                    type="text"
+                                                    id="emergency-contact-phone-input"
+                                                    type="tel"
+                                                    inputMode="numeric"
+                                                    maxLength={11}
                                                     className={
                                                         styles.formInputGroup
                                                     }
                                                     name="emergency_contact_phone"
+                                                    aria-invalid={Boolean(fieldErrors.emergency_contact_phone)}
+                                                    aria-describedby={fieldErrors.emergency_contact_phone ? "emergency_contact_phone-error" : undefined}
+                                                    onChange={(event) => {
+                                                        event.target.value = event.target.value.replace(/\D/g, "").slice(0, 11);
+                                                        clearFieldError("emergency_contact_phone");
+                                                    }}
                                                     defaultValue={
                                                         profile?.emergency_contact_phone ||
                                                         ""
                                                     }
                                                 />
                                             </div>
+                                            {fieldError("emergency_contact_phone")}
                                         </div>
                                     </div>
                                 </div>
@@ -546,19 +669,25 @@ export default function MemberProfile() {
                                     </div>
 
                                     <div className="mt-3">
-                                        <label className={styles.formLabel}>
+                                        <label className={styles.formLabel} htmlFor="health-notes-input">
                                             Notes for Trainers & Floor
                                             Instructors
                                         </label>
                                         <textarea
+                                            id="health-notes-input"
                                             className={styles.formTextarea}
                                             name="health_notes"
                                             rows="4"
+                                            maxLength={1000}
+                                            aria-invalid={Boolean(fieldErrors.health_notes)}
+                                            aria-describedby={fieldErrors.health_notes ? "health_notes-error" : undefined}
+                                            onChange={() => clearFieldError("health_notes")}
                                             defaultValue={
                                                 profile?.health_notes || ""
                                             }
                                             placeholder="e.g., Mild knee sensitivity, prefer dumbbell squats over heavy barbell back squats. Working on endurance and general core conditioning."
                                         ></textarea>
+                                        {fieldError("health_notes")}
                                     </div>
 
                                     <div className="d-flex align-items-start gap-3 bg-primary bg-opacity-10 border border-primary border-opacity-25 rounded p-3 mt-4">

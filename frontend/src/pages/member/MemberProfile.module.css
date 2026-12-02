@@ -400,3 +400,19 @@
     height: 100%;
     object-fit: cover;
 }
+
+/* added for member profile field validation */
+.formInput[aria-invalid="true"],
+.formInputGroup[aria-invalid="true"],
+.formSelect[aria-invalid="true"],
+.formTextarea[aria-invalid="true"] {
+    border-color: #f87171;
+}
+
+.fieldError {
+    display: block;
+    color: #fca5a5;
+    font-size: 0.75rem;
+    line-height: 1.4;
+    margin-top: 6px;
+}

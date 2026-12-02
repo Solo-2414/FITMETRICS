@@ -20,10 +20,25 @@ export default function ClerkSettings() {
     const { preferences: preferenceState } = useClerkData();
     const { preferences, updatePreference, resetPreferences } = preferenceState;
     const fileInput = useRef(null);
+    const securityCardRef = useRef(null);
+    const [securityCardHeight, setSecurityCardHeight] = useState(0);
     useEffect(() => {
         api("/clerk/settings").catch((err) => toast.error(err.message)).finally(() => setLoading(false));
     }, [toast]);
     useEffect(() => { setPhone(profile?.phone || ""); }, [profile?.phone]);
+    useEffect(() => {
+        if (loading || !securityCardRef.current) return undefined;
+        const card = securityCardRef.current;
+        const measure = () => setSecurityCardHeight(Math.ceil(card.getBoundingClientRect().height));
+        measure();
+        if (typeof ResizeObserver === "undefined") {
+            window.addEventListener("resize", measure);
+            return () => window.removeEventListener("resize", measure);
+        }
+        const observer = new ResizeObserver(measure);
+        observer.observe(card);
+        return () => observer.disconnect();
+    }, [loading]);
     const names = (profile?.full_name || "").trim().split(/\s+/);
     const firstName = names.shift() || "";
     const lastName = names.join(" ");
@@ -163,7 +178,7 @@ export default function ClerkSettings() {
                             </div>
                         </div>
 
-                        <div className={`${styles.settingsCard} ${styles.equalHeightCard} ${styles.securityCard}`}>
+                        <div ref={securityCardRef} className={`${styles.settingsCard} ${styles.equalHeightCard} ${styles.securityCard}`}>
                             <div className={styles.cardHeader}>
                                 <div className="d-flex align-items-center gap-3">
                                     <div className={styles.iconBoxWarning}>
@@ -292,7 +307,7 @@ export default function ClerkSettings() {
                             </div>
                         </div>
 
-                        <div className={`${styles.settingsCard} ${styles.equalHeightCard} ${styles.terminalPreferencesCard}`}>
+                        <div className={`${styles.settingsCard} ${styles.equalHeightCard} ${styles.terminalPreferencesCard}`} style={securityCardHeight ? { height: `${securityCardHeight}px` } : undefined}>
                             <div className={styles.cardHeader}>
                                 <div className="d-flex align-items-center gap-3">
                                     <div className={styles.iconBoxSuccess}>
@@ -309,7 +324,7 @@ export default function ClerkSettings() {
                                 </div>
                             </div>
 
-                            <div className={styles.cardBody}>
+                            <div className={`${styles.cardBody} ${styles.terminalPreferencesBody}`}>
                                 <div className="d-flex justify-content-between align-items-center mb-4">
                                     <div>
                                         <span

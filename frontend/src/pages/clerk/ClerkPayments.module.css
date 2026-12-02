@@ -91,3 +91,25 @@
             flex: 1;
         }
     }
+
+/* added for distinct receipt actions */
+.rowActions .viewReceiptButton,
+.rowActions .resendReceiptButton {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 8px;
+    font-weight: 600;
+}
+
+.rowActions .viewReceiptButton {
+    color: var(--primary-color);
+    border-color: rgba(56, 189, 248, 0.45);
+    background: rgba(56, 189, 248, 0.06);
+}
+
+.rowActions .resendReceiptButton {
+    color: #6ee7b7;
+    border-color: rgba(16, 185, 129, 0.45);
+    background: rgba(16, 185, 129, 0.06);
+}

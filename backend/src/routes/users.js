@@ -60,6 +60,26 @@ const memberDisplayStatus = (profile, memberships, currentDate) => {
 // GET /api/me  -> the logged-in user's profile
 router.get('/me', requireAuth, async (req, res, next) => {
   try {
+<<<<<<< HEAD
+    const { data, error } = await supabaseAdmin
+      .from('profiles')
+      .select('*')
+      .eq('id', req.user.id)
+      .single();
+    if (error) return next(error);
+
+    if (data.role !== 'member') return res.json(data);
+    const details = await supabaseAdmin
+      .from('member_details')
+      .select('notes, emergency_contact_relationship')
+      .eq('member_id', req.user.id)
+      .maybeSingle();
+    if (details.error) return next(details.error);
+    res.json({
+      ...data,
+      emergency_contact_relationship: details.data?.emergency_contact_relationship || '',
+      health_notes: details.data?.notes || '',
+=======
     const [profileResult, detailsResult] = await Promise.all([
       supabaseAdmin.from('profiles').select('*').eq('id', req.user.id).single(),
       supabaseAdmin.from('member_details')
@@ -73,6 +93,7 @@ router.get('/me', requireAuth, async (req, res, next) => {
       ...profileResult.data,
       emergency_contact_relationship: detailsResult.data?.emergency_contact_relationship || '',
       health_notes: detailsResult.data?.health_notes || '',
+>>>>>>> origin/main-deployment
     });
   } catch (error) {
     next(error);
@@ -80,6 +101,194 @@ router.get('/me', requireAuth, async (req, res, next) => {
 });
 
 router.patch('/me', requireAuth, async (req, res, next) => {
+<<<<<<< HEAD
+  try {
+    const body = req.body;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return res.status(400).json({ error: 'Profile updates must be an object.' });
+    }
+
+    const allowed = new Set([
+      'full_name', 'email', 'phone', 'gender', 'emergency_contact_name',
+      'emergency_contact_relationship', 'emergency_contact_phone', 'health_notes',
+      'avatar_url', 'profile_photo', 'remove_avatar',
+    ]);
+    if (Object.keys(body).some((key) => !allowed.has(key))) {
+      return res.status(400).json({ error: 'The profile update contains unsupported fields.' });
+    }
+
+    const currentResult = await supabaseAdmin
+      .from('profiles')
+      .select('id, role, email, emergency_contact_name, emergency_contact_phone')
+      .eq('id', req.user.id)
+      .single();
+    if (currentResult.error) return next(currentResult.error);
+    const currentProfile = currentResult.data;
+    const profileUpdates = {};
+    const detailUpdates = {};
+    const has = (key) => Object.prototype.hasOwnProperty.call(body, key);
+    const cleanText = (value) => typeof value === 'string'
+      && !/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(value);
+    const normalizePhone = (value) => {
+      if (typeof value !== 'string') return null;
+      const trimmed = value.trim();
+      if (/^09\d{9}$/.test(trimmed)) return trimmed;
+      if (/^\+?639\d{9}$/.test(trimmed)) return `0${trimmed.replace(/^\+?63/, '')}`;
+      return null;
+    };
+
+    if (has('email')) {
+      if (!cleanText(body.email) || body.email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email.trim())) {
+        return res.status(422).json({ error: 'Enter a valid email address.' });
+      }
+      if (body.email.trim().toLowerCase() !== String(currentProfile.email || '').trim().toLowerCase()) {
+        return res.status(422).json({ error: 'Email changes are not available in this profile form.' });
+      }
+    }
+    if (has('full_name')) {
+      const value = typeof body.full_name === 'string' ? body.full_name.trim() : '';
+      if (!cleanText(value) || value.length < 2 || value.length > 120 || !/^[\p{L}\p{M}][\p{L}\p{M} .'-]*$/u.test(value)) {
+        return res.status(422).json({ error: 'Full name must be between 2 and 120 characters.' });
+      }
+      profileUpdates.full_name = value;
+    }
+    if (has('phone')) {
+      const value = normalizePhone(body.phone);
+      if (!value) return res.status(422).json({ error: 'Enter a valid Philippine mobile number.' });
+      profileUpdates.phone = value;
+    }
+    if (has('gender')) {
+      const value = typeof body.gender === 'string' ? body.gender.trim().toLowerCase() : '';
+      if (!['male', 'female', 'other'].includes(value)) {
+        return res.status(422).json({ error: 'Choose a valid gender.' });
+      }
+      profileUpdates.gender = value[0].toUpperCase() + value.slice(1);
+    }
+    if (has('emergency_contact_name')) {
+      const value = typeof body.emergency_contact_name === 'string' ? body.emergency_contact_name.trim() : '';
+      if (!cleanText(value) || value.length > 80 || (value && !/^[\p{L}\p{M}][\p{L}\p{M} .'-]*$/u.test(value))) {
+        return res.status(422).json({ error: 'Emergency contact name must use up to 80 letters, spaces, apostrophes, periods, or hyphens.' });
+      }
+      profileUpdates.emergency_contact_name = value || null;
+    }
+    if (has('emergency_contact_phone')) {
+      const rawValue = body.emergency_contact_phone == null
+        ? ''
+        : typeof body.emergency_contact_phone === 'string' ? body.emergency_contact_phone.trim() : null;
+      const value = rawValue === '' ? null : normalizePhone(rawValue);
+      if (value === null && rawValue !== '') return res.status(422).json({ error: 'Enter a valid emergency contact mobile number.' });
+      profileUpdates.emergency_contact_phone = value;
+    }
+    if (has('emergency_contact_relationship')) {
+      const value = typeof body.emergency_contact_relationship === 'string'
+        ? body.emergency_contact_relationship.trim()
+        : null;
+      if (value === null || !cleanText(value) || value.length > 80) {
+        return res.status(422).json({ error: 'Relationship must be 80 characters or fewer.' });
+      }
+      detailUpdates.emergency_contact_relationship = value || null;
+    }
+    if (has('health_notes')) {
+      if (!cleanText(body.health_notes) || body.health_notes.length > 1000) {
+        return res.status(422).json({ error: 'Health notes must be 1,000 characters or fewer.' });
+      }
+      detailUpdates.notes = body.health_notes.trim() || null;
+    }
+    if (['emergency_contact_name', 'emergency_contact_phone', 'emergency_contact_relationship'].some(has)) {
+      const nextName = has('emergency_contact_name')
+        ? profileUpdates.emergency_contact_name
+        : currentProfile.emergency_contact_name;
+      const nextPhone = has('emergency_contact_phone')
+        ? profileUpdates.emergency_contact_phone
+        : currentProfile.emergency_contact_phone;
+      if (Boolean(nextName) !== Boolean(nextPhone)) {
+        return res.status(422).json({ error: 'Provide both an emergency contact name and phone number, or leave both blank.' });
+      }
+    }
+    const avatarValue = has('avatar_url') ? body.avatar_url : body.profile_photo;
+    if (has('avatar_url') || has('profile_photo')) {
+      if (has('avatar_url') && has('profile_photo') && body.avatar_url !== body.profile_photo) {
+        return res.status(422).json({ error: 'Profile photo fields do not match.' });
+      }
+      if (body.remove_avatar === true) {
+        profileUpdates.avatar_url = null;
+      } else if (avatarValue === null) {
+        profileUpdates.avatar_url = null;
+      } else if (
+        typeof avatarValue !== 'string'
+        || avatarValue.length > 7100000
+        || !/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(avatarValue)
+      ) {
+        return res.status(422).json({ error: 'Profile photo must be a supported image under 5MB.' });
+      } else {
+        profileUpdates.avatar_url = avatarValue;
+      }
+    } else if (has('remove_avatar')) {
+      if (body.remove_avatar !== true) return res.status(422).json({ error: 'Invalid profile photo removal request.' });
+      profileUpdates.avatar_url = null;
+    }
+    if (has('remove_avatar') && typeof body.remove_avatar !== 'boolean') {
+      return res.status(422).json({ error: 'Invalid profile photo removal request.' });
+    }
+    if (Object.keys(detailUpdates).length && currentProfile.role !== 'member') {
+      return res.status(403).json({ error: 'Only member profiles can update member details.' });
+    }
+    if (!Object.keys(profileUpdates).length && !Object.keys(detailUpdates).length) {
+      return res.status(400).json({ error: 'Nothing to update.' });
+    }
+
+    let updatedProfile = currentProfile;
+    if (Object.keys(profileUpdates).length) {
+      const result = await supabaseAdmin
+        .from('profiles')
+        .update(profileUpdates)
+        .eq('id', req.user.id)
+        .select('*')
+        .single();
+      if (result.error) return next(result.error);
+      updatedProfile = result.data;
+    } else {
+      const result = await supabaseAdmin
+        .from('profiles')
+        .select('*')
+        .eq('id', req.user.id)
+        .single();
+      if (result.error) return next(result.error);
+      updatedProfile = result.data;
+    }
+
+    let memberDetails = null;
+    if (currentProfile.role === 'member' && Object.keys(detailUpdates).length) {
+      const result = await supabaseAdmin
+        .from('member_details')
+        .update(detailUpdates)
+        .eq('member_id', req.user.id)
+        .select('notes, emergency_contact_relationship')
+        .maybeSingle();
+      if (result.error) return next(result.error);
+      if (!result.data) return res.status(409).json({ error: 'Member details are unavailable for this account.' });
+      memberDetails = result.data;
+    } else if (currentProfile.role === 'member') {
+      const result = await supabaseAdmin
+        .from('member_details')
+        .select('notes, emergency_contact_relationship')
+        .eq('member_id', req.user.id)
+        .maybeSingle();
+      if (result.error) return next(result.error);
+      memberDetails = result.data;
+    }
+
+    res.json({
+      ...updatedProfile,
+      ...(currentProfile.role === 'member' ? {
+        emergency_contact_relationship: memberDetails?.emergency_contact_relationship || '',
+        health_notes: memberDetails?.notes || '',
+      } : {}),
+    });
+  } catch (error) {
+    next(error);
+  }
+=======
   const allowed = [
     'full_name',
     'phone',
@@ -132,6 +341,7 @@ router.patch('/me', requireAuth, async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+>>>>>>> origin/main-deployment
 });
 
 router.post('/me/avatar', requireAuth, avatarUpload.single('avatar'), async (req, res, next) => {

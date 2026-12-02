@@ -5,7 +5,7 @@ import { Skeleton, SkeletonRegion } from "../../components/ui/Skeleton";
 import styles from "./ClerkNotifications.module.css";
 import InlineError from "../../components/ui/InlineError";
 import { useNavigate } from "react-router-dom";
-import ClerkModal from "../../components/clerk/ClerkModal";
+import { toastError, useToast } from "../../components/ui/toast/useToast";
 
 const tabs = [
     ["all", "All Notifications"], ["membership_expiry", "Expiring Memberships"],
@@ -34,9 +34,9 @@ export default function ClerkNotifications() {
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(true);
     const [loadingMore, setLoadingMore] = useState(false);
-    const [selectedNotification, setSelectedNotification] = useState(null);
     const abortRef = useRef(null);
     const navigate = useNavigate();
+    const toast = useToast();
     const load = useCallback(async (nextPage = 1, append = false) => {
         abortRef.current?.abort();
         const controller = new AbortController();
@@ -60,17 +60,29 @@ export default function ClerkNotifications() {
         return () => { abortRef.current?.abort(); window.removeEventListener("fitmetrics:notifications-changed", onChanged); };
     }, [load]);
     const markRead = async (id) => {
-        try { await api(`/clerk/notifications/${id}`, { method: "PATCH" }); setState((current) => ({ ...current, rows: current.rows.map((row) => row.id === id ? { ...row, read_at: new Date().toISOString() } : row) })); window.dispatchEvent(new Event("fitmetrics:notifications-changed")); } catch (err) { setError(err.message); }
+        try {
+            await api(`/clerk/notifications/${id}`, { method: "PATCH" });
+            setState((current) => ({ ...current, rows: current.rows.map((row) => row.id === id ? { ...row, read_at: new Date().toISOString() } : row) }));
+            window.dispatchEvent(new Event("fitmetrics:notifications-changed"));
+            return true;
+        } catch (err) {
+            toast.error(toastError(err));
+            return false;
+        }
     };
     const markAll = async () => {
-        try { await api("/clerk/notifications", { method: "PATCH", body: { type: activeTab } }); setState((current) => ({ ...current, rows: current.rows.map((row) => ({ ...row, read_at: new Date().toISOString() })) })); window.dispatchEvent(new Event("fitmetrics:notifications-changed")); } catch (err) { setError(err.message); }
+        try {
+            await api("/clerk/notifications", { method: "PATCH", body: { type: activeTab } });
+            setState((current) => ({ ...current, rows: current.rows.map((row) => ({ ...row, read_at: new Date().toISOString() })) }));
+            window.dispatchEvent(new Event("fitmetrics:notifications-changed"));
+            toast.success("Notifications marked as read.");
+        } catch (err) {
+            toast.error(toastError(err));
+        }
     };
     const openNotification = async (item) => {
-        setSelectedNotification(item);
-        if (!item.read_at) {
-            await markRead(item.id);
-            setSelectedNotification((current) => current ? { ...current, read_at: new Date().toISOString() } : current);
-        }
+        if (!item.read_at && !await markRead(item.id)) return;
+        navigate(item.link || "/clerk/notification");
     };
     const viewAllNotifications = () => {
         setPage(1);
@@ -101,15 +113,5 @@ export default function ClerkNotifications() {
                 <button type="button" disabled={page >= notificationPageCount || loadingMore} onClick={() => { const next = page + 1; setPage(next); load(next, false); }}>Next</button>
             </div>
         </div>}
-        {selectedNotification && <ClerkModal title="Notification details" icon={iconFor(selectedNotification.type)} labelledBy="clerk-notification-details-title" onClose={() => setSelectedNotification(null)} footer={<><button type="button" className={styles.notificationModalButton} onClick={() => setSelectedNotification(null)}>Close</button><button type="button" className={styles.notificationModalButtonPrimary} onClick={() => { const destination = selectedNotification.link || "/clerk/notification"; setSelectedNotification(null); navigate(destination); }}>Open notification</button></>}>
-            <h3 className={styles.notificationDetailTitle}>{selectedNotification.title}</h3>
-            <p className={styles.notificationDetailMessage}>{selectedNotification.message}</p>
-            <dl className={styles.notificationMetadata}>
-                <div><dt>Received</dt><dd>{new Date(selectedNotification.created_at).toLocaleString("en-PH", { timeZone: "Asia/Manila" })}</dd></div>
-                <div><dt>Category</dt><dd>{tabs.find(([key]) => key === selectedNotification.type)?.[1] || selectedNotification.type}</dd></div>
-                <div><dt>Status</dt><dd>{selectedNotification.read_at ? "Read" : "Unread"}</dd></div>
-                {selectedNotification.related_member_id && <div><dt>Member reference</dt><dd>{selectedNotification.related_member_id}</dd></div>}
-            </dl>
-        </ClerkModal>}
     </>
 }

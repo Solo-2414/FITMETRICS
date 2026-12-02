@@ -32,6 +32,11 @@ const dateTime = (value) =>
           }).format(new Date(value))
         : "Never";
 const qrStatusLabel = { active: "Active", expired: "Expired", revoked: "Revoked" };
+const getQrStatus = (code, timestamp) => (
+    code.status === "active" && code.expires_at && new Date(code.expires_at).getTime() <= timestamp
+        ? "expired"
+        : String(code.status || "").toLowerCase()
+);
 
 export default function ClerkAttendance() {
     const toast = useToast();
@@ -52,6 +57,11 @@ export default function ClerkAttendance() {
     const [validFor, setValidFor] = useState("day");
     const [qrLabel, setQrLabel] = useState("Front door");
     const [logSearch, setLogSearch] = useState("");
+    const [savedQrSearch, setSavedQrSearch] = useState("");
+    const [savedQrStatus, setSavedQrStatus] = useState("all");
+    const [savedQrExpiry, setSavedQrExpiry] = useState("all");
+    const [savedQrPage, setSavedQrPage] = useState(1);
+    const [currentTime, setCurrentTime] = useState(0);
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
     const [loading, setLoading] = useState(true);
@@ -93,6 +103,14 @@ export default function ClerkAttendance() {
             unsubscribe();
         };
     }, [load]);
+    useEffect(() => {
+        const timeout = window.setTimeout(() => setCurrentTime(Date.now()), 0);
+        const interval = window.setInterval(() => setCurrentTime(Date.now()), 60000);
+        return () => {
+            window.clearTimeout(timeout);
+            window.clearInterval(interval);
+        };
+    }, []);
     useEffect(() => {
         if (selected || search.trim().length < 2) {
             return undefined;
@@ -299,6 +317,24 @@ export default function ClerkAttendance() {
                 .toLowerCase()
                 .includes(logSearch.trim().toLowerCase()),
     );
+    const now = currentTime;
+    const filteredQrCodes = qrCodes.filter((code) => {
+        const status = getQrStatus(code, now);
+        const query = savedQrSearch.trim().toLowerCase();
+        if (query && !`${code.label || ""} ${code.id || ""} ${status}`.toLowerCase().includes(query)) return false;
+        if (savedQrStatus !== "all" && status !== savedQrStatus) return false;
+        if (savedQrExpiry === "never" && code.expires_at) return false;
+        if (savedQrExpiry === "expired" && (!code.expires_at || new Date(code.expires_at).getTime() > now)) return false;
+        if (savedQrExpiry === "7d") {
+            const expiresAt = code.expires_at ? new Date(code.expires_at).getTime() : null;
+            if (!expiresAt || expiresAt <= now || expiresAt > now + 7 * 86400000) return false;
+        }
+        return true;
+    });
+    const savedQrPageSize = 6;
+    const savedQrPageCount = Math.max(1, Math.ceil(filteredQrCodes.length / savedQrPageSize));
+    const visibleSavedQrPage = Math.min(savedQrPage, savedQrPageCount);
+    const visibleQrCodes = filteredQrCodes.slice((visibleSavedQrPage - 1) * savedQrPageSize, visibleSavedQrPage * savedQrPageSize);
 
     return (
         <>
@@ -695,17 +731,48 @@ export default function ClerkAttendance() {
             </div>
             <div className={`${styles.savedQrSection} mt-4`}>
                 <h3 className={styles.cardTitle}>Saved QR codes</h3>
+                <div className={styles.savedQrTools}>
+                    <input
+                        type="search"
+                        aria-label="Search saved QR codes by label or ID"
+                        placeholder="Search label or ID"
+                        value={savedQrSearch}
+                        onChange={(event) => {
+                            setSavedQrSearch(event.target.value);
+                            setSavedQrPage(1);
+                        }}
+                    />
+                    <select aria-label="Filter saved QR codes by status" value={savedQrStatus} onChange={(event) => {
+                        setSavedQrStatus(event.target.value);
+                        setSavedQrPage(1);
+                    }}>
+                        <option value="all">All statuses</option>
+                        <option value="active">Active</option>
+                        <option value="revoked">Revoked</option>
+                        <option value="expired">Expired</option>
+                    </select>
+                    <select aria-label="Filter saved QR codes by expiry" value={savedQrExpiry} onChange={(event) => {
+                        setSavedQrExpiry(event.target.value);
+                        setSavedQrPage(1);
+                    }}>
+                        <option value="all">Any expiry</option>
+                        <option value="7d">Expires within 7 days</option>
+                        <option value="never">Never expires</option>
+                        <option value="expired">Already expired</option>
+                    </select>
+                </div>
                 {qrCodesLoading && <p className="text-secondary mb-0">Loading saved QR codes...</p>}
                 {!qrCodesLoading && !error && !qrCodes.length && <p className="text-secondary mb-0">No saved QR codes yet. Generate one above.</p>}
-                {!qrCodesLoading && !error && qrCodes.map((code) => (
+                {!qrCodesLoading && !error && qrCodes.length > 0 && !visibleQrCodes.length && <p className="text-secondary mb-0">No saved QR codes match these filters.</p>}
+                {!qrCodesLoading && !error && visibleQrCodes.map((code) => (
                     <div
                         className={styles.savedQrRow}
                         key={code.id}
                     >
                         <div className={styles.savedQrLabel}>
                             <strong>{code.label}</strong>{" "}
-                            <span className={code.status === "active" ? styles.badgeSuccessOutline : styles.badgeOutline}>
-                                {qrStatusLabel[code.status] || "Unknown"}
+                            <span className={getQrStatus(code, now) === "active" ? styles.badgeSuccessOutline : styles.badgeOutline}>
+                                {qrStatusLabel[getQrStatus(code, now)] || "Unknown"}
                             </span>
                             <div className="d-flex flex-wrap gap-2 mt-2 text-secondary">
                                 <small>Created {dateTime(code.created_at)}</small>
@@ -713,7 +780,7 @@ export default function ClerkAttendance() {
                                 <small>Last used {dateTime(code.last_used_at)}</small>
                                 <small>{code.scan_count || 0} scans</small>
                             </div>
-                            {code.status === "active" && !code.token_available && (
+                            {getQrStatus(code, now) === "active" && !code.token_available && (
                                 <small className="d-block text-secondary mt-2">
                                     {!code.token_saved
                                         ? "Created before saving was enabled. Generate a new code to print it."
@@ -724,18 +791,25 @@ export default function ClerkAttendance() {
                             )}
                         </div>
                         <div className="d-flex flex-wrap gap-2">
-                            {code.status === "active" && code.token_available && <>
+                            {getQrStatus(code, now) === "active" && code.token_available && <>
                                 <button type="button" className={styles.btnOutlineActionCompact} onClick={() => showSavedQr(code)}>View QR</button>
                                 <button type="button" className={styles.btnOutlineActionCompact} onClick={() => downloadSavedQr(code)}>Download PNG</button>
                                 <button type="button" className={styles.btnOutlineActionCompact} onClick={() => printSavedQr(code)}>Print</button>
                                 <button type="button" className={styles.btnOutlineActionCompact} onClick={() => copySavedQrLink(code)}>Copy link</button>
                             </>}
-                            {code.status === "active" && (
+                            {getQrStatus(code, now) === "active" && (
                                 <button type="button" className={styles.btnOutlineActionCompact} onClick={() => revokeSavedQr(code)}>Revoke</button>
                             )}
                         </div>
                     </div>
                 ))}
+                {!qrCodesLoading && !error && filteredQrCodes.length > 0 && <div className={styles.savedQrPagination}>
+                    <span>{filteredQrCodes.length} code{filteredQrCodes.length === 1 ? "" : "s"} · Page {visibleSavedQrPage} of {savedQrPageCount}</span>
+                    <div>
+                        <button type="button" disabled={visibleSavedQrPage <= 1} onClick={() => setSavedQrPage(visibleSavedQrPage - 1)}>Previous</button>
+                        <button type="button" disabled={visibleSavedQrPage >= savedQrPageCount} onClick={() => setSavedQrPage(visibleSavedQrPage + 1)}>Next</button>
+                    </div>
+                </div>}
             </div>
             </>
             )}

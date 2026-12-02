@@ -317,7 +317,7 @@ export default function AdminMembershipPlans() {
             </div>}
             <div className={styles.policyBanner}><i className="fa-solid fa-shield-halved"></i><div><h5 className="text-white m-0 mb-1" style={{ fontSize: "0.95rem" }}>Direct Gym Access Policy</h5><p className="text-secondary m-0" style={{ fontSize: "0.85rem", lineHeight: "1.5" }}>All rates cover standard admission to gym equipment and the workout area for the designated validity window. Coach services are optional add-ons.</p></div></div>
             <div className="row g-4 mt-1 align-items-stretch">
-                <div className="col-12 col-xl-6 d-flex">
+                <div className="col-12 d-flex">
                     <div className={`${styles.planCard} ${styles.equalHeightSection}`}>
                         <h4 className={styles.planName}>Promos</h4>
                         <form onSubmit={savePromo} className={styles.promoForm}>
@@ -361,7 +361,7 @@ export default function AdminMembershipPlans() {
                         </div>
                     </div>
                 </div>
-                <div className="col-12 col-xl-6 d-flex">
+                <div className="col-12 d-flex">
                     <div className={`${styles.planCard} ${styles.equalHeightSection}`}>
                         <h4 className={styles.planName}>Coaches</h4>
                         <form onSubmit={saveCoach} className="d-flex flex-column gap-2">

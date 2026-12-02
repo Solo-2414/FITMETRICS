@@ -861,6 +861,63 @@
     }
 }
 
+/* added for saved QR code search, filters, and pagination */
+.savedQrTools {
+    display: grid;
+    grid-template-columns: minmax(180px, 1fr) repeat(2, minmax(150px, 220px));
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.savedQrTools input,
+.savedQrTools select {
+    min-width: 0;
+    padding: 9px 11px;
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 8px;
+    background: var(--card-bg-dark);
+    color: var(--header-text-color);
+}
+
+.savedQrPagination {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding-top: 8px;
+    color: var(--text-color);
+    font-size: 0.8rem;
+}
+
+.savedQrPagination div {
+    display: flex;
+    gap: 8px;
+}
+
+.savedQrPagination button {
+    padding: 7px 10px;
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 7px;
+    background: var(--card-bg-dark);
+    color: var(--header-text-color);
+}
+
+.savedQrPagination button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+@media (max-width: 700px) {
+    .savedQrTools {
+        grid-template-columns: 1fr;
+    }
+
+    .savedQrPagination {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+}
+
 /* added for aligned floor and QR station cards */
 .attendancePairedCard {
     width: 100%;

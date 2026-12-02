@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import styles from "../../pages/clerk/ClerkMemberRegistration.module.css";
 
-export default function ClerkModal({ title, icon, children, footer, onClose, labelledBy }) {
+export default function ClerkModal({ title, icon, children, footer, onClose, labelledBy, size = "default" }) {
     const panelRef = useRef(null);
     const onCloseRef = useRef(onClose);
     const returnFocusRef = useRef(document.activeElement);
@@ -25,7 +25,7 @@ export default function ClerkModal({ title, icon, children, footer, onClose, lab
         return () => { document.body.style.overflow = previousOverflow; document.removeEventListener("keydown", onKeyDown); returnFocus?.focus?.(); };
     }, []);
     return <div className={`modal d-block ${styles.registrationModalOverlay}`} role="dialog" aria-modal="true" aria-labelledby={labelledBy} onClick={onClose}>
-        <div className="modal-dialog modal-dialog-centered" onClick={(event) => event.stopPropagation()}>
+        <div className={`modal-dialog modal-dialog-centered ${size === "wide" ? styles.registrationModalWide : ""}`} onClick={(event) => event.stopPropagation()}>
             <div className={`modal-content ${styles.registrationModalPanel}`} ref={panelRef} tabIndex={-1}>
                 <div className={styles.registrationModalHeader}><h2 className="modal-title fs-5" id={labelledBy}><i className={`fa-solid ${icon} text-primary me-2`}></i>{title}</h2><button type="button" className="btn-close btn-close-white" aria-label="Close" onClick={onClose}></button></div>
                 <div className={styles.registrationModalBody}>{children}</div>

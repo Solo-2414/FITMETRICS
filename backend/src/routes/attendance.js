@@ -14,7 +14,7 @@ import {
 
 const router = Router();
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-const UUID_PATTERN = /^[0-9a-f-]{36}$/i;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const RANGE_VALUES = new Set(['today', '7d', '30d', 'custom']);
 const qrAttempts = new Map();
 const deskQrHash = (token) => crypto.createHash('sha256')
@@ -115,9 +115,10 @@ router.get('/attendance/analysis', requireAuth, requireRole('admin', 'clerk', 'm
     }
     const previous = previousRange(period.fromDate, period.toDate);
     const { page, limit, offset } = pageParams(req.query);
-    const plan = req.query.plan && req.query.plan !== 'all' ? String(req.query.plan) : null;
+    const rawPlan = String(req.query.plan || 'all').trim();
+    const plan = rawPlan && rawPlan.toLowerCase() !== 'all' ? rawPlan.toLowerCase() : null;
     if (plan && !UUID_PATTERN.test(plan)) return res.status(400).json({ error: 'Invalid attendance plan.' });
-    const [summaryResult, settingsResult, recordsResult] = await Promise.all([
+    const [summaryResult, settingsResult] = await Promise.all([
       supabaseAdmin.rpc('attendance_analysis_summary', {
         p_from: period.fromDate,
         p_to: period.toDate,
@@ -126,16 +127,44 @@ router.get('/attendance/analysis', requireAuth, requireRole('admin', 'clerk', 'm
         p_plan: plan,
       }),
       supabaseAdmin.from('gym_settings').select('daily_visit_target').limit(1).maybeSingle(),
-      supabaseAdmin
+    ]);
+    if (summaryResult.error) return next(summaryResult.error);
+    if (settingsResult.error) return next(settingsResult.error);
+
+    let recordsResult;
+    if (!plan) {
+      recordsResult = await supabaseAdmin
         .from('attendance')
         .select('id, member_id, walk_in_visit_id, check_in_at, check_out_at, method, status, recorded_by, memberships(membership_plans(name)), walk_in_visits(guest_name, membership_plans(name))')
         .gte('check_in_at', period.from)
         .lt('check_in_at', period.to)
         .order('check_in_at', { ascending: false })
-        .range(offset, offset + limit - 1),
-    ]);
-    if (summaryResult.error) return next(summaryResult.error);
-    if (settingsResult.error) return next(settingsResult.error);
+        .range(offset, offset + limit - 1);
+    } else {
+      const [membershipsResult, walkInsResult] = await Promise.all([
+        supabaseAdmin.from('memberships').select('id').eq('plan_id', plan),
+        supabaseAdmin.from('walk_in_visits').select('id').eq('plan_id', plan),
+      ]);
+      if (membershipsResult.error) return next(membershipsResult.error);
+      if (walkInsResult.error) return next(walkInsResult.error);
+
+      const queryByForeignKey = (column, ids) => supabaseAdmin
+        .from('attendance')
+        .select('id, member_id, walk_in_visit_id, check_in_at, check_out_at, method, status, recorded_by, memberships(membership_plans(name)), walk_in_visits(guest_name, membership_plans(name))')
+        .gte('check_in_at', period.from)
+        .lt('check_in_at', period.to)
+        .in(column, ids)
+        .order('check_in_at', { ascending: false });
+      const recordQueries = [];
+      if (membershipsResult.data?.length) recordQueries.push(queryByForeignKey('membership_id', membershipsResult.data.map((item) => item.id)));
+      if (walkInsResult.data?.length) recordQueries.push(queryByForeignKey('walk_in_visit_id', walkInsResult.data.map((item) => item.id)));
+      const filteredResults = await Promise.all(recordQueries);
+      const failedResult = filteredResults.find((result) => result.error);
+      if (failedResult) return next(failedResult.error);
+      const filteredRows = filteredResults.flatMap((result) => result.data || [])
+        .sort((left, right) => new Date(right.check_in_at) - new Date(left.check_in_at));
+      recordsResult = { data: filteredRows.slice(offset, offset + limit), error: null };
+    }
     if (recordsResult.error) return next(recordsResult.error);
 
     const records = recordsResult.data || [];

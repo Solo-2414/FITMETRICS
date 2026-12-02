@@ -42,12 +42,12 @@ function PlanCard({ plan, selected, onSelect, student }) {
     </button>;
 }
 
-export default function ClerkPayments() {
+export default function ClerkPayments({ walkInOnly = false, modalOpen = false, onClose = () => {} }) {
     const toast = useToast();
     const confirm = useConfirm();
     const { preferences: preferenceState, dashboard, cashDrawer, reloadCashDrawer } = useClerkData();
     const { preferences } = preferenceState;
-    const isWalkIn = true;
+    const isWalkIn = walkInOnly;
     const [plans, setPlans] = useState({});
     const [members, setMembers] = useState([]);
     const [coaches, setCoaches] = useState([]);
@@ -98,7 +98,6 @@ export default function ClerkPayments() {
     const [reviewOpen, setReviewOpen] = useState(false);
     const [drawerForm, setDrawerForm] = useState({ amount: "", counted: "", note: "" });
     const requestVersion = useRef(0);
-    const receiptRef = useRef(null);
 
     useEffect(() => {
         setPaymentMethod(["cash", "qrph"].includes(preferences.defaultPaymentMethod) ? preferences.defaultPaymentMethod : "cash");
@@ -120,18 +119,25 @@ export default function ClerkPayments() {
     }, [datePreset, page, transactionMethod, transactionSearch, transactionStatus, transactionType]);
 
     useEffect(() => {
+        if (walkInOnly && !modalOpen) {
+            setLoading(false);
+            return undefined;
+        }
+        if (walkInOnly) setLoading(true);
         const timer = setTimeout(() => loadPayments().catch((err) => { setError(err.message); setLoading(false); }), transactionSearch ? 300 : 0);
         return () => clearTimeout(timer);
-    }, [loadPayments, transactionSearch]);
+    }, [loadPayments, modalOpen, transactionSearch, walkInOnly]);
 
     useEffect(() => {
+        if (walkInOnly && !modalOpen) return undefined;
         Promise.all([api("/clerk/plans?include_session=true"), api("/clerk/members")])
             .then(([planRows, memberRows]) => {
                 setPlans(Object.fromEntries(planRows.filter((plan) => plan.account_eligible || plan.code === "session").map((plan) => [plan.code, { ...plan, price: Number(plan.price), student_price: plan.student_price == null ? null : Number(plan.student_price) }])));
                 setMembers(memberRows);
             })
             .catch((err) => { setError(err.message); setLoading(false); });
-    }, []);
+        return undefined;
+    }, [modalOpen, walkInOnly]);
     const loadCoaches = useCallback(async () => {
         setCoachesLoading(true);
         setCoachesError("");
@@ -145,8 +151,10 @@ export default function ClerkPayments() {
         }
     }, [isWalkIn]);
     useEffect(() => {
+        if (walkInOnly && !modalOpen) return undefined;
         loadCoaches();
-    }, [loadCoaches]);
+        return undefined;
+    }, [loadCoaches, modalOpen, walkInOnly]);
     useEffect(() => {
         setStats(dashboard);
         setDrawer(cashDrawer);
@@ -164,6 +172,21 @@ export default function ClerkPayments() {
         setStudentIdChecked(false);
         if (isWalkIn) setSelectedPlan("session");
     }, [isWalkIn, pendingPayment]);
+    useEffect(() => {
+        if (!walkInOnly || !modalOpen || pendingPayment) return;
+        setMemberSearch("");
+        setGuestPhone("");
+        setGuestEmail("");
+        setGuestNotes("");
+        setPromoCode("");
+        setCashTendered("");
+        setIsStudent(false);
+        setStudentIdChecked(false);
+        setCustomerCheck(null);
+        setFieldErrors({});
+        setValidationMessage("");
+        setReviewOpen(false);
+    }, [modalOpen, pendingPayment, walkInOnly]);
 
     useEffect(() => {
         if (!pendingPayment) return undefined;
@@ -252,7 +275,6 @@ export default function ClerkPayments() {
             .then((html) => { if (current) setReceiptHtml(html); })
             .catch((err) => { if (current) setReceiptError(err.message); })
             .finally(() => { if (current) setReceiptLoading(false); });
-        window.setTimeout(() => receiptRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 0);
         return () => { current = false; };
     }, [selectedTransactionId]);
 
@@ -417,30 +439,37 @@ export default function ClerkPayments() {
         } catch (err) { toast.error(err.message); }
     };
 
-    if (loading) return <>
+    if (walkInOnly && !modalOpen) return null;
+    if (loading) return walkInOnly ? <ClerkModal title="Walk-In Check-In" icon="fa-person-walking" labelledBy="walk-in-check-in-title" onClose={onClose} size="wide"><SkeletonPayments /></ClerkModal> : <>
         <header className={styles.pageHeader}>
-            <div><h1 className={styles.pageTitle}>Payments</h1><p className={styles.pageDesc}>Record payments and manage the daily cash drawer.</p></div>
+            <div><h1 className={styles.pageTitle}>Payments</h1><p className={styles.pageDesc}>Manage the daily cash drawer and review transactions.</p></div>
             <div className={styles.headerActions}>
                 <span className={styles.timeBadge}><i className="fa-regular fa-calendar"></i>{new Date().toLocaleDateString("en-PH", { timeZone: "Asia/Manila", dateStyle: "medium" })}</span>
-                <div className={styles.segmented} role="group" aria-label="Payment type"><button className={styles.segmentActive} type="button" disabled>Walk-in session</button></div>
             </div>
         </header>
         <SkeletonPayments />
     </>;
     return <>
-        <header className={styles.pageHeader}>
-            <div><h1 className={styles.pageTitle}>Payments</h1><p className={styles.pageDesc}>Record payments and manage the daily cash drawer.</p></div>
-            <div className={styles.headerActions}><span className={styles.timeBadge}><i className="fa-regular fa-calendar"></i>{new Date().toLocaleDateString("en-PH", { timeZone: "Asia/Manila", dateStyle: "medium" })}</span><div className={styles.segmented} role="group" aria-label="Payment type"><button className={styles.segmentActive} type="button" disabled>Walk-in session</button></div></div>
-        </header>
-        {error && <InlineError error={error} onRetry={() => { setLoading(true); loadPayments().catch((err) => { setError(err.message); setLoading(false); }); }} />}
+        {!walkInOnly && <header className={styles.pageHeader}>
+            <div><h1 className={styles.pageTitle}>Payments</h1><p className={styles.pageDesc}>Manage the daily cash drawer and review transactions.</p></div>
+            <div className={styles.headerActions}><span className={styles.timeBadge}><i className="fa-regular fa-calendar"></i>{new Date().toLocaleDateString("en-PH", { timeZone: "Asia/Manila", dateStyle: "medium" })}</span></div>
+        </header>}
+        {!walkInOnly && error && <InlineError error={error} onRetry={() => { setLoading(true); loadPayments().catch((err) => { setError(err.message); setLoading(false); }); }} />}
 
-        <section className={styles.drawerStrip}>
+        {!walkInOnly && <section className={styles.drawerStrip}>
             <div className={styles.drawerStripHeader}><div><span className={styles.eyebrow}>CASH DRAWER</span><strong>{drawer?.session ? "Open today" : "Not opened"}</strong></div><div className={styles.drawerButtons}>{!drawer?.session && <button type="button" className={styles.secondaryButton} onClick={() => setDrawerForm((form) => ({ ...form, mode: "open" }))}>Record Starting Float</button>}<button type="button" className={styles.primaryOutline} onClick={() => setDrawerForm((form) => ({ ...form, mode: "close" }))}>End of Day Review</button></div></div>
             <div className={styles.drawerStats}><Stat label="Starting float" value={money(drawer?.session?.opening_float)} /><Stat label="Cash today" value={money(drawer?.cashSales ?? stats?.cashCollected)} tone="success" /><Stat label="QR Ph / digital today" value={money(stats?.eWalletCollected)} tone="primary" /><Stat label="Total for this period" value={money(stats?.total)} /><Stat label="Expected in drawer" value={money(drawer?.expectedCash ?? stats?.cashCollected)} tone="primary" /></div>
             {drawerForm.mode && <div className={styles.drawerForm}><label>{drawerForm.mode === "open" ? "Starting float" : "Counted cash"}<input className={styles.input} type="number" inputMode="decimal" min="0" step="0.01" required value={drawerForm.mode === "open" ? drawerForm.amount : drawerForm.counted} onChange={(event) => setDrawerForm((form) => ({ ...form, [form.mode === "open" ? "amount" : "counted"]: sanitizeDecimal(event.target.value) }))} /></label>{drawerForm.mode === "close" && <label>Note (required for variance)<input className={styles.input} value={drawerForm.note} maxLength={200} onChange={(event) => setDrawerForm((form) => ({ ...form, note: event.target.value }))} /></label>}<div className={styles.drawerFormActions}><button type="button" className={styles.drawerSaveButton} onClick={() => drawerAction(drawerForm.mode)}>Save</button><button type="button" className={styles.drawerCancelButton} onClick={() => setDrawerForm({ amount: "", counted: "", note: "" })}>Cancel</button></div></div>}
-        </section>
+        </section>}
 
-        {pendingPayment && <section className={styles.qrCard}><QrPaymentPanel payment={pendingPayment} qrClassName={isWalkIn ? styles.walkInQrImage : undefined} countdown={qrClock} simulationEnabled={pendingPayment.simulation_enabled} onCancel={async () => { const endpoint = isWalkIn ? `/clerk/walkins/qrph/${pendingPayment.payment_id}/cancel` : `/clerk/payments/${pendingPayment.payment_id}/cancel`; await api(endpoint, { method: "POST" }); setPendingPayment(null); }} onGenerate={() => setPendingPayment(null)} onSimulate={async () => { const endpoint = isWalkIn ? `/clerk/walkins/qrph/${pendingPayment.payment_id}/simulate-paid` : `/clerk/payments/${pendingPayment.payment_id}/simulate-paid`; const result = await api(endpoint, { method: "POST" }); if (result.status === "paid") { setPendingPayment(null); toast.success(`Payment paid${result.receipt_number ? ` (${result.receipt_number})` : ""}.`); await loadPayments(); } else setPendingPayment((current) => ({ ...current, ...result })); }} /></section>}
+        {walkInOnly && <ClerkModal title="Walk-In Check-In" icon="fa-person-walking" labelledBy="walk-in-check-in-title" onClose={onClose} size="wide">
+        {reviewOpen ? <section className={styles.stepCard}>
+            <div className={styles.stepHeader}><span className={styles.stepNumber}><i className="fa-solid fa-check"></i></span><div><h2>Review &amp; confirm</h2><p>Check the walk-in details before recording payment.</p></div></div>
+            <div className={styles.reviewDetails}><div><span>Customer</span><strong>{normalizeName(memberSearch)}</strong></div><div><span>Mobile</span><strong>{formatPhone(guestPhone)}</strong></div><div><span>Email</span><strong>{guestEmail || "No email - no receipt will be sent"}</strong></div><div><span>Student rate</span><strong>{isStudent ? "Yes" : "No"}</strong></div><div><span>Day pass</span><strong>{activePlan?.name || "Day pass"}</strong></div><div><span>Total</span><strong>{money(currentPrice)}</strong></div><div><span>Payment method</span><strong>{paymentMethod === "cash" ? "Cash" : "QR Ph"}</strong></div>{paymentMethod === "cash" && <div><span>Cash tendered / change</span><strong>{money(cashTendered)} / {money(change)}</strong></div>}</div>
+            <div className={styles.reviewActions}><button type="button" className={styles.textButton} onClick={() => setReviewOpen(false)}>Edit details</button><button type="button" className={styles.primaryButton} onClick={confirmWalkIn} disabled={saving}>{saving ? "Processing..." : "Confirm"}</button></div>
+        </section> : <>
+        {error && <InlineError error={error} onRetry={() => { setLoading(true); loadPayments().catch((err) => { setError(err.message); setLoading(false); }); }} />}
+        {pendingPayment && <section className={styles.qrCard}><QrPaymentPanel payment={pendingPayment} qrClassName={styles.walkInQrImage} countdown={qrClock} simulationEnabled={pendingPayment.simulation_enabled} onCancel={async () => { const endpoint = `/clerk/walkins/qrph/${pendingPayment.payment_id}/cancel`; await api(endpoint, { method: "POST" }); setPendingPayment(null); }} onGenerate={() => setPendingPayment(null)} onSimulate={async () => { const endpoint = `/clerk/walkins/qrph/${pendingPayment.payment_id}/simulate-paid`; const result = await api(endpoint, { method: "POST" }); if (result.status === "paid") { setPendingPayment(null); toast.success(`Payment paid${result.receipt_number ? ` (${result.receipt_number})` : ""}.`); await loadPayments(); } else setPendingPayment((current) => ({ ...current, ...result })); }} /></section>}
 
         {pendingPayment && <div className={styles.infoLine}>A QR payment is pending. Complete or cancel it before starting another payment.</div>}
         <form onSubmit={submitPayment} className={styles.workspace}>
@@ -479,17 +508,29 @@ export default function ClerkPayments() {
                 <button className={styles.submitButton} type="submit" disabled={saving || Boolean(pendingPayment)}>{saving ? "Processing..." : paymentMethod === "qrph" ? "Generate QR Ph" : isWalkIn ? "Record walk-in" : "Record payment"}</button>
             </aside>
         </form>
+        </>}
+        </ClerkModal>}
 
-        <section className={styles.transactionsCard}>
+        {!walkInOnly && <section className={styles.transactionsCard}>
             <div className={styles.transactionsHeader}><div><span className={styles.eyebrow}>PAYMENTS</span><h2>Transactions</h2></div><span className={styles.resultCount}>{transactions.length} shown</span></div>
             <div className={styles.toolbar}><div className={styles.searchWrap}><i className="fa-solid fa-magnifying-glass"></i><input className={styles.input} value={transactionSearch} onChange={(event) => { setPage(1); setTransactionSearch(event.target.value); }} placeholder="Search name, phone, email or receipt" /></div><select className={styles.select} aria-label="Filter by date" value={datePreset} onChange={(event) => { setPage(1); setDatePreset(event.target.value); }}><option value="today">Today</option><option value="yesterday">Yesterday</option><option value="last-7">Last 7 days</option><option value="this-month">This month</option></select><select className={styles.select} value={transactionMethod} onChange={(event) => { setPage(1); setTransactionMethod(event.target.value); }}><option value="">All methods</option><option value="cash">Cash</option><option value="qrph">QR Ph</option></select><select className={styles.select} value={transactionStatus} onChange={(event) => { setPage(1); setTransactionStatus(event.target.value); }}><option value="">All status</option><option value="paid">Paid</option><option value="pending">Pending</option><option value="cancelled">Cancelled</option><option value="expired">Expired</option></select><select className={styles.select} value={transactionType} onChange={(event) => { setPage(1); setTransactionType(event.target.value); }}><option value="">All types</option><option value="member">Member</option><option value="walkin">Walk-in</option></select></div>
-            <div className={styles.tableWrap}><table><thead><tr><th>TIME</th><th>CUSTOMER</th><th>PLAN</th><th>AMOUNT</th><th>METHOD</th><th>STATUS</th><th>RECEIPT NO.</th><th>ACTIONS</th></tr></thead><tbody>{transactions.map((transaction) => <tr key={transaction.id} className={selectedTransactionId === transaction.id ? styles.rowSelected : ""} onClick={() => setSelectedTransactionId(transaction.id)}><td>{new Date(transaction.created_at).toLocaleTimeString("en-PH", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Manila" })}</td><td><span className={styles.customer}><span className={styles.avatar}>{initials(transaction.display_name)}</span><span><strong>{transaction.display_name}</strong><small>{transaction.customer_code ? `Walk-in WI-${transaction.customer_code}` : "Member"}</small></span></span></td><td>{transaction.plan_name}</td><td className={styles.amount}>{money(transaction.amount)}</td><td><span className={styles.methodBadge}>{transaction.method === "qrph" ? "QR Ph" : transaction.method}</span></td><td><span className={`${styles.statusBadge} ${transaction.status === "paid" ? styles.statusPaid : styles.statusPending}`}>{transaction.status}</span></td><td>{transaction.receipt_number || "—"}</td><td><div className={styles.rowActions}><button type="button" onClick={(event) => { event.stopPropagation(); setSelectedTransactionId(transaction.id); }}>View receipt</button>{transaction.status === "paid" && <button type="button" onClick={async (event) => { event.stopPropagation(); try { await api(`/clerk/payments/${transaction.id}/resend-receipt`, { method: "POST" }); toast.success("Receipt email queued."); } catch (err) { toast.error(err.message); } }}>Resend</button>}{transaction.status === "pending" && <button type="button" onClick={async (event) => { event.stopPropagation(); try { await api(`/clerk/payments/${transaction.id}/cancel`, { method: "POST" }); toast.success("Pending QR cancelled."); await loadPayments(); } catch (err) { toast.error(err.message); } }}>Cancel QR</button>}</div></td></tr>)}</tbody></table>{!transactions.length && <div className={styles.emptyState}>No transactions match these filters.</div>}</div>
+            <div className={styles.tableWrap}><table><thead><tr><th>TIME</th><th>CUSTOMER</th><th>PLAN</th><th>AMOUNT</th><th>METHOD</th><th>STATUS</th><th>RECEIPT NO.</th><th>ACTIONS</th></tr></thead><tbody>{transactions.map((transaction) => <tr key={transaction.id}><td>{new Date(transaction.created_at).toLocaleTimeString("en-PH", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Manila" })}</td><td><span className={styles.customer}><span className={styles.avatar}>{initials(transaction.display_name)}</span><span><strong>{transaction.display_name}</strong><small>{transaction.customer_code ? `Walk-in WI-${transaction.customer_code}` : "Member"}</small></span></span></td><td>{transaction.plan_name}</td><td className={styles.amount}>{money(transaction.amount)}</td><td><span className={styles.methodBadge}>{transaction.method === "qrph" ? "QR Ph" : transaction.method}</span></td><td><span className={`${styles.statusBadge} ${transaction.status === "paid" ? styles.statusPaid : styles.statusPending}`}>{transaction.status}</span></td><td>{transaction.receipt_number || "—"}</td><td><div className={styles.rowActions}><button type="button" className={styles.viewReceiptButton} onClick={() => setSelectedTransactionId(transaction.id)}><i className="fa-regular fa-eye"></i> View receipt</button>{transaction.status === "paid" && <button type="button" className={styles.resendReceiptButton} onClick={async () => { try { await api(`/clerk/payments/${transaction.id}/resend-receipt`, { method: "POST" }); toast.success("Receipt email queued."); } catch (err) { toast.error(err.message); } }}><i className="fa-regular fa-envelope"></i> Resend</button>}{transaction.status === "pending" && <button type="button" onClick={async () => { try { await api(`/clerk/payments/${transaction.id}/cancel`, { method: "POST" }); toast.success("Pending QR cancelled."); await loadPayments(); } catch (err) { toast.error(err.message); } }}>Cancel QR</button>}</div></td></tr>)}</tbody></table>{!transactions.length && <div className={styles.emptyState}>No transactions match these filters.</div>}</div>
             <div className={styles.pagination}><span>{transactions.length ? `Page ${page} of ${Math.max(1, Math.ceil(Number(stats?.totalCount || 0) / 10))}` : "No results"}</span><div><button type="button" disabled={page === 1} onClick={() => setPage((value) => value - 1)}>Previous</button><button type="button" disabled={page >= Math.max(1, Math.ceil(Number(stats?.totalCount || 0) / 10))} onClick={() => setPage((value) => value + 1)}>Next</button></div></div>
-        </section>
+        </section>}
 
-        <aside ref={receiptRef} className={styles.receiptDrawer} aria-live="polite">{selectedTransaction ? <><div className={styles.cardHeading}><div><span className={styles.eyebrow}>RECEIPT PREVIEW</span><h2>{selectedTransaction.receipt_number || "Pending payment"}</h2></div><div className={styles.receiptActions}><button type="button" className={styles.textButton} onClick={() => window.print()} disabled={!receiptHtml}>Print</button><button type="button" className={styles.textButton} onClick={() => setSelectedTransactionId("")}>Close</button></div></div>{receiptLoading && <p className={styles.muted}>Loading receipt...</p>}{receiptError && <InlineError error={receiptError} />}{receiptHtml && <div className={styles.printReceipt} dangerouslySetInnerHTML={{ __html: receiptHtml }} />}</> : <><i className="fa-regular fa-file-lines"></i><p>Select a transaction to preview its receipt.</p></>}</aside>
-        {reviewOpen && <ClerkModal title="Review & confirm" icon="fa-clipboard-check" onClose={() => setReviewOpen(false)} labelledBy="walkin-review-title"><div className={styles.reviewDetails}><div><span>Customer</span><strong>{normalizeName(memberSearch)}</strong></div><div><span>Mobile</span><strong>{formatPhone(guestPhone)}</strong></div><div><span>Email</span><strong>{guestEmail || "No email - no receipt will be sent"}</strong></div><div><span>Student rate</span><strong>{isStudent ? "Yes" : "No"}</strong></div><div><span>Day pass</span><strong>{activePlan?.name || "Day pass"}</strong></div><div><span>Total</span><strong>{money(currentPrice)}</strong></div><div><span>Payment method</span><strong>{paymentMethod === "cash" ? "Cash" : "QR Ph"}</strong></div>{paymentMethod === "cash" && <div><span>Cash tendered / change</span><strong>{money(cashTendered)} / {money(change)}</strong></div>}</div><div className={styles.reviewActions}><button type="button" className={styles.textButton} onClick={() => setReviewOpen(false)}>Edit details</button><button type="button" className={styles.primaryButton} onClick={confirmWalkIn} disabled={saving}>{saving ? "Processing..." : "Confirm"}</button></div></ClerkModal>}
-        {validationMessage && !canSubmit && <ClerkModal title="Required information" icon="fa-circle-exclamation" onClose={() => setValidationMessage("")} labelledBy="payment-validation-title"><p>{validationMessage}</p><button type="button" className={styles.primaryButton} onClick={() => setValidationMessage("")}>Return to payment</button></ClerkModal>}
+        {selectedTransaction && <ClerkModal title="Receipt Preview" icon="fa-receipt" labelledBy="clerk-receipt-preview-title" onClose={() => setSelectedTransactionId("")}>
+            <div className={styles.receiptDrawer} aria-live="polite">
+                <div className={styles.cardHeading}>
+                    <div><span className={styles.eyebrow}>RECEIPT</span><h2>{selectedTransaction.receipt_number || "Pending payment"}</h2></div>
+                    <div className={styles.receiptActions}>
+                        <button type="button" className={styles.textButton} onClick={() => window.print()} disabled={!receiptHtml}><i className="fa-solid fa-print"></i> Print</button>
+                    </div>
+                </div>
+                {receiptLoading && <p className={styles.muted}>Loading receipt...</p>}
+                {receiptError && <InlineError error={receiptError} />}
+                {receiptHtml && <div className={styles.printReceipt} dangerouslySetInnerHTML={{ __html: receiptHtml }} />}
+            </div>
+        </ClerkModal>}
     </>;
 }
 

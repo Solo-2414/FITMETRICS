@@ -78,6 +78,31 @@
     background-color: rgba(56, 189, 248, 0.1);
 }
 
+/* added for the dedicated walk-in check-in entry */
+.btnWalkInCheckin {
+    width: 100%;
+    background-color: rgba(16, 185, 129, 0.08);
+    border: 1px solid rgba(16, 185, 129, 0.55);
+    color: #6ee7b7;
+    padding: 10px;
+    border-radius: 8px;
+    font-family: var(--heading-font);
+    font-size: 0.85rem;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    cursor: pointer;
+    transition: background-color 0.2s, border-color 0.2s;
+    margin-top: 8px;
+}
+
+.btnWalkInCheckin:hover {
+    background-color: rgba(16, 185, 129, 0.14);
+    border-color: var(--green-color);
+}
+
 .navMenu {
     padding: 16px;
     display: flex;
