@@ -4,7 +4,7 @@ import {
   checkinQrExpiry, checkinQrStatus, createCheckinToken, decryptSavedCheckinToken,
   encryptSavedCheckinToken,
 } from '../lib/checkinQr.js';
-import { qrPaymentResponse } from '../lib/qrPayment.js';
+import { isPaymentSimulationEnabled, qrPaymentResponse } from '../lib/qrPayment.js';
 import { paymentMethodError } from '../lib/paymentModes.js';
 import { addDays } from '../lib/time.js';
 import { evaluateCheckinEligibility } from '../lib/checkinEligibility.js';
@@ -591,7 +591,7 @@ router.post('/clerk/walkins/qrph', async (req, res, next) => {
     const qr = await createQrphPayment({ payment: intent, amount: total, description: `FITMETRICS day pass - ${plan.name}`, metadata: { walkin_intent_id: intent.id }, expirySeconds: 300 });
     const updated = await supabaseAdmin.from('registration_intents').update({ provider_intent_id: qr.intentId, expires_at: qr.expiresAt }).eq('id', intent.id).select().single();
     if (updated.error) throw updated.error;
-    res.status(201).json(qrPaymentResponse({ paymentId: intent.id, qrImageUrl: qr.imageUrl, expiresAt: qr.expiresAt, amountTotal: total, simulationEnabled: process.env.NODE_ENV !== 'production' && process.env.ALLOW_PAYMENT_SIMULATION === 'true' }));
+    res.status(201).json(qrPaymentResponse({ paymentId: intent.id, qrImageUrl: qr.imageUrl, expiresAt: qr.expiresAt, amountTotal: total, simulationEnabled: isPaymentSimulationEnabled() }));
   } catch (error) {
     if (intent?.id) await supabaseAdmin.from('registration_intents').delete().eq('id', intent.id);
     next(error);
@@ -628,7 +628,7 @@ router.post('/clerk/walkins/qrph/:id/cancel', async (req, res, next) => {
 });
 
 router.post('/clerk/walkins/qrph/:id/simulate-paid', requireRole('admin', 'clerk'), async (req, res, next) => {
-  if (process.env.NODE_ENV === 'production' || process.env.ALLOW_PAYMENT_SIMULATION !== 'true') return res.status(404).json({ error: 'Not found.' });
+  if (!isPaymentSimulationEnabled()) return res.status(404).json({ error: 'Not found.' });
   try {
     const { data: intent, error } = await supabaseAdmin.from('registration_intents').select('*').eq('id', req.params.id).eq('kind', 'walkin').single();
     if (error || !intent) return res.status(404).json({ error: 'Walk-in QR payment was not found.' });
@@ -910,7 +910,7 @@ router.post('/clerk/register/qrph', async (req, res, next) => {
     await auditPayment(req.user.id, 'registration_qr_started', intent.id, { method: 'qrph' });
     res.status(201).json(qrPaymentResponse({
       paymentId: updated.id, qrImageUrl: qr.imageUrl, expiresAt: qr.expiresAt, amountTotal: total,
-      simulationEnabled: process.env.NODE_ENV !== 'production' && process.env.ALLOW_PAYMENT_SIMULATION === 'true',
+      simulationEnabled: isPaymentSimulationEnabled(),
     }));
   } catch (error) {
     if (intent?.id) await supabaseAdmin.from('registration_intents').delete().eq('id', intent.id);
@@ -951,7 +951,7 @@ export const simulatePaidRegistration = async ({
   finalize = finalizeIntent,
   audit = auditPayment,
 }) => {
-  if (process.env.NODE_ENV === 'production' || process.env.ALLOW_PAYMENT_SIMULATION !== 'true') return res.status(404).json({ error: 'Not found.' });
+  if (!isPaymentSimulationEnabled()) return res.status(404).json({ error: 'Not found.' });
   try {
     const { data: intent, error } = await loadIntent(req.params.id);
     if (error || !intent) return res.status(404).json({ error: 'Registration payment not found.' });
@@ -985,7 +985,7 @@ router.post('/clerk/memberships', async (req, res, next) => {
         .select('*').eq('member_id', member_id).eq('method', 'qrph').eq('status', 'pending').order('created_at', { ascending: false }).limit(1).maybeSingle();
       if (waitingError) return next(waitingError);
       if (waiting) {
-        const simulationEnabled = process.env.NODE_ENV !== 'production' && process.env.ALLOW_PAYMENT_SIMULATION === 'true';
+        const simulationEnabled = isPaymentSimulationEnabled();
         const summary = { payment_id: waiting.id, qr_image_url: null, expires_at: waiting.qr_expires_at, amount_total: Number(waiting.amount), plan_id: waiting.plan_id, coach_id: waiting.coach_id, simulation_enabled: simulationEnabled };
         if (waiting.plan_id === plan.id && (waiting.coach_id || null) === (coach?.id || null) && Number(waiting.amount) === total) {
           const remote = await getPaymongoIntent(waiting.provider_intent_id);
@@ -1009,7 +1009,7 @@ router.post('/clerk/memberships', async (req, res, next) => {
         await auditPayment(req.user.id, 'renewal_qr_started', payment.id, { method: 'qrph' });
         return res.status(201).json(qrPaymentResponse({
           paymentId: updated.id, qrImageUrl: qr.imageUrl, expiresAt: qr.expiresAt, amountTotal: total,
-          simulationEnabled: process.env.NODE_ENV !== 'production' && process.env.ALLOW_PAYMENT_SIMULATION === 'true',
+          simulationEnabled: isPaymentSimulationEnabled(),
         }));
       } catch (error) {
         await supabaseAdmin.from('payments').update({ status: 'failed', failure_reason: error.message }).eq('id', payment.id);

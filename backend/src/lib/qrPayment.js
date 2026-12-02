@@ -1,3 +1,5 @@
+export const isPaymentSimulationEnabled = (env = process.env) => env.ALLOW_PAYMENT_SIMULATION === 'true';
+
 export const qrPaymentResponse = ({ paymentId, qrImageUrl, expiresAt, amountTotal, simulationEnabled }) => ({
   payment_id: paymentId,
   qr_image_url: qrImageUrl,

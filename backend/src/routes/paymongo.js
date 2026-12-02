@@ -6,6 +6,7 @@ import { activatePaymentMembership, markPaymentNeedsReview } from '../services/m
 import { enqueueEmail } from '../services/emailQueue.js';
 import { notifyStaff } from '../services/notify.js';
 import { finalizeIntent } from '../services/registration.js';
+import { isPaymentSimulationEnabled } from '../lib/qrPayment.js';
 
 const router = Router();
 const paymongoUrl = 'https://api.paymongo.com/v1';
@@ -211,13 +212,13 @@ router.get('/clerk/payments/:id/qr', requireAuth, requireRole('admin', 'clerk'),
       qr_image_url: imageUrl,
       expires_at: payment.qr_expires_at,
       amount_total: Number(payment.amount),
-      simulation_enabled: process.env.NODE_ENV !== 'production' && process.env.ALLOW_PAYMENT_SIMULATION === 'true',
+      simulation_enabled: isPaymentSimulationEnabled(),
     });
   } catch (error) { next(error); }
 });
 
 router.post('/clerk/payments/:id/simulate-paid', requireAuth, requireRole('admin', 'clerk'), async (req, res, next) => {
-  if (process.env.NODE_ENV === 'production' || process.env.ALLOW_PAYMENT_SIMULATION !== 'true') return res.status(404).json({ error: 'Not found.' });
+  if (!isPaymentSimulationEnabled()) return res.status(404).json({ error: 'Not found.' });
   try {
     const { data: payment, error } = await supabaseAdmin.from('payments').select('*, membership_plans(*)').eq('id', req.params.id).single();
     if (error || !payment) return res.status(404).json({ error: 'Payment not found.' });

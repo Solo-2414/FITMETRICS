@@ -11,7 +11,7 @@ process.env.MAIL_FROM = 'test@fitmetrics.local';
 const { isCurrentDuplicateValue, normalizedDuplicateFields, registrationErrors, encryptFormForIntent, decryptForm } = await import('../src/services/registration.js');
 const { simulatePaidRegistration } = await import('../src/routes/clerk.js');
 const { priceFor } = await import('../src/routes/paymongo.js');
-const { qrPaymentResponse } = await import('../src/lib/qrPayment.js');
+const { isPaymentSimulationEnabled, qrPaymentResponse } = await import('../src/lib/qrPayment.js');
 const { stateFor } = await import('../src/services/membershipState.js');
 const { paymentMethodError } = await import('../src/lib/paymentModes.js');
 const { renderEmail, sendEmail } = await import('../src/services/mailer.js');
@@ -103,6 +103,12 @@ test('QR payment contract includes a valid five-minute response', async () => {
   assert.match(clerkSource, /qrPaymentResponse/);
 });
 
+test('payment simulation can be explicitly enabled for a presentation deployment', () => {
+  assert.equal(isPaymentSimulationEnabled({ NODE_ENV: 'production', ALLOW_PAYMENT_SIMULATION: 'true' }), true);
+  assert.equal(isPaymentSimulationEnabled({ NODE_ENV: 'production', ALLOW_PAYMENT_SIMULATION: 'false' }), false);
+  assert.equal(isPaymentSimulationEnabled({ NODE_ENV: 'production' }), false);
+});
+
 test('renewal QR failures do not use the checkout path', async () => {
   const renewalBlock = clerkSource.slice(clerkSource.indexOf("router.post('/clerk/memberships'"), clerkSource.indexOf("router.post('/clerk/attendance'"));
   assert.match(renewalBlock, /createQrphPayment/);
@@ -166,7 +172,7 @@ test('paid webhook, polling, and simulation share one finalizer', async () => {
 });
 
 test('simulate route handler finalizes one complete registration', async () => {
-  process.env.NODE_ENV = 'development';
+  process.env.NODE_ENV = 'production';
   process.env.ALLOW_PAYMENT_SIMULATION = 'true';
   const intent = { id: 'intent-1', provider_intent_id: 'pi-1', amount_total: 1200 };
   const result = {
