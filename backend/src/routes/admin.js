@@ -667,7 +667,15 @@ router.post('/admin/churn/:memberId/reminder', async (req, res, next) => {
     const queued = await enqueueEmail({
       emailType: 'expiry_reminder',
       recipient: member.email,
-      payload: { memberName: member.full_name, customMessage: String(req.body?.message || settings.data?.churn_reminder_message || 'We miss you at the gym. Come get your workout in today!').slice(0, 500) },
+      payload: {
+        memberName: member.full_name,
+        customMessage: String(
+          req.body?.message ||
+            settings.data?.churn_reminder_message ||
+            'We miss you at the gym. Come get your workout in today!',
+        ).slice(0, 500),
+        reminderKind: 'churn',
+      },
     });
     res.status(202).json({ queued: true, email: queued });
   } catch (error) { next(error); }
@@ -1082,8 +1090,8 @@ const announcementInput = (body = {}, current = null) => {
   const text = body.body ?? current?.body;
   const audience = body.audience ?? current?.audience ?? 'all';
   const status = body.status ?? current?.status ?? 'published';
-  const publishAt = body.publish_at ?? current?.publish_at ?? null;
-  const expiresAt = body.expires_at ?? current?.expires_at ?? null;
+  const publishAt = Object.hasOwn(body, 'publish_at') ? body.publish_at : current?.publish_at ?? null;
+  const expiresAt = Object.hasOwn(body, 'expires_at') ? body.expires_at : current?.expires_at ?? null;
   const pinned = body.pinned ?? current?.pinned ?? false;
   const sendEmail = body.send_email ?? current?.send_email ?? false;
   if (typeof title !== 'string' || title.trim().length < 3 || title.trim().length > 120) throw new Error('Title must be 3-120 characters.');
@@ -1091,8 +1099,14 @@ const announcementInput = (body = {}, current = null) => {
   if (!['all', 'admin', 'clerk', 'member'].includes(audience)) throw new Error('Invalid announcement audience.');
   if (!['draft', 'scheduled', 'published'].includes(status)) throw new Error('Status must be draft, scheduled, or published.');
   if (typeof pinned !== 'boolean' || typeof sendEmail !== 'boolean') throw new Error('Pinned and send_email must be boolean values.');
-  if (publishAt && Number.isNaN(Date.parse(publishAt))) throw new Error('Publish time must be a valid date.');
-  if (expiresAt && (Number.isNaN(Date.parse(expiresAt)) || (publishAt && new Date(expiresAt) <= new Date(publishAt)))) throw new Error('Expiry time must be after publish time.');
+  if ((publishAt !== null && typeof publishAt !== 'string') || (publishAt && Number.isNaN(Date.parse(publishAt)))) throw new Error('Publish time must be a valid date.');
+  if ((expiresAt !== null && typeof expiresAt !== 'string')) throw new Error('Expiry time must be a valid date.');
+  if (expiresAt) {
+    const effectivePublishAt = publishAt || (status === 'published' ? new Date().toISOString() : null);
+    if (Number.isNaN(Date.parse(expiresAt)) || (effectivePublishAt && new Date(expiresAt) <= new Date(effectivePublishAt))) {
+      throw new Error('Expiry time must be after publish time.');
+    }
+  }
   if (status === 'scheduled' && (!publishAt || new Date(publishAt) <= new Date())) throw new Error('Scheduled publish time must be in the future.');
   return { title: title.trim(), body: text.trim(), audience, status, publish_at: publishAt, expires_at: expiresAt, pinned, send_email: sendEmail };
 };

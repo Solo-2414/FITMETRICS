@@ -5,6 +5,7 @@ import { mfaGate } from '../lib/mfaGate.js';
 import { hashAdminDeviceId } from '../lib/adminFaceOtpCrypto.js';
 import { isAdminDeviceExemptPath, isValidAdminDeviceId } from '../lib/adminDeviceTrust.js';
 import { getAdminDeviceStatus } from '../services/adminDeviceTrust.js';
+import { isMembershipExpired, MEMBERSHIP_EXPIRED_MESSAGE } from '../services/membershipState.js';
 
 /**
  * Verifies the Supabase access token (JWT) sent by the frontend as
@@ -35,6 +36,12 @@ export async function requireAuth(req, res, next) {
       return res.status(403).json({ error: `Account is ${profile.status}.` });
     }
     if (profile.role === 'member') {
+      if (await isMembershipExpired(profile.id)) {
+        return res.status(403).json({
+          error: MEMBERSHIP_EXPIRED_MESSAGE,
+          code: 'MEMBERSHIP_EXPIRED',
+        });
+      }
       const status = maintenanceStatus(await getGymSettings());
       if (status.maintenance) return res.status(503).json(status);
     }

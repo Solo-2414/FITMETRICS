@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import styles from "./CheckIn.module.css";
@@ -37,9 +37,13 @@ export default function CheckIn() {
     const [step, setStep] = useState("phone");
     const [lookup, setLookup] = useState(null);
     const [busy, setBusy] = useState(false);
+    const [sendingCode, setSendingCode] = useState(false);
+    const [codeSent, setCodeSent] = useState(false);
+    const [resendCooldown, setResendCooldown] = useState(0);
     const [error, setError] = useState("");
     const [code, setCode] = useState("");
     const toast = useToast();
+    const autoSendToken = useRef("");
 
     useEffect(() => {
         if (!token) {
@@ -77,18 +81,37 @@ export default function CheckIn() {
             setBusy(false);
         }
     };
-    const sendCode = async () => {
-        setBusy(true);
+    const sendCode = useCallback(async () => {
+        if (!lookup) return;
+        setSendingCode(true);
         try {
             const result = await api("/public/checkin/send-code", { method: "POST", body: { t: token, phone, confirm_token: lookup.confirm_token } });
-            if (result.status === "needs_clerk") throw new Error(result.message);
-            setStep("verify");
+            if (result.status === "needs_clerk") {
+                toast.error(result.message || "Please see the front desk to check in.");
+                return;
+            }
+            setCodeSent(true);
+            setResendCooldown(30);
         } catch (requestError) {
             toast.error(toastError(requestError));
         } finally {
-            setBusy(false);
+            setSendingCode(false);
         }
-    };
+    }, [lookup, phone, toast, token]);
+    useEffect(() => {
+        if (step !== "verify" || !lookup?.confirm_token || autoSendToken.current === lookup.confirm_token) return;
+        autoSendToken.current = lookup.confirm_token;
+        setCodeSent(false);
+        setResendCooldown(0);
+        sendCode();
+    }, [lookup, sendCode, step]);
+    useEffect(() => {
+        if (step !== "verify" || resendCooldown <= 0) return undefined;
+        const timer = window.setInterval(() => {
+            setResendCooldown((remaining) => Math.max(0, remaining - 1));
+        }, 1000);
+        return () => window.clearInterval(timer);
+    }, [resendCooldown, step]);
     const verifyCode = async (event) => {
         event.preventDefault();
         setBusy(true);
@@ -147,13 +170,20 @@ export default function CheckIn() {
                 {step === "verify" && lookup && (
                     <div>
                         <h1>Verify your phone</h1>
-                        <p className={styles.muted}>We sent a 6-digit code to {lookup.masked_email || "your email on file"}.</p>
+                        <p className={styles.muted}>
+                            {sendingCode
+                                ? `${codeSent ? "Sending another" : "Sending a"} 6-digit code to ${lookup.masked_email || "your email on file"}.`
+                                : codeSent
+                                    ? `We sent a 6-digit code to ${lookup.masked_email || "your email on file"}.`
+                                    : "A code has not been sent yet."}
+                        </p>
                         <form onSubmit={verifyCode}>
                             <label htmlFor="checkin-code">Email code</label>
                             <input id="checkin-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))} />
-                            <button disabled={busy || code.length !== 6} type="submit">{busy ? "Verifying..." : "Verify code"}</button>
+                            <button disabled={busy || sendingCode || code.length !== 6} type="submit">{busy ? "Verifying..." : "Verify code"}</button>
                         </form>
-                        <button className={styles.link} disabled={busy} onClick={sendCode}>Email me a code</button>
+                        <button className={styles.link} disabled={busy || sendingCode || resendCooldown > 0} onClick={sendCode}>{sendingCode ? "Sending..." : "Resend code"}</button>
+                        {resendCooldown > 0 && <p className={styles.muted} aria-live="polite">You can resend in {resendCooldown}s.</p>}
                     </div>
                 )}
                 {step === "done" && lookup && (

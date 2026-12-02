@@ -6,7 +6,21 @@ import InlineError from "../../components/ui/InlineError";
 import { toastError, useToast } from "../../components/ui/toast/useToast";
 import { useConfirm } from "../../components/ui/toast/useConfirm";
 
-const formatDate = (value) => value ? new Date(value).toLocaleString() : "No date";
+const formatDate = (value) => value
+    ? new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", dateStyle: "medium", timeStyle: "short" }).format(new Date(value))
+    : "No date";
+const manilaDateTimeValue = (value) => {
+    if (!value) return "";
+    const date = new Date(new Date(value).getTime() + 8 * 60 * 60 * 1000);
+    return date.toISOString().slice(0, 16);
+};
+const manilaDateTimeIso = (value) => {
+    if (!value) return null;
+    const [date, time] = value.split("T");
+    const [year, month, day] = date.split("-").map(Number);
+    const [hours, minutes] = time.split(":").map(Number);
+    return new Date(Date.UTC(year, month - 1, day, hours - 8, minutes)).toISOString();
+};
 const audienceLabel = (value) => ({ all: "Everyone", member: "Members", clerk: "Clerks", admin: "Admins" }[value] || value);
 
 export default function AdminAnnouncements() {
@@ -18,6 +32,7 @@ export default function AdminAnnouncements() {
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [bodyLength, setBodyLength] = useState(0);
+    const [publishMode, setPublishMode] = useState("published");
     const formRef = useRef(null);
     const [statusFilter, setStatusFilter] = useState("all");
     const [audienceFilter, setAudienceFilter] = useState("all");
@@ -57,18 +72,27 @@ export default function AdminAnnouncements() {
     const visibleAnnouncements = filteredAnnouncements.slice((announcementPage - 1) * 4, announcementPage * 4);
 
     const updateAnnouncement = async (id, updates) => {
+        const updated = await api(`/admin/announcements/${id}`, { method: "PATCH", body: updates });
+        setAnnouncements((items) => items.map((item) => item.id === id ? { ...item, ...updated } : item));
+        await load();
+        return updated;
+    };
+    const handleAnnouncementUpdate = async (id, updates, successMessage) => {
         try {
-            const updated = await api(`/admin/announcements/${id}`, { method: "PATCH", body: updates });
-            setAnnouncements((items) => items.map((item) => item.id === id ? { ...item, ...updated } : item));
-            await load();
-        } catch (err) { setError(err.message); throw err; }
+            const updated = await updateAnnouncement(id, updates);
+            if (updated.warning) toast.warning(updated.warning);
+            else toast.success(successMessage);
+        } catch (err) {
+            toast.error(toastError(err));
+        }
     };
 
     const createAnnouncement = async (event) => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
+        const status = form.get("status");
         const sendEmail = form.get("send_email") === "on";
-        if (sendEmail) {
+        if (sendEmail && status === "published") {
             const count = Number(summary.active_recipients?.[form.get("audience")] ?? summary.active_recipients?.all ?? 0);
             if (!await confirm({ title: "Send announcement?", message: `This will send an email to exactly ${count} active recipient${count === 1 ? "" : "s"}. Continue?` })) return;
         }
@@ -76,15 +100,19 @@ export default function AdminAnnouncements() {
         try {
             const created = await api("/admin/announcements", { method: "POST", body: {
                 title: form.get("title"), body: form.get("body"), audience: form.get("audience"),
-                status: form.get("status"), publish_at: form.get("publish_at") || null,
-                expires_at: form.get("expires_at") || null, pinned: form.get("pinned") === "on", send_email: sendEmail,
+                status,
+                publish_at: status === "scheduled" ? manilaDateTimeIso(form.get("publish_at")) : null,
+                expires_at: status === "draft" ? null : manilaDateTimeIso(form.get("expires_at")),
+                pinned: form.get("pinned") === "on", send_email: sendEmail,
             }});
             setAnnouncements((items) => [created, ...items]);
             formRef.current?.reset();
             setBodyLength(0);
+            setPublishMode("published");
             await load();
-            toast.success("Announcement created.");
-        } catch (err) { toast.error(err.message); } finally { setSaving(false); }
+            if (created.warning) toast.warning(created.warning);
+            else toast.success(status === "draft" ? "Draft saved." : status === "scheduled" ? "Announcement scheduled." : "Announcement published.");
+        } catch (err) { toast.error(toastError(err)); } finally { setSaving(false); }
     };
 
     const removeAnnouncement = async (item) => {
@@ -102,8 +130,8 @@ export default function AdminAnnouncements() {
             title: item.title || "",
             body: item.body || "",
             audience: item.audience || "all",
-            publish_at: item.publish_at ? item.publish_at.slice(0, 16) : "",
-            expires_at: item.expires_at ? item.expires_at.slice(0, 16) : "",
+            publish_at: manilaDateTimeValue(item.publish_at),
+            expires_at: manilaDateTimeValue(item.expires_at),
             pinned: Boolean(item.pinned),
         });
     };
@@ -111,14 +139,17 @@ export default function AdminAnnouncements() {
         event.preventDefault();
         if (!editAnnouncement) return;
         try {
-            await updateAnnouncement(editAnnouncement.id, {
+            const updates = {
                 title: editDraft.title,
                 body: editDraft.body,
-                audience: editDraft.audience,
-                publish_at: editDraft.publish_at || null,
-                expires_at: editDraft.expires_at || null,
                 pinned: editDraft.pinned,
-            });
+            };
+            if (editAnnouncement.status !== "published") {
+                updates.audience = editDraft.audience;
+                updates.publish_at = manilaDateTimeIso(editDraft.publish_at);
+                updates.expires_at = manilaDateTimeIso(editDraft.expires_at);
+            }
+            await updateAnnouncement(editAnnouncement.id, updates);
             setEditAnnouncement(null);
             toast.success("Announcement updated.");
         } catch (err) {
@@ -168,8 +199,8 @@ export default function AdminAnnouncements() {
                             <div className={styles.metaText}><i className="fa-regular fa-clock"></i> {audienceLabel(item.audience)} · Published {formatDate(item.publish_at)} · Expires {formatDate(item.expires_at)}</div>
                             <h3 className={styles.cardTitle}>{item.title}</h3><p className={styles.cardDesc}>{item.body}</p>
                             <div className="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center mt-4 gap-3"><div className={styles.cardMetrics}><span><i className="fa-regular fa-bell"></i> {item.delivery?.inAppDelivered ?? 0} delivered</span><span className={styles.metricSeparator}>•</span><span>{item.delivery?.readRate ?? 0}% read</span><span className={styles.metricSeparator}>•</span><span><i className="fa-regular fa-envelope"></i> {item.delivery?.emailsSent ?? 0}/{item.email_total ?? 0} emails sent</span></div><div className="d-flex gap-2 flex-wrap">
-                                {item.status === "draft" && <button className={styles.btnActionSecondary} onClick={() => updateAnnouncement(item.id, { status: "published" })}><i className="fa-solid fa-paper-plane"></i> Publish</button>}
-                                {item.status !== "archived" && <button className={styles.btnActionIconOutline} onClick={() => updateAnnouncement(item.id, { pinned: !item.pinned })}><i className="fa-solid fa-thumbtack"></i> {item.pinned ? "Unpin" : "Pin"}</button>}
+                                {item.status === "draft" && <button className={styles.btnActionSecondary} onClick={() => handleAnnouncementUpdate(item.id, { status: "published" }, "Announcement published.")}><i className="fa-solid fa-paper-plane"></i> Publish</button>}
+                                {item.status !== "archived" && <button className={styles.btnActionIconOutline} onClick={() => handleAnnouncementUpdate(item.id, { pinned: !item.pinned }, item.pinned ? "Announcement unpinned." : "Announcement pinned.")}><i className="fa-solid fa-thumbtack"></i> {item.pinned ? "Unpin" : "Pin"}</button>}
                                 {item.status !== "archived" && <button className={styles.btnActionIcon} onClick={() => openEditModal(item)}><i className="fa-solid fa-pen"></i></button>}
                                 <button className={styles.btnActionIconDanger} onClick={() => removeAnnouncement(item)}><i className="fa-regular fa-trash-can"></i></button>
                             </div></div>
@@ -191,10 +222,10 @@ export default function AdminAnnouncements() {
                             <div className="mb-3"><label className={styles.formLabel}>Target Audience</label><select className={styles.formInput} name="audience" defaultValue="all"><option value="all">Everyone</option><option value="member">Members</option><option value="clerk">Clerks</option><option value="admin">Admins</option></select></div>
                             {/* field-error: required-field indicator */}
                             <div className="mb-3"><label className={styles.formLabel}>Message Text <span className="text-danger">*</span></label><textarea className={styles.formTextarea} name="body" rows="3" maxLength="500" required onChange={(event) => setBodyLength(event.target.value.length)} /><div className="d-flex justify-content-between mt-2"><span className={styles.helperText}>Plain text only</span><span className={styles.helperText}>{bodyLength}/500</span></div></div>
-                            <div className="mb-3"><label className={styles.formLabel}>Publish</label><select className={styles.formInput} name="status" defaultValue="published"><option value="published">Publish now</option><option value="scheduled">Schedule</option><option value="draft">Save as draft</option></select></div>
+                            <div className="mb-3"><label className={styles.formLabel}>Publish</label><select className={styles.formInput} name="status" value={publishMode} onChange={(event) => setPublishMode(event.target.value)}><option value="published">Publish now</option><option value="scheduled">Schedule</option><option value="draft">Save as draft</option></select></div>
                             <div className={styles.scheduleGrid}>
-                                <div><label className={styles.formLabel}>Publish date and time (for scheduled)</label><input className={styles.formInputDate} type="datetime-local" name="publish_at" /></div>
-                                <div><label className={styles.formLabel}>Expiry (optional)</label><input className={styles.formInputDate} type="datetime-local" name="expires_at" /></div>
+                                <div><label className={styles.formLabel}>Publish date and time (for scheduled)</label><input className={styles.formInputDate} type="datetime-local" name="publish_at" disabled={publishMode !== "scheduled"} /></div>
+                                <div><label className={styles.formLabel}>Expiry (optional)</label><input className={styles.formInputDate} type="datetime-local" name="expires_at" disabled={publishMode !== "scheduled"} /></div>
                             </div>
                             <div className={styles.createOptions}>
                                 <label><input type="checkbox" name="pinned" id="announcement-pinned" /> Pin to member portal</label>

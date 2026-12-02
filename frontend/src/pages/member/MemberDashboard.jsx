@@ -6,6 +6,7 @@ import styles from "./MemberDashboard.module.css";
 import InlineError from "../../components/ui/InlineError";
 import { api } from "../../lib/api";
 import { subscribeAttendanceChanged } from "../../lib/attendanceEvents";
+import { dateValue } from "../../lib/dates";
 
 // added Tuesday on the variables
 const MANILA_WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -28,14 +29,26 @@ export default function MemberDashboard() {
         };
         refresh();
         const unsubscribe = subscribeAttendanceChanged(refresh);
+        const refreshMembership = () => {
+            if (document.visibilityState === "visible" && navigator.onLine) refresh();
+        };
+        const timer = window.setInterval(refreshMembership, 15000);
+        window.addEventListener("fitmetrics:membership-changed", refreshMembership);
+        document.addEventListener("visibilitychange", refreshMembership);
         return () => {
             active = false;
             unsubscribe();
+            window.clearInterval(timer);
+            window.removeEventListener("fitmetrics:membership-changed", refreshMembership);
+            document.removeEventListener("visibilitychange", refreshMembership);
         };
     }, []);
     // added const membership and const plan to get the membership and plan data from the dashboard
     const membership = dashboard?.membership;
+    const nextMembership = dashboard?.next_membership;
+    const renewalMembership = nextMembership?.id !== membership?.id ? nextMembership : null;
     const plan = membership?.membership_plans;
+    const nextPlan = renewalMembership?.membership_plans;
     const attendance = dashboard?.attendance;
     const workoutPlan = dashboard?.workoutPlan;
     const todayShortName = new Intl.DateTimeFormat("en-US", {
@@ -50,11 +63,13 @@ export default function MemberDashboard() {
         timeZone: "Asia/Manila",
         weekday: "long",
     }).format(new Date());
-    const expiration = membership?.end_date
-        ? new Date(membership.end_date).toLocaleDateString("en-US", {
+    const expirationDate = renewalMembership?.end_date || membership?.end_date;
+    const expiration = expirationDate
+        ? new Date(`${expirationDate}T00:00:00+08:00`).toLocaleDateString("en-US", {
               month: "long",
               day: "numeric",
               year: "numeric",
+              timeZone: "Asia/Manila",
           })
         : "...";
     const [profile, setProfile] = useState(null);
@@ -65,24 +80,28 @@ export default function MemberDashboard() {
     }, []);
     // changed the && to || (and to or)
     const loading = !dashboard || !profile;
-    const getDaysRemainingText = (expiration) => {
-        if (!expiration) return "";
-
-        // Set both dates to midnight to ensure an accurate day calculation regardless of current time
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-
-        const expDate = new Date(expiration);
-        expDate.setHours(0, 0, 0, 0);
-
-        const diffInMs = expDate - today;
-        const diffInDays = Math.round(diffInMs / (1000 * 60 * 60 * 24));
-
-        if (diffInDays < 0) return "Expired";
-        if (diffInDays === 0) return "Expires Today";
-        if (diffInDays === 1) return "1 Day Remaining";
-        return `${diffInDays} Days Remaining`;
+    const getExpirationStatus = (date) => {
+        if (!date) return { text: "", className: styles.kpiStatusPositive };
+        const [year, month, day] = date.split("-").map(Number);
+        const [todayYear, todayMonth, todayDay] = dateValue().split("-").map(Number);
+        const diffInDays = Math.round(
+            (Date.UTC(year, month - 1, day) - Date.UTC(todayYear, todayMonth - 1, todayDay)) / 86400000,
+        );
+        if (diffInDays >= 10) {
+            return { text: `${diffInDays} Days Remaining`, className: styles.kpiStatusPositive };
+        }
+        if (diffInDays >= 5) {
+            return { text: `${diffInDays} Days Before Expiration`, className: styles.kpiStatusWarning };
+        }
+        if (diffInDays >= 0) {
+            return {
+                text: `${diffInDays} Days Before Expiration | Renew Your Membership`,
+                className: styles.kpiStatusDanger,
+            };
+        }
+        return { text: "Expired | Renew Your Membership", className: styles.kpiStatusDanger };
     };
+    const expirationStatus = getExpirationStatus(expirationDate);
     return (
         <MemberLayout>
             {error && <InlineError error={error} />}
@@ -145,6 +164,14 @@ export default function MemberDashboard() {
                                     <i className="fa-regular fa-circle-check"></i>{" "}
                                     Active Plan
                                 </div>
+                                {renewalMembership && (
+                                    <div className={styles.kpiSubPositive}>
+                                        Next: {nextPlan?.name || "Membership"} ·{" "}
+                                        starts {new Date(`${renewalMembership.start_date}T00:00:00+08:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "Asia/Manila" })} · ends{" "}
+                                        {new Date(`${renewalMembership.end_date}T00:00:00+08:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "Asia/Manila" })} · Coach{" "}
+                                        {renewalMembership.coaches?.display_name || "No coach"}
+                                    </div>
+                                )}
                             </div>
                         </div>
 
@@ -191,9 +218,9 @@ export default function MemberDashboard() {
                                 <h3 className={styles.kpiValue}>
                                     {expiration}
                                 </h3>
-                                <div className={styles.kpiStatusWarning}>
+                                <div className={expirationStatus.className}>
                                     <i className="fa-regular fa-clock"></i>{" "}
-                                    {getDaysRemainingText(expiration)}
+                                    {expirationStatus.text}
                                 </div>
                             </div>
                         </div>
@@ -212,7 +239,7 @@ export default function MemberDashboard() {
                                             TODAY'S ROUTINE
                                         </span>
                                         <h4 className={styles.panelTitle}>
-                                            {todayName}:
+                                            {todayName}:{" "}
                                             {todayPlan?.title ||
                                                 "No workout scheduled"}
                                             {todayPlan?.focus
@@ -288,7 +315,7 @@ export default function MemberDashboard() {
                                     </span>
                                     <Link
                                         to="/member/workout-plans"
-                                        className={styles.footerLink}
+                                        className={`${styles.footerLink} ${styles.footerLinkBlue}`}
                                     >
                                         Go to Workout Plans{" "}
                                         <i className="fa-solid fa-arrow-right"></i>
@@ -313,7 +340,7 @@ export default function MemberDashboard() {
                                     </div>
                                     <Link
                                         to="/member/attendance"
-                                        className={styles.footerLink}
+                                        className={`${styles.footerLink} ${styles.footerLinkBlue}`}
                                     >
                                         View Full History{" "}
                                         <i className="fa-solid fa-arrow-right"></i>
@@ -421,41 +448,19 @@ export default function MemberDashboard() {
                                 </div>
 
                                 <div className="d-flex flex-column gap-3">
-                                    <div className={`${styles.noticeItem} p-3`}>
-                                        <h6 className="d-flex align-items-center gap-2 mb-2 text-white">
-                                            <i className="fa-regular fa-clock text-primary"></i>{" "}
-                                            Holiday Hours This Friday
-                                        </h6>
-                                        <p
-                                            className="mb-0 text-secondary"
-                                            style={{
-                                                fontSize: "0.8rem",
-                                                lineHeight: "1.5",
-                                            }}
-                                        >
-                                            Gym is open from 6:00 AM to 9:30 PM.
-                                            Regular floor coaches available
-                                            until 7:00 PM.
-                                        </p>
-                                    </div>
-                                    <div className={`${styles.noticeItem} p-3`}>
-                                        <h6 className="d-flex align-items-center gap-2 mb-2 text-white">
-                                            <i className="fa-solid fa-dumbbell text-success"></i>{" "}
-                                            Tip from Coach Analyn
-                                        </h6>
-                                        <p
-                                            className="mb-0 text-secondary"
-                                            style={{
-                                                fontSize: "0.8rem",
-                                                lineHeight: "1.5",
-                                            }}
-                                        >
-                                            "Remember to stay hydrated and
-                                            kindly re-rack your dumbbells &
-                                            plates after training. Keep the gym
-                                            friendly and safe for all!"
-                                        </p>
-                                    </div>
+                                    {dashboard?.announcements?.length ? dashboard.announcements.map((announcement) => (
+                                        <div className={`${styles.noticeItem} p-3`} key={announcement.id}>
+                                            <h6 className="d-flex align-items-center gap-2 mb-2 text-white">
+                                                <i className="fa-regular fa-clock text-primary"></i>{" "}
+                                                {announcement.title}
+                                            </h6>
+                                            <p className="mb-0 text-secondary" style={{ fontSize: "0.8rem", lineHeight: "1.5" }}>
+                                                {announcement.body}
+                                            </p>
+                                        </div>
+                                    )) : (
+                                        <p className="text-secondary mb-0">No pinned announcements right now.</p>
+                                    )}
                                 </div>
                             </div>
                         </div>

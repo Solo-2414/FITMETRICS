@@ -8,11 +8,12 @@ import { getGymSettings, maintenanceStatus } from '../services/maintenance.js';
 import { notifyStaff } from '../services/notify.js';
 import { dayStart, nextDayStart, today } from '../utils/time.js';
 import { sendEmail } from '../services/mailer.js';
+import { PUBLIC_CHECKIN_REQUEST_LIMIT, tooManyCheckinFailures } from '../lib/checkinRateLimits.js';
 
 const router = Router();
 const publicLimiter = rateLimit({
   windowMs: 10 * 60 * 1000,
-  limit: 20,
+  limit: PUBLIC_CHECKIN_REQUEST_LIMIT,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many attempts. Please wait and try again.' },
@@ -52,7 +53,7 @@ const displayName = (name) => {
   const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
   return parts.length > 1 ? `${parts[0]} ${parts.at(-1)[0]}.` : parts[0] || 'Member';
 };
-const requestIp = (req) => req.headers['x-forwarded-for']?.split(',')[0].trim() || req.socket.remoteAddress || '';
+const requestIp = (req) => req.ip || '';
 const qrForToken = async (token) => {
   const { data, error } = await supabaseAdmin.from('checkin_qr_codes').select('*').eq('token_hash', hash(token)).maybeSingle();
   if (error) throw error;
@@ -69,14 +70,6 @@ const recordAttempt = async ({ qrId, phoneHash, ipHash, outcome, confirmTokenHas
     qr_id: qrId, phone_hash: phoneHash, ip_hash: ipHash, outcome, confirm_token_hash: confirmTokenHash,
   });
   if (error) throw error;
-};
-const tooMany = async ({ column, value, qrId }) => {
-  const query = supabaseAdmin.from('checkin_attempts').select('id', { count: 'exact', head: true })
-    .gte('created_at', new Date(Date.now() - 10 * 60 * 1000).toISOString());
-  const scoped = column === 'qr_id' ? query.eq(column, qrId) : query.eq(column, value);
-  const result = await scoped;
-  if (result.error) throw result.error;
-  return (result.count || 0) >= (column === 'qr_id' ? 30 : 5);
 };
 const publicError = (res, status, error) => res.status(status).json({ error });
 const deviceLabel = (userAgent) => {
@@ -138,7 +131,9 @@ router.post('/public/checkin/lookup', async (req, res, next) => {
     if (!phone) return publicError(res, 422, 'Enter a valid Philippine mobile number.');
     const phoneHash = hash(phone);
     const ipHash = hash(requestIp(req));
-    if (await tooMany({ column: 'phone_hash', value: phoneHash }) || await tooMany({ column: 'ip_hash', value: ipHash }) || await tooMany({ column: 'qr_id', qrId: qr.id })) {
+    if (await tooManyCheckinFailures({ supabase: supabaseAdmin, column: 'phone_hash', value: phoneHash })
+      || await tooManyCheckinFailures({ supabase: supabaseAdmin, column: 'ip_hash', value: ipHash })
+      || await tooManyCheckinFailures({ supabase: supabaseAdmin, column: 'qr_id', qrId: qr.id })) {
       res.set('Retry-After', '600');
       await recordAttempt({ qrId: qr.id, phoneHash, ipHash, outcome: 'rate_limited' });
       return publicError(res, 429, 'Too many attempts. Please wait 10 minutes and try again.');
@@ -147,7 +142,10 @@ router.post('/public/checkin/lookup', async (req, res, next) => {
       .select('id, full_name, status, email, phone_normalized').eq('role', 'member').eq('phone_normalized', phone);
     if (profileError) return next(profileError);
     await recordAttempt({ qrId: qr.id, phoneHash, ipHash, outcome: 'lookup' });
-    if (!profiles?.length || profiles.length !== 1) return res.json({ status: 'not_found', message: "We couldn't find an active membership for this number. Please see the front desk." });
+    if (!profiles?.length || profiles.length !== 1) {
+      await recordAttempt({ qrId: qr.id, phoneHash, ipHash, outcome: 'not_found' });
+      return res.json({ status: 'not_found', message: "We couldn't find an active membership for this number. Please see the front desk." });
+    }
     const member = profiles[0];
     const membership = await getMembershipState(member.id);
     const current = membership.current;
@@ -161,14 +159,17 @@ router.post('/public/checkin/lookup', async (req, res, next) => {
       .eq('member_id', member.id).eq('status', 'open').is('check_out_at', null).maybeSingle();
     if (openError) return next(openError);
     if (current && open) status = 'already_in';
-    if (status !== 'ready' && status !== 'already_in') return res.json({ status, message });
+    if (status !== 'ready' && status !== 'already_in') {
+      if (status === 'not_found') await recordAttempt({ qrId: qr.id, phoneHash, ipHash, outcome: 'not_found' });
+      return res.json({ status, message });
+    }
     if (settings.checkin_security_mode !== 'phone_only' && !member.email) {
       return res.json({ status: 'needs_clerk', message: 'Please see the front desk to check in.' });
     }
     const trusted = settings.checkin_security_mode !== 'phone_only'
       ? await findTrustedDevice(member.id, deviceId, req.body?.device_secret)
       : true;
-    const payload = { member_id: member.id, qr_id: qr.id, action: open ? 'check_out' : 'check_in', exp: Date.now() + 120000, nonce: crypto.randomBytes(12).toString('hex') };
+    const payload = { member_id: member.id, qr_id: qr.id, action: open ? 'check_out' : 'check_in', verified: Boolean(trusted), exp: Date.now() + 120000, nonce: crypto.randomBytes(12).toString('hex') };
     const confirmToken = sign(payload);
     await recordAttempt({ qrId: qr.id, phoneHash, ipHash, outcome: 'confirm_issued', confirmTokenHash: hash(confirmToken) });
     const { error: usageError } = await supabaseAdmin.from('checkin_qr_codes')
@@ -183,7 +184,7 @@ router.post('/public/checkin/lookup', async (req, res, next) => {
   } catch (error) { return next(error); }
 });
 
-router.post('/public/checkin/send-code', async (req, res, next) => {
+export const createSendCodeHandler = (emailSender = sendEmail) => async (req, res, next) => {
   try {
     const token = String(req.body?.t || '');
     const phone = normalizePhone(req.body?.phone);
@@ -195,8 +196,9 @@ router.post('/public/checkin/send-code', async (req, res, next) => {
     const since = new Date(Date.now() - 3600000).toISOString();
     const memberResult = await supabaseAdmin.from('profiles').select('id, email').eq('id', lookupPayload.member_id).eq('role', 'member').eq('phone_normalized', phone).maybeSingle();
     if (memberResult.error) return next(memberResult.error);
+    if (!memberResult.data) return publicError(res, 400, 'This verification request is no longer valid.');
     const [memberLimit, ipLimit] = await Promise.all([
-      supabaseAdmin.from('member_check_in_codes').select('id', { count: 'exact', head: true }).eq('member_id', memberResult.data?.id || '').gte('created_at', since),
+      supabaseAdmin.from('member_check_in_codes').select('id', { count: 'exact', head: true }).eq('member_id', memberResult.data.id).gte('created_at', since),
       supabaseAdmin.from('checkin_attempts').select('id', { count: 'exact', head: true }).eq('ip_hash', ipHash).eq('outcome', 'code_sent').gte('created_at', since),
     ]);
     if (memberLimit.error) return next(memberLimit.error);
@@ -207,15 +209,17 @@ router.post('/public/checkin/send-code', async (req, res, next) => {
     if (daily.error) return next(daily.error);
     if ((daily.count || 0) >= Number(process.env.EMAIL_DAILY_LIMIT || 400)) return publicError(res, 503, 'Email verification is temporarily unavailable. Please see the front desk.');
     const code = String(crypto.randomInt(100000, 1000000));
-    const member = memberResult.data[0];
+    const member = memberResult.data;
     const { error: insertError } = await supabaseAdmin.from('member_check_in_codes').insert({ member_id: member.id, code_hash: codeHash(code), expires_at: new Date(Date.now() + 600000).toISOString() });
     if (insertError) return next(insertError);
-    const email = await sendEmail({ recipient: member.email, emailType: 'checkin_code', payload: { code }, providers: ['primary', 'backup'] });
+    const email = await emailSender({ recipient: member.email, emailType: 'checkin_code', payload: { code }, providers: ['primary', 'backup'] });
     await supabaseAdmin.from('email_log').insert({ email_type: 'checkin_code', recipient: member.email, status: 'sent', provider: email.provider, provider_message_id: email.messageId, sent_at: new Date().toISOString(), payload: {} });
     await recordAttempt({ qrId: qr.id, phoneHash, ipHash, outcome: 'code_sent' });
     return res.json({ status: 'sent' });
   } catch (error) { return next(error); }
-});
+};
+
+router.post('/public/checkin/send-code', createSendCodeHandler());
 
 router.post('/public/checkin/verify-code', async (req, res, next) => {
   try {
@@ -234,11 +238,12 @@ router.post('/public/checkin/verify-code', async (req, res, next) => {
     if (!record || record.attempts >= 5) return publicError(res, 400, 'That code is invalid or expired.');
     if (!safeEqual(record.code_hash, codeHash(code))) {
       await supabaseAdmin.from('member_check_in_codes').update({ attempts: record.attempts + 1, used_at: record.attempts + 1 >= 5 ? new Date().toISOString() : null }).eq('id', record.id);
+      await recordAttempt({ qrId: qr.id, phoneHash: hash(phone), ipHash: hash(requestIp(req)), outcome: 'wrong_code' });
       return publicError(res, 400, 'That code is invalid or expired.');
     }
     await supabaseAdmin.from('member_check_in_codes').update({ used_at: new Date().toISOString() }).eq('id', record.id);
     const issued = await issueDevice(member.id, deviceId, req.get('user-agent'));
-    const confirmToken = sign({ member_id: member.id, qr_id: qr.id, action: 'check_in', exp: Date.now() + 120000, nonce: crypto.randomBytes(12).toString('hex') });
+    const confirmToken = sign({ member_id: member.id, qr_id: qr.id, action: 'check_in', verified: true, exp: Date.now() + 120000, nonce: crypto.randomBytes(12).toString('hex') });
     return res.json({ status: 'verified', confirm_token: confirmToken, device_secret: issued.deviceSecret });
   } catch (error) { return next(error); }
 });
@@ -248,6 +253,7 @@ router.post('/public/checkin/confirm', async (req, res, next) => {
     const payload = verify(req.body?.confirm_token);
     const deviceId = String(req.body?.device_id || '').slice(0, 100);
     if (!payload || !payload.member_id || !payload.qr_id || !deviceId) return publicError(res, 400, 'This confirmation has expired. Start again with the current QR code.');
+    if (payload.verified !== true) return publicError(res, 403, 'Please verify this phone first.');
     const ipHash = hash(requestIp(req));
     const tokenHash = hash(req.body.confirm_token);
     const used = await supabaseAdmin.from('checkin_attempts').select('id').eq('confirm_token_hash', tokenHash).eq('outcome', 'confirmed').maybeSingle();

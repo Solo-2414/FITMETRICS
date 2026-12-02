@@ -9,8 +9,8 @@ const stateFor = (rows, date) => {
   const queued = active
     .filter((row) => row.start_date > date)
     .sort((a, b) => a.start_date.localeCompare(b.start_date));
-  const lastExpired = active
-    .filter((row) => row.end_date < date)
+  const lastExpired = (rows || [])
+    .filter((row) => row.status === 'expired' || (row.status === 'active' && row.end_date < date))
     .sort((a, b) => b.end_date.localeCompare(a.end_date))[0] || null;
   return { current, queued, last_expired: lastExpired };
 };
@@ -32,6 +32,24 @@ export const getMembershipState = async (memberIdOrIds) => {
   }
   return stateFor(grouped.get(validIds[0]), today());
 };
+
+export const isMembershipExpired = async (memberId) => {
+  const currentDate = today();
+  const validMembership = await supabaseAdmin.from('memberships').select('id')
+    .eq('member_id', memberId).eq('status', 'active').gte('end_date', currentDate)
+    .limit(1).maybeSingle();
+  if (validMembership.error) throw validMembership.error;
+  if (validMembership.data) return false;
+
+  const expiredMembership = await supabaseAdmin.from('memberships').select('id')
+    .eq('member_id', memberId)
+    .or(`status.eq.expired,and(status.eq.active,end_date.lt.${currentDate})`)
+    .limit(1).maybeSingle();
+  if (expiredMembership.error) throw expiredMembership.error;
+  return Boolean(expiredMembership.data);
+};
+
+export const MEMBERSHIP_EXPIRED_MESSAGE = 'Your membership has expired. Please renew your membership to access your account.';
 
 export const getActiveMemberCount = async (currentDate = today()) => {
   const { data, error } = await supabaseAdmin.from('memberships')

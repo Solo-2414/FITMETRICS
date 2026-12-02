@@ -678,12 +678,13 @@ router.post('/clerk/payments', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-const memberStatus = (member, membership, reminderDays) => {
+const memberStatus = (member, membership, reminderDays, hasQueuedRenewal = false) => {
   const accountStatus = String(member.status || '').toLowerCase();
   if (accountStatus === 'suspended') return 'Suspended';
   if (accountStatus === 'inactive') return 'Inactive';
   if (!membership) return 'No plan';
-  if (membership.queued) return 'Upcoming';
+  if (membership.queued || membership.start_date > today()) return 'Upcoming';
+  if (hasQueuedRenewal) return 'Active';
   if (membership.end_date < today()) return 'Expired';
   const expiry = new Date(`${membership.end_date}T00:00:00+08:00`);
   const target = new Date(`${today()}T00:00:00+08:00`);
@@ -710,7 +711,7 @@ const memberRoster = async (req) => {
   return (members || []).map((member) => {
     const state = states.get(member.id) || { current: null, queued: [], last_expired: null };
     const membership = state.current || state.queued[0] || state.last_expired || null;
-    const status = memberStatus(member, membership, reminderDays);
+    const status = memberStatus(member, membership, reminderDays, Boolean(state.current && state.queued.length));
     return {
       ...member,
       membership: membership ? { ...membership, queued: membership === state.queued[0], derived_status: status } : null,
@@ -1418,7 +1419,7 @@ router.get('/clerk/dashboard', async (_req, res, next) => {
     const recentAttendance = (recentAttendanceResult.data || []).map((row) => ({
       ...row,
       display_name: attendanceProfileMap.get(row.member_id)?.full_name || row.walk_in_visits?.guest_name || 'Walk-in Guest',
-      plan_name: row.memberships?.membership_plans?.name || 'Membership',
+      plan_name: row.walk_in_visit_id || row.walk_in_visits ? 'Walk-in' : row.memberships?.membership_plans?.name || 'Membership',
     }));
     const settingResult = await supabaseAdmin.from('gym_settings').select('expiry_reminder_days').eq('id', true).maybeSingle();
     if (settingResult.error) return next(settingResult.error);

@@ -26,6 +26,7 @@ const app = express();
 const PORT = process.env.PORT || 5000;
 const trustProxyHops = parseTrustProxyHops(process.env.TRUST_PROXY_HOPS);
 
+// On Render, set TRUST_PROXY_HOPS=1.
 app.set('trust proxy', trustProxyHops);
 app.use(helmet());
 const configuredClientUrl = process.env.CLIENT_URL || 'http://localhost:5173';

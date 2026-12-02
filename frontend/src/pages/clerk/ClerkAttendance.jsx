@@ -55,6 +55,7 @@ export default function ClerkAttendance() {
     const [qr, setQr] = useState(null);
     const [savedQrView, setSavedQrView] = useState(null);
     const [validFor, setValidFor] = useState("day");
+    const [qrLabel, setQrLabel] = useState("Front door");
     const [logSearch, setLogSearch] = useState("");
     const [savedQrSearch, setSavedQrSearch] = useState("");
     const [savedQrStatus, setSavedQrStatus] = useState("all");
@@ -188,7 +189,7 @@ export default function ClerkAttendance() {
         try {
             const result = await api("/clerk/attendance/qr-codes", {
                 method: "POST",
-                body: { label: "Front door", valid_for: validFor },
+                body: { label: qrLabel.trim() || "Front door", valid_for: validFor },
             });
             setQr({
                 ...result,
@@ -403,6 +404,16 @@ export default function ClerkAttendance() {
                             </div>
                             <i className="fa-solid fa-qrcode text-info fs-3"></i>
                         </div>
+                        <label className={styles.formLabel} htmlFor="qr-label">
+                            QR label
+                        </label>
+                        <input
+                            id="qr-label"
+                            className={`${styles.qrDurationSelect} w-100 mb-2`}
+                            value={qrLabel}
+                            maxLength={80}
+                            onChange={(event) => setQrLabel(event.target.value)}
+                        />
                         <div className="d-flex gap-2">
                             <select
                                 className={styles.qrDurationSelect}

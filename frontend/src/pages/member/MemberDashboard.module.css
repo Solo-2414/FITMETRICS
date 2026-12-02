@@ -291,3 +291,14 @@
     margin: 0;
     line-height: 1.5;
 }
+
+/* added for member dashboard renewal status and links */
+.kpiStatusDanger {
+    color: #ef4444;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.footerLinkBlue {
+    color: var(--primary-color);
+}

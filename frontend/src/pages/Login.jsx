@@ -4,7 +4,6 @@ import { useAuth } from "../context/AuthContext";
 import { homePathForRole } from "../context/homePathForRole";
 import "../App.css";
 import { api } from "../lib/api";
-import { useToast } from "../components/ui/toast/useToast";
 
 export default function Login() {
     const [showPassword, setShowPassword] = useState(false);
@@ -13,8 +12,8 @@ export default function Login() {
     const { signIn, session, profile, loading } = useAuth();
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
-    const toast = useToast();
     const [submitting, setSubmitting] = useState(false);
+    const [loginError, setLoginError] = useState("");
     const [maintenance, setMaintenance] = useState(null);
     useEffect(() => {
         api("/public/status")
@@ -32,13 +31,16 @@ export default function Login() {
     const handleSubmit = async (e) => {
         e.preventDefault();
         setSubmitting(true);
-        const { error: signInError, profile: prof } = await signIn(
+        setLoginError("");
+        const { error: signInError, code, profile: prof } = await signIn(
             email,
             password,
         );
         setSubmitting(false);
         if (signInError) {
-            toast.error(signInError);
+            setLoginError(code === "INVALID_CREDENTIALS"
+                ? "Incorrect Email/Username or Password"
+                : signInError);
             return;
         }
         const preferredLanding =
@@ -121,6 +123,15 @@ export default function Login() {
                             available.
                         </div>
                     )}
+                    {loginError && (
+                        <div
+                            className="login-auth-error"
+                            role="alert"
+                            data-field-error="credential feedback shown inside the login form"
+                        >
+                            {loginError}
+                        </div>
+                    )}
 
                     <form onSubmit={handleSubmit}>
                         <div className="mb-3">
@@ -134,7 +145,10 @@ export default function Login() {
                                     className="form-control-custom"
                                     placeholder="Enter your email or username"
                                     value={email}
-                                    onChange={(e) => setEmail(e.target.value)}
+                                    onChange={(e) => {
+                                        setEmail(e.target.value);
+                                        setLoginError("");
+                                    }}
                                     autoComplete="username"
                                     required
                                 />
@@ -150,9 +164,10 @@ export default function Login() {
                                     className="form-control-custom"
                                     placeholder="Enter your password"
                                     value={password}
-                                    onChange={(e) =>
-                                        setPassword(e.target.value)
-                                    }
+                                    onChange={(e) => {
+                                        setPassword(e.target.value);
+                                        setLoginError("");
+                                    }}
                                     autoComplete="current-password"
                                     required
                                 />
