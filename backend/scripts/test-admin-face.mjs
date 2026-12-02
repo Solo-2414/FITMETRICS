@@ -13,9 +13,15 @@ import {
 } from '../src/lib/adminFaceDecision.js';
 import { matchAdminName } from '../src/lib/adminNameMatch.js';
 import { idQualityHintKeys, safeProviderFailure, sanitizeProviderDiagnostics } from '../src/lib/adminFaceDiagnostics.js';
+import { firstIdAnalyzerValue, normalizedNameFromIdAnalyzerScan } from '../src/lib/adminFaceScanData.js';
+import {
+  buildIdAnalyzerScanDiagnostics,
+  isIdAnalyzerDiagnosticsEnabled,
+} from '../src/lib/idAnalyzerDiagnostics.js';
 import { evaluateIdPortraitFaces, ID_GHOST_FACE_AREA_RATIO } from '../src/lib/adminFacePortrait.js';
 import { runAndDeleteIdAnalyzerTransaction } from '../src/lib/adminFaceTransactions.js';
 import {
+  adminFaceProviderFailureResponse,
   badImageReasonForOperation,
   safeAdminFaceProviderCode,
 } from '../src/lib/adminFaceProviderErrors.js';
@@ -24,7 +30,10 @@ import {
   sniffImageMime,
   validateIdentityImage,
 } from '../src/lib/faceImageInput.js';
-import { normalizeAdminFaceImage } from '../src/lib/adminFaceImages.js';
+import {
+  normalizeAdminFaceImage,
+  normalizeAdminFaceImageWithDiagnostics,
+} from '../src/lib/adminFaceImages.js';
 import { getAdminFaceRetentionDays, isAdminFaceRetentionExpired } from '../src/lib/adminFaceRetention.js';
 import { hashAdminStepUpCode, matchesAdminStepUpCode } from '../src/lib/adminFaceOtpCrypto.js';
 import { protectEmailPayload, revealEmailPayload } from '../src/lib/emailPayload.js';
@@ -38,6 +47,7 @@ import {
   checkFaceLiveness,
   classifyIdAnalyzerError,
   deleteTransaction,
+  getIdAnalyzerConfigurationDiagnostics,
   scanId,
   verifyFaceAgainstReference,
 } from '../src/services/adminFace/idAnalyzerClient.js';
@@ -351,6 +361,12 @@ assert.deepEqual(
   classifyIdAnalyzerError(401, { error: { code: 'ERROR_UNAUTHORIZED' } }, 'liveness'),
   { kind: 'auth_failed', providerCode: 'ERROR_UNAUTHORIZED' },
 );
+assert.deepEqual(adminFaceProviderFailureResponse({ kind: 'auth_failed' }), {
+  status: 502,
+  code: 'FACE_PROVIDER_AUTH_FAILED',
+  error: 'The face verification provider rejected the backend credentials. The gym owner should check the provider account, API key and region.',
+});
+assert.equal(adminFaceProviderFailureResponse({ kind: 'unavailable' }).status, 503);
 assert.deepEqual(
   classifyIdAnalyzerError(429, {}, 'face_verify'),
   { kind: 'rate_limited', providerCode: null },
@@ -440,14 +456,113 @@ const normalizedMetadata = await sharp(normalized).metadata();
 assert.equal(normalizedMetadata.format, 'jpeg');
 assert.equal(normalizedMetadata.orientation, undefined);
 assert.ok(normalized.length <= 900 * 1024);
+const largeDocument = await sharp({
+  create: { width: 2600, height: 1800, channels: 3, background: '#777777' },
+}).png().toBuffer();
+const normalizedDocument = await normalizeAdminFaceImageWithDiagnostics({
+  buffer: largeDocument,
+  mimetype: 'image/png',
+}, 'document');
+const normalizedDocumentMetadata = await sharp(normalizedDocument.buffer).metadata();
+assert.equal(normalizedDocumentMetadata.format, 'jpeg');
+assert.equal(normalizedDocumentMetadata.width, 2400);
+assert.equal(normalizedDocument.diagnostics.jpeg_quality, 90);
+assert.equal(normalizedDocument.diagnostics.downscaled_by_more_than_half, false);
+const veryLargeDocument = await sharp({
+  create: { width: 5000, height: 1000, channels: 3, background: '#777777' },
+}).png().toBuffer();
+const heavilyDownscaledDocument = await normalizeAdminFaceImageWithDiagnostics({
+  buffer: veryLargeDocument,
+  mimetype: 'image/png',
+}, 'document');
+assert.equal(heavilyDownscaledDocument.diagnostics.downscaled_by_more_than_half, true);
+assert.ok(heavilyDownscaledDocument.diagnostics.scale_ratio < 0.5);
+await assert.rejects(
+  normalizeAdminFaceImageWithDiagnostics({
+    buffer: Buffer.from([0xff, 0xd8, 0xff, 0x00, 0x01]),
+    mimetype: 'image/jpeg',
+  }, 'document'),
+  (error) => {
+    assert.equal(error.imageDiagnostics.malformed, true);
+    return true;
+  },
+);
+assert.equal(firstIdAnalyzerValue([{ value: 'Rina' }, { value: 'ignored' }]), 'Rina');
+assert.equal(normalizedNameFromIdAnalyzerScan({
+  data: { firstName: [{ value: 'Rina' }], lastName: [{ value: 'Santos' }] },
+}), 'Rina Santos');
+
+const diagnosticSummary = buildIdAnalyzerScanDiagnostics({
+  httpStatus: 200,
+  requestProfile: 'profile-id',
+  response: {
+    decision: 'review',
+    profileId: 'profile-id',
+    warning: [
+      { code: 'IMAGE_TOO_BLURRY', description: 'private raw provider text' },
+      { code: 'ODD_WARNING_42', description: 'private text' },
+    ],
+  },
+  imageDiagnostics: {
+    document: {
+      declared_mime: 'image/png',
+      detected_mime: 'image/png',
+      input_bytes: largeDocument.length,
+      input_width: 2600,
+      input_height: 1800,
+      normalized_mime: 'image/jpeg',
+      normalized_bytes: normalizedDocument.buffer.length,
+      normalized_width: 2400,
+      normalized_height: 1662,
+      jpeg_quality: 90,
+      downscaled: true,
+      scale_ratio: 2400 / 2600,
+      base64_characters: 100,
+    },
+  },
+});
+assert.equal(diagnosticSummary.decision, 'review');
+assert.equal(diagnosticSummary.http_status, 200);
+assert.deepEqual(diagnosticSummary.warnings.map(({ code }) => code), ['IMAGE_TOO_BLURRY']);
+assert.deepEqual(diagnosticSummary.unmapped_warning_codes, ['ODD_WARNING_42']);
+assert.equal(diagnosticSummary.profile.response_matches_request, true);
+assert.equal(diagnosticSummary.profile.portal_rules_available_in_scan_response, false);
+assert.equal(diagnosticSummary.images.document.data_uri_prefix_sent, false);
+assert.equal(JSON.stringify(diagnosticSummary).includes('private raw provider text'), false);
+const emptyImageDiagnostics = buildIdAnalyzerScanDiagnostics({
+  imageDiagnostics: { document: null, selfie: 'not-an-image-object' },
+  response: null,
+  providerFailure: null,
+  localCheck: null,
+});
+assert.equal(emptyImageDiagnostics.images.document.declared_mime, 'unsupported');
+assert.equal(emptyImageDiagnostics.images.selfie.declared_mime, 'unsupported');
+assert.equal(emptyImageDiagnostics.error, null);
+assert.doesNotThrow(() => buildIdAnalyzerScanDiagnostics(null));
+assert.doesNotThrow(() => buildIdAnalyzerScanDiagnostics({ imageDiagnostics: null }));
+assert.equal(isIdAnalyzerDiagnosticsEnabled(null), true);
 
 const originalFetch = global.fetch;
 const providerCalls = [];
 process.env.FACEPP_API_KEY = 'face-key';
 process.env.FACEPP_API_SECRET = 'face-secret';
-process.env.IDANALYZER_API_KEY = 'id-key';
-process.env.IDANALYZER_PROFILE = 'profile-id';
-process.env.IDANALYZER_REGION = 'eu';
+process.env.IDANALYZER_API_KEY = '  id-key  ';
+process.env.IDANALYZER_PROFILE = ' profile-id ';
+process.env.IDANALYZER_REGION = ' EU ';
+const idAnalyzerConfigDiagnostics = getIdAnalyzerConfigurationDiagnostics();
+assert.deepEqual(idAnalyzerConfigDiagnostics, {
+  region: 'eu',
+  endpoint: 'https://api2-eu.idanalyzer.com',
+  request_header_names: ['X-API-KEY', 'Accept'],
+  json_body_header_names: ['Content-Type'],
+  api_key_configured: true,
+  api_key_trimmed: true,
+  profile_configured: true,
+  profile_trimmed: true,
+});
+process.env.IDANALYZER_REGION = ' us ';
+assert.equal(getIdAnalyzerConfigurationDiagnostics().endpoint, 'https://api2.idanalyzer.com');
+process.env.IDANALYZER_REGION = ' EU ';
 
 const response = (status, body = null) => ({
   ok: status >= 200 && status < 300,
@@ -456,6 +571,39 @@ const response = (status, body = null) => ({
 });
 
 try {
+  const configuredApiKey = process.env.IDANALYZER_API_KEY;
+  process.env.IDANALYZER_API_KEY = '';
+  await assert.rejects(scanId(Buffer.from('id-image'), Buffer.from('selfie')), (error) => {
+    assert.equal(error.kind, 'not_configured');
+    assert.equal(error.debugDiagnostics.error.kind, 'not_configured');
+    assert.equal(error.debugDiagnostics.profile.request_profile_id, 'profile-id');
+    return true;
+  });
+  process.env.IDANALYZER_API_KEY = configuredApiKey;
+
+  let idAuthCalls = 0;
+  global.fetch = async () => {
+    idAuthCalls += 1;
+    return response(401, { error: { code: 'ERROR_UNAUTHORIZED' } });
+  };
+  await assert.rejects(scanId(Buffer.from('id-image'), Buffer.from('selfie'), {
+    imageDiagnostics: {
+      document: { declared_mime: 'image/jpeg', input_bytes: 8 },
+      selfie: { declared_mime: 'image/jpeg', input_bytes: 6 },
+    },
+  }), (error) => {
+    assert.equal(error.kind, 'auth_failed');
+    assert.equal(error.operation, 'scan');
+    assert.equal(error.status, 401);
+    assert.equal(error.providerCode, 'ERROR_UNAUTHORIZED');
+    assert.equal(error.debugDiagnostics.http_status, 401);
+    assert.equal(error.debugDiagnostics.error.code, 'ERROR_UNAUTHORIZED');
+    assert.equal(error.debugDiagnostics.profile.request_profile_id, 'profile-id');
+    assert.equal(JSON.stringify(error.debugDiagnostics).includes('id-key'), false);
+    return true;
+  });
+  assert.equal(idAuthCalls, 1);
+
   let faceDetectCalls = 0;
   global.fetch = async (url, options) => {
     providerCalls.push({ url: String(url), options });
@@ -493,12 +641,30 @@ try {
   assert.equal(providerCalls.some((call) => call.url.endsWith('/liveness')), true);
   const livenessBody = JSON.parse(providerCalls.find((call) => call.url.endsWith('/liveness')).options.body);
   assert.deepEqual(Object.keys(livenessBody).sort(), ['face', 'profile']);
-  const idResult = await scanId(Buffer.from('id-image'), Buffer.from('selfie'));
+  let successfulScanDiagnostics = null;
+  const idResult = await scanId(Buffer.from('id-image'), Buffer.from('selfie'), {
+    imageDiagnostics: {
+      document: { declared_mime: 'image/jpeg', input_bytes: 8 },
+      selfie: { declared_mime: 'image/jpeg', input_bytes: 6 },
+    },
+    onDiagnostics: (diagnostics) => {
+      successfulScanDiagnostics = diagnostics;
+    },
+  });
   assert.equal(idResult.transactionId, 'transaction-2');
+  assert.equal(successfulScanDiagnostics.http_status, 200);
+  assert.equal(successfulScanDiagnostics.decision, 'accept');
+  assert.equal(successfulScanDiagnostics.images.document.base64_characters, 12);
   const scanCall = providerCalls.find((call) => call.url.endsWith('/scan'));
   const scanBody = JSON.parse(scanCall.options.body);
   assert.deepEqual(Object.keys(scanBody).sort(), ['document', 'face', 'profile']);
+  assert.equal(scanBody.profile, 'profile-id');
+  assert.equal(Buffer.from(scanBody.document, 'base64').toString(), 'id-image');
+  assert.equal(Buffer.from(scanBody.face, 'base64').toString(), 'selfie');
   assert.equal(scanCall.url.startsWith('https://api2-eu.idanalyzer.com/'), true);
+  assert.equal(scanCall.options.headers['X-API-KEY'], 'id-key');
+  assert.equal(scanCall.options.headers.Accept, 'application/json');
+  assert.equal(scanCall.options.headers['Content-Type'], 'application/json');
   await deleteTransaction('transaction-2');
   assert.equal(providerCalls.some((call) => call.options.headers?.['X-API-KEY'] === 'id-key'), true);
 

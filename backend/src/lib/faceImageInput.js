@@ -1,10 +1,11 @@
 export const FACE_IMAGE_MAX_FILE_BYTES = 8 * 1024 * 1024;
 
 export class IdentityInputError extends Error {
-  constructor(message, statusCode = 400) {
+  constructor(message, statusCode = 400, imageDiagnostics = null) {
     super(message);
     this.name = 'IdentityInputError';
     this.statusCode = statusCode;
+    this.imageDiagnostics = imageDiagnostics;
   }
 }
 

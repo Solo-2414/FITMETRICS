@@ -4,8 +4,11 @@ import styles from "./StepUpModal.module.css";
 
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
 const ACCEPTED_TYPES = new Set(["image/jpeg", "image/png"]);
-const DETECTION_INTERVAL_MS = 80;
+const DETECTION_INTERVAL_MS = 33;
 const NO_FRAME_TIMEOUT_MS = 5000;
+const LOW_LIGHT_BRIGHTNESS_THRESHOLD = 48;
+const DEBUG_LIVENESS = import.meta.env.DEV
+    && new URLSearchParams(window.location.search).get("debugLiveness") === "1";
 const FRONTEND_BASE_URL = import.meta.env.BASE_URL.endsWith("/")
     ? import.meta.env.BASE_URL
     : `${import.meta.env.BASE_URL}/`;
@@ -80,7 +83,20 @@ const safeBrowserErrorDetails = (error) => {
     };
 };
 
-function frameFromResult(result, now) {
+function measureFrameBrightness(video, canvas, context) {
+    if (!video.videoWidth || !video.videoHeight) return null;
+    canvas.width = 24;
+    canvas.height = 18;
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    let brightnessTotal = 0;
+    for (let index = 0; index < pixels.length; index += 4) {
+        brightnessTotal += (0.2126 * pixels[index]) + (0.7152 * pixels[index + 1]) + (0.0722 * pixels[index + 2]);
+    }
+    return brightnessTotal / (pixels.length / 4);
+}
+
+function frameFromResult(result, now, brightnessOk) {
     const faces = result.faceLandmarks || [];
     const faceCount = faces.length;
     const landmarks = faces[0] || [];
@@ -110,6 +126,7 @@ function frameFromResult(result, now) {
         pitch,
         centered: faceCount === 1 && centerX >= 0.3 && centerX <= 0.7 && centerY >= 0.18 && centerY <= 0.82,
         faceSizeOk: faceCount === 1 && width >= 0.12 && width <= 0.75 && height >= 0.18 && height <= 0.9,
+        ...(typeof brightnessOk === "boolean" ? { brightnessOk } : {}),
         now,
     };
 }
@@ -140,6 +157,7 @@ export default function AdminFaceCapture({
     const [timeoutCount, setTimeoutCount] = useState(0);
     const [manualFallback, setManualFallback] = useState(false);
     const [fallbackMessage, setFallbackMessage] = useState("");
+    const [dragActive, setDragActive] = useState(false);
 
     useEffect(() => {
         callbacksRef.current = { onCapture, onCameraState, onLivenessComplete, autoSubmitOnLivenessComplete };
@@ -165,6 +183,8 @@ export default function AdminFaceCapture({
 
     const stopCamera = useCallback(() => {
         cameraGeneration.current += 1;
+        if (animationFrameRef.current !== null) cancelAnimationFrame(animationFrameRef.current);
+        animationFrameRef.current = null;
         streamRef.current?.getTracks().forEach((track) => track.stop());
         streamRef.current = null;
         if (videoRef.current) videoRef.current.srcObject = null;
@@ -279,9 +299,14 @@ export default function AdminFaceCapture({
         let active = true;
         let landmarker = null;
         let lastProcessedAt = 0;
-        let lastVideoTime = -1;
+        let lastVideoFrameTime = -1;
+        let lastTimestampMs = 0;
+        let lastDebugBlinkState = null;
+        let lastDebugBlinkCount = -1;
         let gotVideoFrame = false;
         const cameraReadyAt = Date.now();
+        const brightnessCanvas = document.createElement("canvas");
+        const brightnessContext = brightnessCanvas.getContext("2d", { willReadFrequently: true });
         let currentChallenge = createBlinkLiveness();
 
         const closeLandmarker = () => {
@@ -308,7 +333,7 @@ export default function AdminFaceCapture({
             animationFrameRef.current = requestAnimationFrame(processFrame);
             if (timestamp - lastProcessedAt < DETECTION_INTERVAL_MS) return;
             const video = videoRef.current;
-            if (!video || video.readyState < 2 || video.currentTime === lastVideoTime) {
+            if (!video || video.readyState < 2 || video.currentTime === lastVideoFrameTime) {
                 if (!gotVideoFrame && Date.now() - cameraReadyAt >= NO_FRAME_TIMEOUT_MS) {
                     switchToManualFallback("The camera is not sending frames to the browser check. If the preview is visible, you can capture manually; the server will still check the photo.");
                 }
@@ -316,12 +341,33 @@ export default function AdminFaceCapture({
             }
 
             gotVideoFrame = true;
-            lastVideoTime = video.currentTime;
+            lastVideoFrameTime = video.currentTime;
             lastProcessedAt = timestamp;
             try {
-                const result = landmarker.detectForVideo(video, timestamp);
-                currentChallenge = stepBlinkLiveness(currentChallenge, frameFromResult(result, Date.now()));
+                const nowMs = Math.max(performance.now(), lastTimestampMs + 1);
+                lastTimestampMs = nowMs;
+                const result = landmarker.detectForVideo(video, nowMs);
+                const brightness = brightnessContext ? measureFrameBrightness(video, brightnessCanvas, brightnessContext) : null;
+                const brightnessOk = brightness === null ? undefined : brightness >= LOW_LIGHT_BRIGHTNESS_THRESHOLD;
+                currentChallenge = stepBlinkLiveness(currentChallenge, frameFromResult(result, Date.now(), brightnessOk));
                 setChallenge(currentChallenge);
+                const inBlinkChallenge = currentChallenge.actions[currentChallenge.actionIndex] === "blink_3"
+                    || currentChallenge.completedActions.includes("blink_3");
+                if (DEBUG_LIVENESS && inBlinkChallenge
+                    && (currentChallenge.blinkState !== lastDebugBlinkState
+                        || currentChallenge.blinkCount !== lastDebugBlinkCount)) {
+                    const blendshapes = result.faceBlendshapes?.[0]?.categories || [];
+                    const score = (name) => blendshapes.find((category) => category.categoryName === name)?.score ?? null;
+                    console.debug("[admin-face] blink", {
+                        eyeBlinkLeft: score("eyeBlinkLeft"),
+                        eyeBlinkRight: score("eyeBlinkRight"),
+                        combined: Math.max(score("eyeBlinkLeft") ?? 0, score("eyeBlinkRight") ?? 0),
+                        state: currentChallenge.blinkState,
+                        count: currentChallenge.blinkCount,
+                    });
+                    lastDebugBlinkState = currentChallenge.blinkState;
+                    lastDebugBlinkCount = currentChallenge.blinkCount;
+                }
                 if (currentChallenge.status === "timeout") {
                     stopDetection();
                     const nextTimeoutCount = timeoutCountRef.current + 1;
@@ -348,7 +394,10 @@ export default function AdminFaceCapture({
             currentChallenge = createBlinkLiveness();
             setChallenge(currentChallenge);
             lastProcessedAt = 0;
-            lastVideoTime = -1;
+            lastVideoFrameTime = -1;
+            lastTimestampMs = 0;
+            lastDebugBlinkState = null;
+            lastDebugBlinkCount = -1;
             animationFrameRef.current = requestAnimationFrame(processFrame);
         };
         restartChallengeRef.current = startChallenge;
@@ -379,9 +428,7 @@ export default function AdminFaceCapture({
         };
     }, [allowUpload, cameraState]);
 
-    const selectFile = (event) => {
-        const file = event.target.files?.[0];
-        event.target.value = "";
+    const selectFile = (file) => {
         if (!file) return;
         if (!ACCEPTED_TYPES.has(file.type) || file.size > MAX_FILE_BYTES) {
             setCaptureError("Choose a JPG or PNG photo under 8 MB.");
@@ -390,11 +437,45 @@ export default function AdminFaceCapture({
         setPreview(file);
     };
 
+    const handleFileInput = (event) => {
+        const file = event.target.files?.[0];
+        event.target.value = "";
+        selectFile(file);
+    };
+
+    const handleDragOver = (event) => {
+        if (!allowUpload || disabled) return;
+        event.preventDefault();
+        setDragActive(true);
+    };
+
+    const handleDragLeave = (event) => {
+        if (event.currentTarget.contains(event.relatedTarget)) return;
+        setDragActive(false);
+    };
+
+    const handleDrop = (event) => {
+        if (!allowUpload || disabled) return;
+        event.preventDefault();
+        setDragActive(false);
+        selectFile(event.dataTransfer.files?.[0]);
+    };
+
     const challengeMessage = manualFallback
         ? fallbackMessage
         : challenge?.status === "timeout" && timeoutCount < 2
             ? "The movement check timed out. Try the randomized challenge again."
             : challenge?.instruction || "Starting the browser movement check...";
+    const blinkChallengePending = challenge?.actions?.[challenge.actionIndex] === "blink_3";
+    const blinkChallengeComplete = challenge?.completedActions?.includes("blink_3");
+    const blinkProgress = blinkChallengePending
+        ? `${challenge.blinkCount}/3`
+        : blinkChallengeComplete
+            ? "3/3"
+            : `${challenge?.completedActions?.length || 0}/3`;
+    const progressLabel = blinkChallengePending || blinkChallengeComplete
+        ? `Blink ${challenge?.blinkCount ?? 3} of 3`
+        : `${challenge?.completedActions?.length || 0} of 3 challenge steps complete`;
 
     return (
         <div className={styles.capture}>
@@ -416,7 +497,12 @@ export default function AdminFaceCapture({
                     {cameraState === "captured" && "Photo ready"}
                 </span>
             </div>
-            <div className={`${styles.cameraFrame} ${allowUpload ? styles.documentFrame : ""}`}>
+            <div
+                className={`${styles.cameraFrame} ${allowUpload ? styles.documentFrame : ""} ${styles.responsiveFaceFrame} ${dragActive ? styles.dropActive : ""}`}
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+            >
                 {previewUrl ? (
                     <img
                         className={`${styles.preview} ${allowUpload ? styles.idPreview : ""}`}
@@ -443,11 +529,11 @@ export default function AdminFaceCapture({
                                     </span>
                                     <span
                                         className={`${styles.livenessProgress} ${challenge?.status === "capture_ready" ? styles.livenessComplete : ""}`}
-                                        aria-label={`${challenge?.completedActions?.length || 0} of 3 actions complete`}
+                                        aria-label={progressLabel}
                                     >
                                         {challenge?.status === "capture_ready"
                                             ? <i className="fa-solid fa-check" aria-hidden="true" />
-                                            : `${challenge?.completedActions?.length || 0}/3`}
+                                            : blinkProgress}
                                     </span>
                                 </div>
                             </>
@@ -465,6 +551,7 @@ export default function AdminFaceCapture({
                     </>
                 )}
             </div>
+            {allowUpload && <p className={styles.uploadHint}>You can also drag and drop a JPG or PNG photo here.</p>}
             {captureError && <p className={styles.captureError}>{captureError}</p>}
             <div className={styles.captureActions}>
                 {cameraState === "idle" && !previewUrl && (
@@ -508,7 +595,7 @@ export default function AdminFaceCapture({
                 {allowUpload && (
                     <label className={`${styles.secondaryButton} ${disabled ? styles.disabled : ""}`}>
                         {previewUrl ? "Choose a different photo" : "Choose photo"}
-                        <input className={styles.fileInput} type="file" accept="image/jpeg,image/png" onChange={selectFile} aria-label={`Choose ${label.toLowerCase()} photo`} disabled={disabled} />
+                        <input className={styles.fileInput} type="file" accept="image/jpeg,image/png" onChange={handleFileInput} aria-label={`Choose ${label.toLowerCase()} photo`} disabled={disabled} />
                     </label>
                 )}
             </div>

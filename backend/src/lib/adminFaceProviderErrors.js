@@ -34,6 +34,17 @@ export function safeAdminFaceOperation(value) {
   return SAFE_FACE_OPERATIONS.has(value) ? value : null;
 }
 
+export function adminFaceProviderFailureResponse(error) {
+  const credentialsRejected = error?.kind === 'auth_failed';
+  return {
+    status: credentialsRejected ? 502 : 503,
+    code: credentialsRejected ? 'FACE_PROVIDER_AUTH_FAILED' : 'FACE_PROVIDER_UNAVAILABLE',
+    error: credentialsRejected
+      ? 'The face verification provider rejected the backend credentials. The gym owner should check the provider account, API key and region.'
+      : 'The face verification provider is currently unavailable. Try again later.',
+  };
+}
+
 export function providerCodeFromBody(body) {
   const candidates = [
     body?.error_code,

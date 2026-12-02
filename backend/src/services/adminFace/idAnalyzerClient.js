@@ -3,14 +3,40 @@ import {
   safeAdminFaceProviderCode,
   safeAdminFaceOperation,
 } from '../../lib/adminFaceProviderErrors.js';
+import { buildIdAnalyzerScanDiagnostics } from '../../lib/idAnalyzerDiagnostics.js';
 
 const TIMEOUT_MS = 30_000;
+const REGION_BASE_URLS = Object.freeze({
+  us: 'https://api2.idanalyzer.com',
+  eu: 'https://api2-eu.idanalyzer.com',
+});
+const REQUEST_HEADER_NAMES = Object.freeze(['X-API-KEY', 'Accept']);
+
+export function getIdAnalyzerConfigurationDiagnostics() {
+  const rawApiKey = process.env.IDANALYZER_API_KEY || '';
+  const rawProfile = process.env.IDANALYZER_PROFILE || '';
+  const rawRegion = process.env.IDANALYZER_REGION || '';
+  const apiKey = rawApiKey.trim();
+  const profile = rawProfile.trim();
+  const region = rawRegion.trim().toLowerCase() || 'us';
+  return {
+    region,
+    endpoint: REGION_BASE_URLS[region] || null,
+    request_header_names: REQUEST_HEADER_NAMES,
+    json_body_header_names: Object.freeze(['Content-Type']),
+    api_key_configured: Boolean(apiKey),
+    api_key_trimmed: rawApiKey !== apiKey,
+    profile_configured: Boolean(profile),
+    profile_trimmed: rawProfile !== profile,
+  };
+}
 
 export class IdAnalyzerError extends Error {
   constructor(kind = 'unavailable', {
     operation,
     status = null,
     providerCode = null,
+    debugDiagnostics = null,
   } = {}) {
     super(`ID Analyzer ${kind}`);
     this.name = 'IdAnalyzerError';
@@ -18,24 +44,25 @@ export class IdAnalyzerError extends Error {
     this.operation = safeAdminFaceOperation(operation);
     this.status = Number.isInteger(status) ? status : null;
     this.providerCode = safeAdminFaceProviderCode(providerCode);
+    this.debugDiagnostics = debugDiagnostics;
   }
 }
 
 const configuration = (operation) => {
   const apiKey = process.env.IDANALYZER_API_KEY?.trim();
-  const region = process.env.IDANALYZER_REGION || 'us';
   const profile = process.env.IDANALYZER_PROFILE?.trim();
-  if (!apiKey || !profile || !['us', 'eu'].includes(region)) {
+  const { endpoint } = getIdAnalyzerConfigurationDiagnostics();
+  if (!apiKey || !profile || !endpoint) {
     throw new IdAnalyzerError('not_configured', { operation });
   }
   return {
     apiKey,
     profile,
-    baseUrl: region === 'eu' ? 'https://api2-eu.idanalyzer.com' : 'https://api2.idanalyzer.com',
+    baseUrl: endpoint,
   };
 };
 
-const parseJson = async (response, operation) => {
+const parseJson = async (response, operation, diagnosticContext = null) => {
   try {
     return await response.json();
   } catch {
@@ -49,6 +76,17 @@ const parseJson = async (response, operation) => {
       operation,
       status: response.status,
       providerCode: failure.providerCode,
+      debugDiagnostics: diagnosticContext
+        ? buildIdAnalyzerScanDiagnostics({
+          httpStatus: response.status,
+          requestProfile: diagnosticContext.profile,
+          imageDiagnostics: diagnosticContext.images,
+          providerFailure: {
+            kind: failure.kind,
+            providerCode: failure.providerCode,
+          },
+        })
+        : null,
     });
   }
 };
@@ -57,7 +95,14 @@ export const classifyIdAnalyzerError = (status, body, operation) => (
   classifyAdminFaceProviderError({ provider: 'ID Analyzer', status, body, operation })
 );
 
-const request = async (path, method, body = null, allowNotFound = false, operation) => {
+const request = async (
+  path,
+  method,
+  body = null,
+  allowNotFound = false,
+  operation,
+  diagnosticContext = null,
+) => {
   const { apiKey, baseUrl } = configuration(operation);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     let response;
@@ -66,6 +111,7 @@ const request = async (path, method, body = null, allowNotFound = false, operati
         method,
         headers: {
           'X-API-KEY': apiKey,
+          Accept: 'application/json',
           ...(body ? { 'Content-Type': 'application/json' } : {}),
         },
         ...(body ? { body: JSON.stringify(body) } : {}),
@@ -81,14 +127,35 @@ const request = async (path, method, body = null, allowNotFound = false, operati
       throw new IdAnalyzerError(failure.kind, {
         operation,
         providerCode: failure.providerCode,
+        debugDiagnostics: diagnosticContext
+          ? buildIdAnalyzerScanDiagnostics({
+            requestProfile: diagnosticContext.profile,
+            imageDiagnostics: diagnosticContext.images,
+            providerFailure: {
+              kind: failure.kind,
+              providerCode: failure.providerCode,
+            },
+          })
+          : null,
       });
     }
     if (allowNotFound && response.status === 404) return { result: null, status: response.status };
     if (response.status === 204 && allowNotFound) return { result: null, status: response.status };
     if ((response.status === 429 || response.status >= 500) && attempt === 0) continue;
-    const result = await parseJson(response, operation);
+    const result = await parseJson(response, operation, diagnosticContext);
     if (response.ok && result?.success !== false) {
-      return { result, status: response.status };
+      return {
+        result,
+        status: response.status,
+        debugDiagnostics: diagnosticContext
+          ? buildIdAnalyzerScanDiagnostics({
+            httpStatus: response.status,
+            requestProfile: diagnosticContext.profile,
+            response: result,
+            imageDiagnostics: diagnosticContext.images,
+          })
+          : null,
+      };
     }
     const errorText = [
       result?.code,
@@ -107,18 +174,74 @@ const request = async (path, method, body = null, allowNotFound = false, operati
       operation,
       status: response.status,
       providerCode: failure.providerCode,
+      debugDiagnostics: diagnosticContext
+        ? buildIdAnalyzerScanDiagnostics({
+          httpStatus: response.status,
+          requestProfile: diagnosticContext.profile,
+          response: result,
+          imageDiagnostics: diagnosticContext.images,
+          providerFailure: {
+            kind: failure.kind,
+            providerCode: failure.providerCode,
+          },
+        })
+        : null,
     });
   }
-  throw new IdAnalyzerError('unavailable', { operation });
+  throw new IdAnalyzerError('unavailable', {
+    operation,
+    debugDiagnostics: diagnosticContext
+      ? buildIdAnalyzerScanDiagnostics({
+        requestProfile: diagnosticContext.profile,
+        imageDiagnostics: diagnosticContext.images,
+        providerFailure: { kind: 'unavailable' },
+      })
+      : null,
+  });
 };
 
-export async function scanId(documentBuffer, selfieBuffer) {
-  const { profile } = configuration('scan');
-  const { result } = await request('/scan', 'POST', {
+export async function scanId(documentBuffer, selfieBuffer, {
+  imageDiagnostics = {},
+  onDiagnostics,
+} = {}) {
+  const document = documentBuffer.toString('base64');
+  const face = selfieBuffer.toString('base64');
+  const images = {
+    document: {
+      ...imageDiagnostics.document,
+      base64_characters: document.length,
+    },
+    selfie: {
+      ...imageDiagnostics.selfie,
+      base64_characters: face.length,
+    },
+  };
+  let profile;
+  try {
+    profile = configuration('scan').profile;
+  } catch (error) {
+    if (error instanceof IdAnalyzerError) {
+      error.debugDiagnostics = buildIdAnalyzerScanDiagnostics({
+        requestProfile: process.env.IDANALYZER_PROFILE?.trim() || null,
+        imageDiagnostics: images,
+        providerFailure: {
+          kind: error.kind,
+          providerCode: error.providerCode,
+        },
+      });
+    }
+    throw error;
+  }
+  const requestDiagnostics = {
     profile,
-    document: documentBuffer.toString('base64'),
-    face: selfieBuffer.toString('base64'),
-  }, false, 'scan');
+    images,
+  };
+  const { result, debugDiagnostics } = await request('/scan', 'POST', {
+    profile,
+    document,
+    face,
+  }, false, 'scan', requestDiagnostics);
+  if (typeof onDiagnostics === 'function') onDiagnostics(debugDiagnostics);
   return result;
 }
 

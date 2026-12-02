@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getFriendlyError, api } from "../../lib/api";
-import { faceReasonMessage } from "../../lib/adminFaceReasons";
+import { faceProviderFailureMessage, faceReasonMessage } from "../../lib/adminFaceReasons";
 import { useToast } from "../ui/toast/useToast";
 import confirmStyles from "../ui/toast/ConfirmDialog.module.css";
 import AdminFaceCapture from "./AdminFaceCapture";
@@ -179,10 +179,11 @@ export default function StepUpModal({
                 } catch {
                     setFallbackAvailable(false);
                 }
-                setError(faceReasonMessage(reasons));
+                setError(faceProviderFailureMessage(requestError.code) || faceReasonMessage(reasons));
             } else {
                 setFallbackAvailable(false);
-                setError(faceReasonMessage(reasons));
+                setError(faceProviderFailureMessage(requestError.code)
+                    || (reasons.length ? faceReasonMessage(reasons) : getFriendlyError(requestError)));
             }
         } finally {
             if (requestController.current === controller) requestController.current = null;

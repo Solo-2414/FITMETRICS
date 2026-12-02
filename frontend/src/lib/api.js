@@ -2,6 +2,7 @@ import { supabase } from "./supabase";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 const STEPUP_ENDPOINT_PREFIX = "/admin/face-stepup/";
+const ADMIN_API_PREFIX = "/admin";
 const DEVICE_STORAGE_KEY = "fm_device_id";
 let stepUpHandler = null;
 let pendingStepUp = null;
@@ -39,6 +40,17 @@ function getDeviceId() {
 function deviceHeaders() {
     const deviceId = getDeviceId();
     return deviceId ? { "X-Device-Id": deviceId } : {};
+}
+
+async function getRequestSession(path) {
+    const { data: { session } } = await supabase.auth.getSession();
+    if ((path === ADMIN_API_PREFIX || path.startsWith(`${ADMIN_API_PREFIX}/`)) && !session?.access_token) {
+        const error = new Error("Your admin session is missing or expired. Sign in again before continuing.");
+        error.status = 401;
+        error.code = "ADMIN_SESSION_REQUIRED";
+        throw error;
+    }
+    return session;
 }
 
 export function clearEphemeralDeviceId() {
@@ -132,6 +144,7 @@ function createApiError(json, response) {
     error.maintenance = json.maintenance === true;
     error.reason_codes = json.reason_codes;
     error.hints = json.hints;
+    error.debug_diagnostics = json.debug_diagnostics;
     error.attempts_left = json.attempts_left;
     error.retry_after = json.retry_after;
     error.fallback_available = json.fallback_available;
@@ -178,7 +191,7 @@ export function getFriendlyError(error) {
 export async function api(path, { method = "GET", body, signal } = {}) {
     const isFormData = body instanceof FormData;
     const send = async () => {
-        const { data: { session } } = await supabase.auth.getSession();
+        const session = await getRequestSession(path);
         return fetch(`${API_URL}${path}`, {
             method,
             headers: {
@@ -194,7 +207,11 @@ export async function api(path, { method = "GET", body, signal } = {}) {
     try {
         res = await requestWithStepUp(path, () => sendWithSessionRefresh(send));
     } catch (error) {
-        if (error?.code === "STEPUP_CANCELLED" || error?.name === "AbortError") throw error;
+        if (
+            error?.code === "STEPUP_CANCELLED"
+            || error?.code === "ADMIN_SESSION_REQUIRED"
+            || error?.name === "AbortError"
+        ) throw error;
         if (!path.startsWith(STEPUP_ENDPOINT_PREFIX)) {
             window.dispatchEvent(new CustomEvent("fitmetrics:system-error", {
                 detail: { message: "Can't reach the server. Check your connection and try again." },
@@ -230,7 +247,7 @@ export const confirmPasswordReset = (email, resetToken, newPassword) =>
 
 export async function apiText(path) {
     const send = async () => {
-        const { data: { session } } = await supabase.auth.getSession();
+        const session = await getRequestSession(path);
         return fetch(`${API_URL}${path}`, {
             headers: {
                 ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}),
@@ -251,7 +268,7 @@ export async function apiText(path) {
 
 export async function downloadApi(path, { method = "GET", body } = {}) {
     const send = async () => {
-        const { data: { session } } = await supabase.auth.getSession();
+        const session = await getRequestSession(path);
         return fetch(`${API_URL}${path}`, {
             method,
             headers: {

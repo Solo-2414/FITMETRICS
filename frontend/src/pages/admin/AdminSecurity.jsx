@@ -10,6 +10,7 @@ import { useMinimumLoading } from "../../hooks/useApiData";
 import AdminFaceEnrollWizard from "../../components/admin/AdminFaceEnrollWizard";
 import styles from "./AdminSecurity.module.css";
 import QRCode from "qrcode";
+import { getAdminMfaErrorMessage } from "../../lib/adminMfaErrors";
 
 export default function AdminSecurity() {
     const toast = useToast();
@@ -73,7 +74,7 @@ export default function AdminSecurity() {
             if (factorsError) throw factorsError;
             setFactors((data.totp || []).filter((factor) => factor.status === "verified"));
         } catch (err) {
-            setError(err.message || "Unable to load authenticator devices.");
+            setError(getAdminMfaErrorMessage(err) || err.message || "Unable to load authenticator devices.");
         } finally {
             setLoading(false);
         }
@@ -106,8 +107,9 @@ export default function AdminSecurity() {
                 qrDataUrl: await QRCode.toDataURL(data.totp.uri),
             });
         } catch (err) {
-            setError(err.message || "Unable to start authenticator setup.");
-            toast.error(err);
+            const message = getAdminMfaErrorMessage(err) || err.message || "Unable to start authenticator setup.";
+            setError(message);
+            toast.error(message);
             setAdding(false);
         }
     };
@@ -127,15 +129,19 @@ export default function AdminSecurity() {
                 code,
             });
             if (error) throw error;
-            await supabase.auth.refreshSession();
+            const { error: refreshError } = await supabase.auth.refreshSession();
+            if (refreshError) throw refreshError;
             toast.success("Authenticator device added.");
             setNewFactor(null);
             setCode("");
             setAdding(false);
             await loadFactors();
         } catch (err) {
-            setError(err.message || "Unable to verify the authenticator device.");
-            toast.error(err);
+            const message = getAdminMfaErrorMessage(err, { verification: true })
+                || err.message
+                || "Unable to verify the authenticator device.";
+            setError(message);
+            toast.error(message);
         } finally {
             setSubmitting(false);
         }
@@ -161,8 +167,24 @@ export default function AdminSecurity() {
             toast.success("Authenticator device removed.");
             await loadFactors();
         } catch (err) {
-            setError(err.message || "Unable to remove the authenticator device.");
-            toast.error(err);
+            const message = getAdminMfaErrorMessage(err) || err.message || "Unable to remove the authenticator device.";
+            setError(message);
+            toast.error(message);
+        }
+    };
+
+    const cancelAddDevice = async () => {
+        if (!newFactor) return;
+        try {
+            const { error: unenrollError } = await supabase.auth.mfa.unenroll({ factorId: newFactor.id });
+            if (unenrollError) throw unenrollError;
+            setNewFactor(null);
+            setAdding(false);
+            setError("");
+        } catch (err) {
+            const message = getAdminMfaErrorMessage(err) || err.message || "Unable to cancel authenticator setup.";
+            setError(message);
+            toast.error(message);
         }
     };
 
@@ -367,11 +389,7 @@ export default function AdminSecurity() {
                             <input id="security-mfa-code" className={styles.formInput} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" required />
                             <div className="d-flex gap-2 mt-3">
                                 <button type="submit" className={styles.btnPrimary} disabled={submitting}>{submitting ? "Verifying..." : "Verify device"}</button>
-                                <button type="button" className={styles.btnSecondary} onClick={async () => {
-                                    await supabase.auth.mfa.unenroll({ factorId: newFactor.id });
-                                    setNewFactor(null);
-                                    setAdding(false);
-                                }}>Cancel</button>
+                                <button type="button" className={styles.btnSecondary} onClick={cancelAddDevice}>Cancel</button>
                             </div>
                         </form>
                     </div>

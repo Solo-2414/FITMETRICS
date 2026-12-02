@@ -314,3 +314,48 @@
     border-color: var(--green-color);
     color: var(--green-color);
 }
+
+/* added for randomized admin face verification */
+.responsiveFaceFrame {
+    width: min(100%, 480px);
+    height: auto;
+    min-height: 0;
+    aspect-ratio: 4 / 3;
+    max-height: min(62vh, 360px);
+    margin-inline: auto;
+}
+
+.responsiveFaceFrame .faceGuide {
+    width: clamp(132px, 40%, 230px);
+    height: min(82%, 300px);
+    opacity: 0.95;
+}
+
+.dropActive {
+    border-color: var(--primary-color);
+    box-shadow: inset 0 0 0 2px var(--primary-color);
+}
+
+.uploadHint {
+    margin: -4px 0 0;
+    color: var(--text-color);
+    font-size: 0.76rem;
+    line-height: 1.45;
+}
+
+@media (max-width: 480px) {
+    .responsiveFaceFrame {
+        max-height: min(56vh, 300px);
+    }
+
+    .livenessOverlay {
+        inset: auto 7px 7px;
+        gap: 6px;
+    }
+
+    .livenessStatus {
+        max-width: calc(100% - 44px);
+        padding: 6px 8px;
+        font-size: 0.72rem;
+    }
+}

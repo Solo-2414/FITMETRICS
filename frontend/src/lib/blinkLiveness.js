@@ -1,32 +1,35 @@
-const TURN_ACTIONS = ["turn_left", "turn_right"];
-const OPEN_THRESHOLD = 0.3;
-const CLOSED_THRESHOLD = 0.5;
+const LIVENESS_ACTIONS = ["turn_left", "turn_right", "blink_3"];
+const OPEN_THRESHOLD = 0.18;
+const CLOSED_THRESHOLD = 0.35;
+const BLINK_COOLDOWN_MS = 180;
 const TURN_THRESHOLD = 15;
 const STRAIGHT_THRESHOLD = 12;
 const PITCH_THRESHOLD = 15;
 const REQUIRED_HOLD_FRAMES = 2;
+const REQUIRED_BLINKS = 3;
 
 export function shuffleLivenessActions(random = Math.random) {
-    const turns = [...TURN_ACTIONS];
-    for (let index = turns.length - 1; index > 0; index -= 1) {
+    const actions = [...LIVENESS_ACTIONS];
+    for (let index = actions.length - 1; index > 0; index -= 1) {
         const swapIndex = Math.floor(random() * (index + 1));
-        [turns[index], turns[swapIndex]] = [turns[swapIndex], turns[index]];
+        [actions[index], actions[swapIndex]] = [actions[swapIndex], actions[index]];
     }
-    return [...turns, "blink"];
+    return actions;
 }
 
 export function createBlinkLiveness({
     now = Date.now(),
     random = Math.random,
     timeoutMs = 15_000,
-    captureDelayMs = 400,
+    captureDelayMs = 1000,
 } = {}) {
     return {
         actions: shuffleLivenessActions(random),
         actionIndex: 0,
         completedActions: [],
-        closedFrames: 0,
-        openSeen: false,
+        blinkCount: 0,
+        blinkState: "OPEN",
+        lastBlinkAt: Number.NEGATIVE_INFINITY,
         holdFrames: 0,
         startedAt: now,
         timeoutMs,
@@ -38,8 +41,8 @@ export function createBlinkLiveness({
 }
 
 const isFiniteNumber = (value) => typeof value === "number" && Number.isFinite(value);
-const eyesOpen = (frame) => frame.leftBlink < OPEN_THRESHOLD && frame.rightBlink < OPEN_THRESHOLD;
-const eyesClosed = (frame) => frame.leftBlink > CLOSED_THRESHOLD && frame.rightBlink > CLOSED_THRESHOLD;
+const blinkScore = (frame) => Math.max(frame.leftBlink, frame.rightBlink);
+const eyesOpen = (frame) => blinkScore(frame) <= OPEN_THRESHOLD;
 const headStraight = (frame) => Math.abs(frame.yaw) <= STRAIGHT_THRESHOLD
     && Math.abs(frame.pitch) <= PITCH_THRESHOLD;
 
@@ -54,8 +57,7 @@ function waitingForFace(state, frame) {
     return stateWith(state, {
         status: "waiting_for_face",
         instruction,
-        closedFrames: 0,
-        openSeen: false,
+        blinkState: "OPEN",
         holdFrames: 0,
         captureAt: null,
     });
@@ -67,7 +69,16 @@ export function stepBlinkLiveness(state, frame) {
             status: "timeout",
             instruction: "The movement check timed out.",
             holdFrames: 0,
-            closedFrames: 0,
+            captureAt: null,
+        });
+    }
+
+    if (frame.brightnessOk === false) {
+        return stateWith(state, {
+            status: "ready",
+            instruction: "Improve the lighting so your face is clearly visible.",
+            holdFrames: 0,
+            blinkState: "OPEN",
             captureAt: null,
         });
     }
@@ -78,8 +89,7 @@ export function stepBlinkLiveness(state, frame) {
             status: "ready",
             instruction: "Center your face in the guide and hold still.",
             holdFrames: 0,
-            closedFrames: 0,
-            openSeen: false,
+            blinkState: "OPEN",
             captureAt: null,
         });
     }
@@ -111,7 +121,7 @@ export function stepBlinkLiveness(state, frame) {
         }
         return stateWith(state, {
             status: "blink_detected",
-            instruction: "Blink detected. Keep looking at the camera.",
+            instruction: "Keep looking straight at the camera for 1 second.",
             captureAt,
         });
     }
@@ -121,7 +131,6 @@ export function stepBlinkLiveness(state, frame) {
             status: "ready",
             instruction: "Hold still while the camera checks your face.",
             holdFrames: 0,
-            closedFrames: 0,
         });
     }
 
@@ -157,55 +166,50 @@ export function stepBlinkLiveness(state, frame) {
         return stateWith(state, {
             status: "ready",
             instruction: "Look straight at the camera before blinking.",
-            openSeen: false,
-            closedFrames: 0,
+            blinkState: "OPEN",
             holdFrames: 0,
         });
     }
 
-    if (!state.openSeen) {
-        if (eyesOpen(frame)) {
+    const combinedBlinkScore = blinkScore(frame);
+    if (state.blinkState === "OPEN") {
+        if (combinedBlinkScore >= CLOSED_THRESHOLD
+            && frame.now - state.lastBlinkAt >= BLINK_COOLDOWN_MS) {
             return stateWith(state, {
-                openSeen: true,
+                blinkState: "CLOSED",
                 status: "blink_now",
-                instruction: "Blink both eyes once.",
-                closedFrames: 0,
+                instruction: "Open your eyes to complete the blink.",
             });
         }
         return stateWith(state, {
-            status: "ready",
-            instruction: "Look straight at the camera with both eyes open.",
-            closedFrames: 0,
-        });
-    }
-
-    if (eyesClosed(frame)) {
-        const closedFrames = state.closedFrames + 1;
-        return stateWith(state, {
-            closedFrames,
             status: "blink_now",
-            instruction: "Open both eyes again.",
+            instruction: `Blink ${state.blinkCount + 1}/${REQUIRED_BLINKS}.`,
         });
     }
 
-    if (state.closedFrames >= REQUIRED_HOLD_FRAMES && eyesOpen(frame)) {
-        const completedActions = [...state.completedActions, action];
-        const captureAt = frame.now + state.captureDelayMs;
+    if (eyesOpen(frame)) {
+        const blinkCount = state.blinkCount + 1;
+        const blinkChallengeComplete = blinkCount >= REQUIRED_BLINKS;
+        const completedActions = blinkChallengeComplete
+            ? [...state.completedActions, action]
+            : state.completedActions;
         return stateWith(state, {
-            actionIndex: state.actionIndex + 1,
+            actionIndex: state.actionIndex + (blinkChallengeComplete ? 1 : 0),
             completedActions,
-            closedFrames: 0,
-            openSeen: true,
+            blinkCount,
+            blinkState: "OPEN",
+            lastBlinkAt: frame.now,
             holdFrames: 0,
-            captureAt,
-            status: "blink_detected",
-            instruction: "Blink detected. Keep looking at the camera.",
+            captureAt: null,
+            status: blinkChallengeComplete ? "ready" : "blink_now",
+            instruction: blinkChallengeComplete
+                ? "Blink challenge complete. Follow the next instruction."
+                : `Blink ${blinkCount}/${REQUIRED_BLINKS} complete. Blink ${blinkCount + 1}/${REQUIRED_BLINKS}.`,
         });
     }
 
     return stateWith(state, {
-        closedFrames: 0,
         status: "blink_now",
-        instruction: "Blink both eyes once, then open them again.",
+        instruction: "Open your eyes to complete the blink.",
     });
 }
