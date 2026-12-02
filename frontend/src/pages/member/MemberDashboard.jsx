@@ -448,41 +448,19 @@ export default function MemberDashboard() {
                                 </div>
 
                                 <div className="d-flex flex-column gap-3">
-                                    <div className={`${styles.noticeItem} p-3`}>
-                                        <h6 className="d-flex align-items-center gap-2 mb-2 text-white">
-                                            <i className="fa-regular fa-clock text-primary"></i>{" "}
-                                            Holiday Hours This Friday
-                                        </h6>
-                                        <p
-                                            className="mb-0 text-secondary"
-                                            style={{
-                                                fontSize: "0.8rem",
-                                                lineHeight: "1.5",
-                                            }}
-                                        >
-                                            Gym is open from 6:00 AM to 9:30 PM.
-                                            Regular floor coaches available
-                                            until 7:00 PM.
-                                        </p>
-                                    </div>
-                                    <div className={`${styles.noticeItem} p-3`}>
-                                        <h6 className="d-flex align-items-center gap-2 mb-2 text-white">
-                                            <i className="fa-solid fa-dumbbell text-success"></i>{" "}
-                                            Tip from Coach Analyn
-                                        </h6>
-                                        <p
-                                            className="mb-0 text-secondary"
-                                            style={{
-                                                fontSize: "0.8rem",
-                                                lineHeight: "1.5",
-                                            }}
-                                        >
-                                            "Remember to stay hydrated and
-                                            kindly re-rack your dumbbells &
-                                            plates after training. Keep the gym
-                                            friendly and safe for all!"
-                                        </p>
-                                    </div>
+                                    {dashboard?.announcements?.length ? dashboard.announcements.map((announcement) => (
+                                        <div className={`${styles.noticeItem} p-3`} key={announcement.id}>
+                                            <h6 className="d-flex align-items-center gap-2 mb-2 text-white">
+                                                <i className="fa-regular fa-clock text-primary"></i>{" "}
+                                                {announcement.title}
+                                            </h6>
+                                            <p className="mb-0 text-secondary" style={{ fontSize: "0.8rem", lineHeight: "1.5" }}>
+                                                {announcement.body}
+                                            </p>
+                                        </div>
+                                    )) : (
+                                        <p className="text-secondary mb-0">No pinned announcements right now.</p>
+                                    )}
                                 </div>
                             </div>
                         </div>

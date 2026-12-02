@@ -14,7 +14,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@mediapipe/tasks-vision": "^1.1.0",
+    "@mediapipe/tasks-vision": "^1.2.3",
     "@supabase/supabase-js": "^2.117.3",
     "aos": "^2.3.4",
     "chart.js": "^4.5.1",
@@ -24,7 +24,8 @@
     "react": "^19.2.8",
     "react-chartjs-2": "^5.3.1",
     "react-dom": "^19.2.8",
-    "react-router-dom": "^7.18.4"
+    "react-router-dom": "^7.18.4",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

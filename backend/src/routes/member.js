@@ -270,7 +270,7 @@ router.delete('/member/workout-plan/exercises/:id', async (req, res, next) => {
 
 router.get('/member/dashboard', async (req, res, next) => {
   try {
-    const [membershipState, attendance, notifications, settings, workoutPlan] = await Promise.all([
+    const [membershipState, attendance, notifications, settings, workoutPlan, announcements] = await Promise.all([
       getMembershipState(req.user.id),
       supabaseAdmin
         .from('member_attendance_summary')
@@ -285,14 +285,23 @@ router.get('/member/dashboard', async (req, res, next) => {
         .limit(5),
       supabaseAdmin.from('gym_settings').select('show_live_capacity').eq('id', true).maybeSingle(),
       getActivePlan(req.user.id),
+      supabaseAdmin.from('announcements')
+        .select('id, title, body, publish_at, created_at')
+        .eq('status', 'published')
+        .eq('pinned', true)
+        .in('audience', ['all', 'member'])
+        .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
+        .order('publish_at', { ascending: false })
+        .limit(5),
     ]);
-    const failure = [attendance, notifications, settings].find((item) => item.error);
+    const failure = [attendance, notifications, settings, announcements].find((item) => item.error);
     if (failure) return next(failure.error);
     res.json({
       membership: membershipState.current,
       next_membership: membershipState.queued[0] || null,
       attendance: attendance.data,
       notifications: notifications.data || [],
+      announcements: announcements.data || [],
       showLiveCapacity: settings.data?.show_live_capacity ?? true,
       workoutPlan,
     });
