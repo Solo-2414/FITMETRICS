@@ -6,13 +6,14 @@ import styles from "./ClerkNotifications.module.css";
 import InlineError from "../../components/ui/InlineError";
 import ClerkModal from "../../components/clerk/ClerkModal";
 import { toastError, useToast } from "../../components/ui/toast/useToast";
+import { serverNow, serverNowMs } from "../../lib/serverTime";
 
 const tabs = [
     ["all", "All Notifications"], ["membership_expiry", "Expiring Memberships"],
     ["registration", "New Registrations"], ["payment", "Payments & Renewals"], ["announcement", "Gym Notices"],
 ];
 const relativeTime = (value) => {
-    const seconds = Math.max(1, Math.floor((Date.now() - new Date(value).getTime()) / 1000));
+    const seconds = Math.max(1, Math.floor((serverNowMs() - new Date(value).getTime()) / 1000));
     if (seconds < 60) return `${seconds}s ago`;
     if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
     if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
@@ -21,7 +22,7 @@ const relativeTime = (value) => {
 const groupLabel = (value) => {
     const format = (date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(date);
     const date = new Date(value);
-    const today = new Date();
+    const today = serverNow();
     const days = Math.floor((new Date(`${format(today)}T00:00:00`) - new Date(`${format(date)}T00:00:00`)) / 86400000);
     return days === 0 ? "Today" : days === 1 ? "Yesterday" : "Earlier";
 };
@@ -62,7 +63,7 @@ export default function ClerkNotifications() {
     const markRead = async (id) => {
         try {
             await api(`/clerk/notifications/${id}`, { method: "PATCH" });
-            const readAt = new Date().toISOString();
+            const readAt = serverNow().toISOString();
             setState((current) => ({ ...current, rows: current.rows.map((row) => row.id === id ? { ...row, read_at: readAt } : row) }));
             setSelectedNotification((current) => current?.id === id ? { ...current, read_at: readAt } : current);
             window.dispatchEvent(new Event("fitmetrics:notifications-changed"));
@@ -75,7 +76,7 @@ export default function ClerkNotifications() {
     const markAll = async () => {
         try {
             await api("/clerk/notifications", { method: "PATCH", body: { type: activeTab } });
-            setState((current) => ({ ...current, rows: current.rows.map((row) => ({ ...row, read_at: new Date().toISOString() })) }));
+            setState((current) => ({ ...current, rows: current.rows.map((row) => ({ ...row, read_at: serverNow().toISOString() })) }));
             window.dispatchEvent(new Event("fitmetrics:notifications-changed"));
             toast.success("Notifications marked as read.");
         } catch (err) {

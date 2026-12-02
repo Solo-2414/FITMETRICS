@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { api } from "../lib/api";
 import { subscribeAttendanceChanged } from "../lib/attendanceEvents";
 import { playTerminalAlert, useTerminalPreferences } from "../hooks/useTerminalPreferences";
+import { serverNow } from "../lib/serverTime";
 
 const ClerkDataContext = createContext(null);
 
@@ -19,7 +20,7 @@ function usePoller(loader, interval = 15000) {
         try {
             const next = await loader();
             setValue(next);
-            setLastUpdated(new Date());
+            setLastUpdated(serverNow());
             setError("");
             return next;
         } catch (loadError) {

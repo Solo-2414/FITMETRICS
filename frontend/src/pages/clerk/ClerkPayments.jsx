@@ -13,6 +13,7 @@ import { paymentDateRange } from "../../lib/dates";
 import { normalizeQrPayment } from "../../lib/qrPayment";
 import { formatPhone, normalizeEmail, normalizeName, validateWalkInCustomer } from "../../lib/walkInRules";
 import styles from "./ClerkPayments.module.css";
+import { serverNow } from "../../lib/serverTime";
 
 const money = (value) => `₱${Number(value || 0).toLocaleString("en-PH", { minimumFractionDigits: 2 })}`;
 const initials = (name = "") => name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "?";
@@ -450,7 +451,7 @@ export default function ClerkPayments({ walkInOnly = false, modalOpen = false, o
         <header className={styles.pageHeader}>
             <div><h1 className={styles.pageTitle}>Payments</h1><p className={styles.pageDesc}>Manage the daily cash drawer and review transactions.</p></div>
             <div className={styles.headerActions}>
-                <span className={styles.timeBadge}><i className="fa-regular fa-calendar"></i>{new Date().toLocaleDateString("en-PH", { timeZone: "Asia/Manila", dateStyle: "medium" })}</span>
+                <span className={styles.timeBadge}><i className="fa-regular fa-calendar"></i>{serverNow().toLocaleDateString("en-PH", { timeZone: "Asia/Manila", dateStyle: "medium" })}</span>
             </div>
         </header>
         <SkeletonPayments />
@@ -458,7 +459,7 @@ export default function ClerkPayments({ walkInOnly = false, modalOpen = false, o
     return <>
         {!walkInOnly && <header className={styles.pageHeader}>
             <div><h1 className={styles.pageTitle}>Payments</h1><p className={styles.pageDesc}>Manage the daily cash drawer and review transactions.</p></div>
-            <div className={styles.headerActions}><span className={styles.timeBadge}><i className="fa-regular fa-calendar"></i>{new Date().toLocaleDateString("en-PH", { timeZone: "Asia/Manila", dateStyle: "medium" })}</span></div>
+            <div className={styles.headerActions}><span className={styles.timeBadge}><i className="fa-regular fa-calendar"></i>{serverNow().toLocaleDateString("en-PH", { timeZone: "Asia/Manila", dateStyle: "medium" })}</span></div>
         </header>}
         {!walkInOnly && error && <InlineError error={error} onRetry={() => { setLoading(true); loadPayments().catch((err) => { setError(err.message); setLoading(false); }); }} />}
 

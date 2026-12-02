@@ -1,4 +1,5 @@
 import { supabase } from "./supabase";
+import { syncServerTime } from "./serverTime";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 const STEPUP_ENDPOINT_PREFIX = "/admin/face-stepup/";
@@ -9,6 +10,12 @@ let pendingStepUp = null;
 let pendingSessionRefresh = null;
 let ephemeralDeviceId = null;
 const INVALID_TOKEN_ERROR = "Invalid or expired token.";
+
+async function timedFetch(...args) {
+    const response = await fetch(...args);
+    syncServerTime(response);
+    return response;
+}
 
 function createDeviceId() {
     if (!globalThis.crypto?.getRandomValues) {
@@ -196,7 +203,7 @@ export async function api(
     const isFormData = body instanceof FormData;
     const send = async () => {
         const session = await getRequestSession(path);
-        return fetch(`${API_URL}${path}`, {
+        return timedFetch(`${API_URL}${path}`, {
             method,
             headers: {
                 ...(isFormData ? {} : { "Content-Type": "application/json" }),
@@ -252,7 +259,7 @@ export const confirmPasswordReset = (email, resetToken, newPassword) =>
 export async function apiText(path) {
     const send = async () => {
         const session = await getRequestSession(path);
-        return fetch(`${API_URL}${path}`, {
+        return timedFetch(`${API_URL}${path}`, {
             headers: {
                 ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}),
                 ...deviceHeaders(),
@@ -273,7 +280,7 @@ export async function apiText(path) {
 export async function downloadApi(path, { method = "GET", body } = {}) {
     const send = async () => {
         const session = await getRequestSession(path);
-        return fetch(`${API_URL}${path}`, {
+        return timedFetch(`${API_URL}${path}`, {
             method,
             headers: {
                 "Content-Type": "application/json",

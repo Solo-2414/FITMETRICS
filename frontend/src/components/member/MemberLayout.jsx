@@ -5,6 +5,7 @@ import { useAuth } from "../../context/AuthContext";
 import { Skeleton } from "../ui/Skeleton";
 import { subscribeAttendanceChanged } from "../../lib/attendanceEvents";
 import { useToast, toastError } from "../ui/toast/useToast";
+import { dateValue } from "../../lib/dates";
 import styles from "./MemberLayout.module.css";
 
 export default function MemberLayout({ children }) {
@@ -24,11 +25,7 @@ export default function MemberLayout({ children }) {
 
     const [activeInGym, setActiveInGym] = useState(null);
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-    const [date] = useState(() =>
-        new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(
-            new Date(),
-        ),
-    );
+    const [date] = useState(() => dateValue());
     useEffect(() => {
         let active = true;
         api("/public/status")

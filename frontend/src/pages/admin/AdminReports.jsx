@@ -7,6 +7,7 @@ import { SkeletonKpiCards, SkeletonTable } from "../../components/ui/Skeleton";
 import { buildBarOptions, CHART_COLORS } from "../../lib/chartDefaults";
 import { toastError, useToast } from "../../components/ui/toast/useToast";
 import { today } from "../../lib/dates";
+import { formatManilaDateTime } from "../../lib/formatters";
 
 const formatReportDate = (value) => new Intl.DateTimeFormat("en-PH", {
     timeZone: "Asia/Manila",
@@ -882,7 +883,7 @@ export default function AdminReports() {
                                     <td>{download.period_start} - {download.period_end}</td>
                                     <td>{download.generated_by_name}</td>
                                     <td><span className={download.format === "pdf" ? styles.formatBadgePrimary : styles.formatBadgeSuccess}>.{download.format.toUpperCase()}</span></td>
-                                    <td>{new Date(download.created_at).toLocaleString()}</td>
+                                    <td>{formatManilaDateTime(download.created_at)}</td>
                                     <td className="text-end"><span className="text-secondary">Logged</span></td>
                                 </tr>
                             ))}

@@ -6,6 +6,7 @@ import { formatManilaDate } from "../../lib/formatters";
 import { SkeletonMemberBilling } from "../../components/ui/Skeleton";
 import InlineError from "../../components/ui/InlineError";
 import { useToast } from "../../components/ui/toast/useToast";
+import { serverNow } from "../../lib/serverTime";
 
 // Capitalizes "paid" -> "Paid", "pending" -> "Pending"
 const formatStatus = (status) => {
@@ -451,8 +452,8 @@ export default function MemberBilling() {
         const itemDate = new Date(item.rawDate || item.date);
         if (isNaN(itemDate.getTime())) return true;
 
-        const now = new Date();
-        const cutoff = new Date();
+        const now = serverNow();
+        const cutoff = serverNow();
 
         if (dateFilter === "last_week") {
             cutoff.setDate(now.getDate() - 7);
@@ -535,7 +536,7 @@ export default function MemberBilling() {
 
     const getDaysRemainingText = (expirationDate) => {
         if (!expirationDate) return "";
-        const today = new Date();
+        const today = serverNow();
         today.setHours(0, 0, 0, 0);
 
         const expDate = new Date(expirationDate);
@@ -1033,7 +1034,7 @@ export default function MemberBilling() {
                                             ? "record"
                                             : "records"}{" "}
                                         · {filterLabelMap[dateFilter]} (
-                                        {new Date().getFullYear()})
+                                        {serverNow().getFullYear()})
                                     </span>
                                 </div>
 

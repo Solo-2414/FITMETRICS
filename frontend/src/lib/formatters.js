@@ -19,6 +19,22 @@ export const formatManilaDate = (value) => {
     }).format(date);
 };
 
+export const formatManilaTime = (value) => value
+    ? new Intl.DateTimeFormat("en-US", {
+        timeZone: MANILA_TIME_ZONE,
+        hour: "numeric",
+        minute: "2-digit",
+    }).format(new Date(value))
+    : "—";
+
+export const formatManilaDateTime = (value) => value
+    ? new Intl.DateTimeFormat("en-US", {
+        timeZone: MANILA_TIME_ZONE,
+        dateStyle: "medium",
+        timeStyle: "short",
+    }).format(new Date(value))
+    : "—";
+
 export const formatDurationMinutes = (value) => {
     const totalMinutes = Math.max(0, Math.floor(Number(value) || 0));
     const hours = Math.floor(totalMinutes / 60);

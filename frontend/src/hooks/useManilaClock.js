@@ -1,18 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { serverNow } from "../lib/serverTime";
 
-export function useManilaClock(serverTime) {
-    const serverOffset = useRef(0);
-    const [now, setNow] = useState(() => new Date());
-
-    useEffect(() => {
-        if (!serverTime) return;
-        const timestamp = new Date(serverTime).getTime();
-        if (!Number.isFinite(timestamp)) return;
-        serverOffset.current = timestamp - Date.now();
-    }, [serverTime]);
+export function useManilaClock() {
+    const [now, setNow] = useState(() => serverNow());
 
     useEffect(() => {
-        const update = () => setNow(new Date(Date.now() + serverOffset.current));
+        const update = () => setNow(serverNow());
+        update();
         const timer = window.setInterval(update, 1000);
         document.addEventListener("visibilitychange", update);
         return () => {

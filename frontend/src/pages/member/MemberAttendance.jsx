@@ -6,6 +6,8 @@ import {
     formatDurationMinutes,
     formatManilaDate,
 } from "../../lib/formatters";
+import { today } from "../../lib/dates";
+import { serverNow } from "../../lib/serverTime";
 import { useToast } from "../../components/ui/toast/useToast";
 import { useConfirm } from "../../components/ui/toast/useConfirm";
 import styles from "./MemberAttendance.module.css";
@@ -22,7 +24,10 @@ export default function MemberAttendance() {
     const [timingOutId, setTimingOutId] = useState("");
     
     // Default to the current actual month and year
-    const [currentDate, setCurrentDate] = useState(new Date());
+    const [currentDate, setCurrentDate] = useState(() => {
+        const [y, m] = today().split("-").map(Number);
+        return new Date(y, m - 1, 1);
+    });
 
     const year = currentDate.getFullYear();
     const month = currentDate.getMonth(); // 0-indexed (0 = Jan, 9 = Oct, 10 = Nov)
@@ -35,8 +40,8 @@ export default function MemberAttendance() {
 
     // Fetch attendance data based on selected month
     useEffect(() => {
-        const fromDate = new Date(year, month, 1).toISOString();
-        const toDate = new Date(year, month + 1, 1).toISOString();
+        const fromDate = new Date(Date.UTC(year, month, 1, -8)).toISOString();
+        const toDate = new Date(Date.UTC(year, month + 1, 1, -8)).toISOString();
         let active = true;
         const load = () => {
             setLoading(true);
@@ -72,9 +77,6 @@ export default function MemberAttendance() {
     };
 
     const totalVisits = attendance.length;
-    const activeDays = new Set(
-        attendance.map((item) => item.check_in_at.slice(0, 10))
-    ).size;
 
     const formatTime = (value) =>
         value ? new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" }).format(new Date(value)) : "—";
@@ -117,6 +119,8 @@ export default function MemberAttendance() {
         )
     );
 
+    const activeDays = visitedDates.size;
+
     // Dynamic Calendar Days Renderer
     const renderCalendarDays = (calcYear, calcMonth) => {
         const firstDay = new Date(calcYear, calcMonth, 1).getDay();
@@ -136,7 +140,7 @@ export default function MemberAttendance() {
         }
 
         // 2. Current month days
-        const todayStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(new Date());
+        const todayStr = today();
 
         for (let day = 1; day <= daysInMonth; day++) {
             const monthStr = String(calcMonth + 1).padStart(2, "0");
@@ -212,7 +216,7 @@ export default function MemberAttendance() {
                 <div class="stats-box">
                     <div><strong>Total Visits:</strong> ${totalVisits}</div>
                     <div><strong>Active Days:</strong> ${activeDays}</div>
-                    <div><strong>Export Date:</strong> ${formatManilaDate(new Date())}</div>
+                    <div><strong>Export Date:</strong> ${formatManilaDate(serverNow())}</div>
                 </div>
                 <table>
                     <thead>

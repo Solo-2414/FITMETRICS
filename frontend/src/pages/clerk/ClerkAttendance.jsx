@@ -10,11 +10,10 @@ import styles from "./ClerkAttendance.module.css";
 import QRCode from "qrcode";
 import { SkeletonAttendance } from "../../components/ui/Skeleton";
 import { notifyAttendanceChanged, subscribeAttendanceChanged } from "../../lib/attendanceEvents";
+import { dateValue } from "../../lib/dates";
+import { serverNowMs } from "../../lib/serverTime";
 
-const today = () =>
-    new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(
-        new Date(),
-    );
+const today = () => dateValue();
 const time = (value) =>
     value
         ? new Intl.DateTimeFormat("en-PH", {
@@ -104,8 +103,8 @@ export default function ClerkAttendance() {
         };
     }, [load]);
     useEffect(() => {
-        const timeout = window.setTimeout(() => setCurrentTime(Date.now()), 0);
-        const interval = window.setInterval(() => setCurrentTime(Date.now()), 60000);
+        const timeout = window.setTimeout(() => setCurrentTime(serverNowMs()), 0);
+        const interval = window.setInterval(() => setCurrentTime(serverNowMs()), 60000);
         return () => {
             window.clearTimeout(timeout);
             window.clearInterval(interval);

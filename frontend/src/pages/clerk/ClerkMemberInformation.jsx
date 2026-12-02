@@ -6,6 +6,7 @@ import { useToast } from "../../components/ui/toast/useToast";
 import InlineError from "../../components/ui/InlineError";
 import { Skeleton, SkeletonRegion } from "../../components/ui/Skeleton";
 import styles from "./ClerkMemberInformation.module.css";
+import { serverNow } from "../../lib/serverTime";
 
 const initialFilters = { search: "", status: "", plan: "", coach: "", student: "", joined_from: "", joined_to: "", sort: "name", order: "asc", page: 1, limit: 10 };
 const statusNames = ["", "active", "expiring", "expired", "upcoming", "no-membership", "suspended"];
@@ -15,7 +16,7 @@ const getInitials = (name = "") => name.split(/\s+/).filter(Boolean).slice(0, 2)
 const formatDate = (value) => value ? dateFormatter.format(new Date(`${value}T00:00:00+08:00`)) : "—";
 const formatPhone = (value = "") => { const text = String(value || ""); const digits = text.replace(/\D/g, ""); return digits.length === 11 ? `${digits.slice(0, 4)} ${digits.slice(4, 7)} ${digits.slice(7)}` : text || "—"; };
 const dateValue = (offset = 0) => {
-    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(serverNow());
     const current = new Date(Date.UTC(Number(parts.find((part) => part.type === "year").value), Number(parts.find((part) => part.type === "month").value) - 1, Number(parts.find((part) => part.type === "day").value) + offset));
     return current.toISOString().slice(0, 10);
 };
@@ -107,7 +108,7 @@ function FiltersPanel({ open, plans, coaches, filters, onChange, onReset, onClos
         <label>Plan<select value={filters.plan} onChange={(event) => onChange("plan", event.target.value)}><option value="">All plans</option>{plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name}</option>)}</select></label>
         <label>Coach<select value={filters.coach} onChange={(event) => onChange("coach", event.target.value)}><option value="">All coaches</option>{coaches.map((coach) => <option key={coach.id} value={coach.id}>{coach.display_name}</option>)}</select></label>
         <label>Member type<select value={filters.student} onChange={(event) => onChange("student", event.target.value)}><option value="">All members</option><option value="true">Students</option><option value="false">Non-students</option></select></label>
-        <fieldset><legend>Joined</legend><div className={styles.dateChips}>{[["", "Any time"], [dateValue(), "Today"], [dateValue(-6), "Last 7 days"], [dateValue(-29), "Last 30 days"], [dateValue(new Date().getDate() * -1 + 1), "This month"]].map(([value, label]) => <button type="button" key={label} className={filters.joined_from === value && !filters.joined_to ? styles.chipActive : ""} onClick={() => { onChange("joined_from", value); onChange("joined_to", value ? (label === "Today" ? value : dateValue()) : ""); }}>{label}</button>)}<button type="button" className={filters.joined_from && filters.joined_to ? styles.chipActive : ""} onClick={() => onChange("joined_from", filters.joined_from || dateValue(-29))}>Custom</button></div>
+        <fieldset><legend>Joined</legend><div className={styles.dateChips}>{[["", "Any time"], [dateValue(), "Today"], [dateValue(-6), "Last 7 days"], [dateValue(-29), "Last 30 days"], [dateValue(serverNow().getDate() * -1 + 1), "This month"]].map(([value, label]) => <button type="button" key={label} className={filters.joined_from === value && !filters.joined_to ? styles.chipActive : ""} onClick={() => { onChange("joined_from", value); onChange("joined_to", value ? (label === "Today" ? value : dateValue()) : ""); }}>{label}</button>)}<button type="button" className={filters.joined_from && filters.joined_to ? styles.chipActive : ""} onClick={() => onChange("joined_from", filters.joined_from || dateValue(-29))}>Custom</button></div>
             {(filters.joined_from || filters.joined_to) && <div className={styles.dateFields}><label>From<input type="date" value={filters.joined_from} onChange={(event) => onChange("joined_from", event.target.value)} /></label><label>To<input type="date" min={filters.joined_from || undefined} value={filters.joined_to} onChange={(event) => onChange("joined_to", event.target.value)} /></label></div>}
             {dateError && <small className={styles.fieldError}>To cannot be earlier than From.</small>}
         </fieldset>

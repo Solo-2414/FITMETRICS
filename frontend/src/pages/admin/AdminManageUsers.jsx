@@ -7,6 +7,7 @@ import InlineError from "../../components/ui/InlineError";
 import { SkeletonKpiCards, SkeletonTable } from "../../components/ui/Skeleton";
 import { useAuth } from "../../context/AuthContext";
 import useDialogA11y from "../../hooks/useDialogA11y";
+import { useConfirm } from "../../components/ui/toast/useConfirm";
 
 const initialForm = { email: "", username: "", password: "", full_name: "", role: "member", status: "active" };
 
@@ -28,17 +29,17 @@ export default function AdminManageUsers() {
     const [userDetails, setUserDetails] = useState(null);
     const [plans, setPlans] = useState([]);
     const [membershipForm, setMembershipForm] = useState({ membershipId: "", plan_id: "", status: "active", start_date: "", end_date: "" });
-    const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
     const [summary, setSummary] = useState(null);
     const [page, setPage] = useState(1);
     const [pageSize, setPageSize] = useState(10);
     const requestId = useRef(0);
+    const detailsRequestId = useRef(0);
     const toast = useToast();
-    const dialogRef = useDialogA11y(showAddModal || showEditModal || showViewModal || showDeleteConfirm, () => {
+    const confirm = useConfirm();
+    const dialogRef = useDialogA11y(showAddModal || showEditModal || showViewModal, () => {
         setShowAddModal(false);
         setShowEditModal(false);
         setShowViewModal(false);
-        setShowDeleteConfirm(false);
     });
 
     const loadUsers = useCallback(async () => {
@@ -80,7 +81,7 @@ export default function AdminManageUsers() {
     useEffect(() => {
         const close = (event) => {
             if (event.key !== "Escape") return;
-            setShowAddModal(false); setShowEditModal(false); setShowViewModal(false); setShowDeleteConfirm(false);
+            setShowAddModal(false); setShowEditModal(false); setShowViewModal(false);
         };
         window.addEventListener("keydown", close);
         return () => window.removeEventListener("keydown", close);
@@ -111,15 +112,34 @@ export default function AdminManageUsers() {
             setSelected(updated); setShowEditModal(false); toast.success("User updated.");
         } catch (err) { setModalError(err.message); toast.error(toastError(err)); } finally { setSaving(false); }
     };
-    const openEdit = (user) => { setSelected(user); setModalError(""); setForm({ ...initialForm, full_name: user.full_name || "", phone: user.phone || "", role: user.role, status: user.status }); setShowEditModal(true); };
-    const openView = async (user) => {
-        setSelected(user); setShowViewModal(true); setModalError("");
+    const loadUserDetails = async (user) => {
+        const request = ++detailsRequestId.current;
+        setUserDetails(null);
+        setMembershipForm({ membershipId: "", plan_id: "", status: "active", start_date: "", end_date: "" });
         try {
             const details = await api(`/users/${user.id}/details`);
+            if (request !== detailsRequestId.current) return;
             setUserDetails(details);
             const membership = details.memberships?.find((item) => item.status === "active") || details.memberships?.[0];
             setMembershipForm(membership ? { membershipId: membership.id, plan_id: membership.plan_id, status: membership.status, start_date: membership.start_date, end_date: membership.end_date } : { membershipId: "", plan_id: "", status: "active", start_date: "", end_date: "" });
-        } catch (err) { setModalError(err.message); }
+        } catch (err) {
+            if (request === detailsRequestId.current) setModalError(err.message);
+        }
+    };
+    const openEdit = (user) => {
+        setShowViewModal(false);
+        setSelected(user);
+        setModalError("");
+        setForm({ ...initialForm, full_name: user.full_name || "", phone: user.phone || "", role: user.role, status: user.status });
+        setShowEditModal(true);
+        loadUserDetails(user);
+    };
+    const openView = (user) => {
+        setShowEditModal(false);
+        setSelected(user);
+        setShowViewModal(true);
+        setModalError("");
+        loadUserDetails(user);
     };
     const saveMembership = async () => {
         setSaving(true); setModalError("");
@@ -127,17 +147,30 @@ export default function AdminManageUsers() {
             if (!membershipForm.membershipId) throw new Error("This user has no membership to update.");
             await api(`/users/${selected.id}/membership`, { method: "PATCH", body: membershipForm });
             window.dispatchEvent(new Event("fitmetrics:membership-changed"));
-            await openView(selected);
-        } catch (err) { setModalError(err.message); } finally { setSaving(false); }
+            await loadUserDetails(selected);
+            toast.success("Membership updated.");
+        } catch (err) { setModalError(err.message); toast.error(toastError(err)); } finally { setSaving(false); }
     };
-    const deleteUser = async () => {
+    const deleteUser = async (target) => {
         setSaving(true); setModalError("");
         try {
-            await api(`/users/${selected.id}`, { method: "DELETE" });
-            setUsers((current) => current.filter((user) => user.id !== selected.id));
+            await api(`/users/${target.id}`, { method: "DELETE" });
+            setUsers((current) => current.filter((user) => user.id !== target.id));
             window.dispatchEvent(new Event("fitmetrics:users-changed"));
-            setShowDeleteConfirm(false); setShowViewModal(false); setSelected(null); toast.success("User deleted.");
+            setShowEditModal(false); setSelected(null); toast.success("User deleted.");
         } catch (err) { setModalError(err.message); toast.error(toastError(err)); } finally { setSaving(false); }
+    };
+    const requestDelete = async () => {
+        if (!selected || selfTarget) return;
+        const target = selected;
+        setShowEditModal(false);
+        setModalError("");
+        if (!await confirm({
+            title: "Delete account?",
+            message: `Permanently delete ${target.full_name || target.email}? Accounts with membership or payment history must be disabled instead. This cannot be undone.`,
+            danger: true,
+        })) return;
+        await deleteUser(target);
     };
     const sendPasswordReset = async () => {
         try { await api(`/users/${selected.id}/password-reset`, { method: "POST" }); toast.success("Password reset email sent."); }
@@ -184,9 +217,8 @@ export default function AdminManageUsers() {
                 <button className={styles.btnAction} type="button" disabled={currentPage === totalPages} onClick={() => setPage(currentPage + 1)}>Next</button>
             </div>
         </nav>}
-        {showAddModal && <div className={styles.modalOverlay}><div className={styles.modalContent} ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="add-user-title"><div className={styles.modalHeader}><h3 id="add-user-title">Add User</h3><button type="button" onClick={() => setShowAddModal(false)} aria-label="Close Add User">×</button></div><form onSubmit={addUser} className={styles.modalBody}>{modalError && <div className={styles.modalError}>{modalError}</div>}<div className={styles.modalGrid}><label className={styles.formLabel}>Full Name<input className={styles.formInput} name="full_name" value={form.full_name} onChange={updateForm} required /></label><label className={styles.formLabel}>Username<input className={styles.formInput} name="username" value={form.username} onChange={updateForm} /></label><label className={styles.formLabel}>Email<input className={styles.formInput} name="email" type="email" value={form.email} onChange={updateForm} required /></label><label className={styles.formLabel}>Temporary Password<input className={styles.formInput} name="password" type="password" minLength={8} value={form.password} onChange={updateForm} required /></label><label className={styles.formLabel}>Role<select className={styles.formSelect} name="role" value={form.role} onChange={updateForm}><option value="member">Member</option><option value="clerk">Clerk</option><option value="admin">Admin</option></select></label><label className={styles.formLabel}>Status<select className={styles.formSelect} name="status" value={form.status} onChange={updateForm}><option value="active">Active</option><option value="inactive">Inactive</option><option value="suspended">Suspended</option></select></label></div><div className={styles.modalFooter}><button type="button" className={styles.btnCancel} onClick={() => setShowAddModal(false)}>Cancel</button><button type="submit" className={styles.btnPrimaryModal} disabled={saving}>{saving ? "Creating..." : "Create User"}</button></div></form></div></div>}
-        {showEditModal && selected && <div className={styles.modalOverlay}><div className={styles.modalContent} ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="edit-user-title"><div className={styles.modalHeader}><h3 id="edit-user-title">Edit User</h3><button type="button" onClick={() => setShowEditModal(false)} aria-label="Close Edit User">×</button></div><form onSubmit={updateUser} className={styles.modalBody}>{modalError && <div className={styles.modalError}>{modalError}</div>}<div className={styles.modalGrid}><label className={styles.formLabel}>Full Name<input className={styles.formInput} name="full_name" value={form.full_name} onChange={updateForm} required /></label><label className={styles.formLabel}>Phone<input className={styles.formInput} name="phone" value={form.phone} onChange={updateForm} /></label><label className={styles.formLabel}>Role<select className={styles.formSelect} name="role" value={form.role} onChange={updateForm}><option value="member">Member</option><option value="clerk">Clerk</option><option value="admin">Admin</option></select></label><label className={styles.formLabel}>Status<select className={styles.formSelect} name="status" value={form.status} onChange={updateForm}><option value="active">Active</option><option value="inactive">Inactive</option><option value="suspended">Suspended</option></select></label></div><div className={styles.modalFooter}><button type="button" className={styles.btnCancel} onClick={() => setShowEditModal(false)}>Cancel</button><button type="submit" className={styles.btnPrimaryModal} disabled={saving}>{saving ? "Saving..." : "Save Changes"}</button></div></form></div></div>}
-        {showViewModal && selected && <div className={styles.modalOverlay}><div className={styles.modalContent} ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="user-details-title"><div className={styles.modalHeader}><h3 id="user-details-title">User Details</h3><button onClick={() => setShowViewModal(false)} aria-label="Close user details">×</button></div><div className={styles.modalBody}>{modalError && <div className={styles.modalError}>{modalError}</div>}<div className={styles.userDetailGrid}><div><span className={styles.detailLabel}>Name</span><strong className={styles.detailValue}>{selected.full_name}</strong></div><div><span className={styles.detailLabel}>Email</span><span className={styles.detailValue}>{selected.email}</span></div><div><span className={styles.detailLabel}>Role</span><span className={styles.detailValue}>{selected.role}</span></div><div><span className={styles.detailLabel}>Status</span><span className={`${styles.statusBadge} ${statusClass(selected.status)}`}>{selected.status}</span></div></div>{!selfTarget && <button type="button" className={styles.btnAction} onClick={sendPasswordReset}>Send password reset email</button>}{userDetails && selected.role === "member" && <><hr /><h5 className="text-white">Membership</h5><label className={styles.formLabel}>Plan<select className={styles.formSelect} value={membershipForm.plan_id} onChange={(event) => setMembershipForm((current) => ({ ...current, plan_id: event.target.value }))}><option value="">Select a plan</option>{plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name}</option>)}</select></label>{membershipForm.membershipId && <><label className={styles.formLabel}>Status<select className={styles.formSelect} value={membershipForm.status} onChange={(event) => setMembershipForm((current) => ({ ...current, status: event.target.value }))}><option value="active">Active</option><option value="frozen">Frozen</option><option value="expired">Expired</option><option value="cancelled">Cancelled</option></select></label><button className={styles.btnPrimaryModal} type="button" disabled={saving} onClick={saveMembership}>{saving ? "Saving..." : "Save Membership"}</button></>}<p className="text-secondary mt-3">{userDetails.memberships?.length ? `${userDetails.memberships.length} membership record(s)` : "No membership records."}</p></>}</div><div className={styles.modalFooter}><button type="button" className={styles.btnCancel} onClick={() => setShowViewModal(false)}>Close</button><button type="button" className={styles.btnAction} onClick={() => openEdit(selected)}>Manage Account</button><button type="button" className={styles.btnDanger} disabled={selfTarget} onClick={() => setShowDeleteConfirm(true)}>Delete Account</button></div></div></div>}
-        {showDeleteConfirm && selected && <div className={styles.modalOverlay}><div className={styles.modalContent} ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="delete-account-title"><div className={styles.modalHeader}><h3 id="delete-account-title">Delete Account</h3><button onClick={() => setShowDeleteConfirm(false)}><i className="fa-solid fa-xmark"></i></button></div><div className={styles.modalBody}><div className={styles.modalError}>This permanently deletes the authentication account and profile when it has no membership or payment history. Accounts with gym history must be disabled instead. This cannot be undone.</div><p className="text-white">Delete <strong>{selected.full_name}</strong>?</p></div><div className={styles.modalFooter}><button className={styles.btnCancel} onClick={() => setShowDeleteConfirm(false)}>Cancel</button><button className={styles.btnDanger} disabled={saving} onClick={deleteUser}>{saving ? "Deleting..." : "Permanently Delete"}</button></div></div></div>}
+        {showAddModal && <div className={`${styles.modalOverlay} ${styles.modalOverlayScrollable}`}><div className={styles.modalContent} ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="add-user-title"><div className={styles.modalHeader}><h3 id="add-user-title">Add User</h3><button type="button" onClick={() => setShowAddModal(false)} aria-label="Close Add User">×</button></div><form onSubmit={addUser} className={styles.modalBody}>{modalError && <div className={styles.modalError}>{modalError}</div>}<div className={styles.modalGrid}><label className={styles.formLabel}>Full Name<input className={styles.formInput} name="full_name" value={form.full_name} onChange={updateForm} required /></label><label className={styles.formLabel}>Username<input className={styles.formInput} name="username" value={form.username} onChange={updateForm} /></label><label className={styles.formLabel}>Email<input className={styles.formInput} name="email" type="email" value={form.email} onChange={updateForm} required /></label><label className={styles.formLabel}>Temporary Password<input className={styles.formInput} name="password" type="password" minLength={8} value={form.password} onChange={updateForm} required /></label><label className={styles.formLabel}>Role<select className={styles.formSelect} name="role" value={form.role} onChange={updateForm}><option value="member">Member</option><option value="clerk">Clerk</option><option value="admin">Admin</option></select></label><label className={styles.formLabel}>Status<select className={styles.formSelect} name="status" value={form.status} onChange={updateForm}><option value="active">Active</option><option value="inactive">Inactive</option><option value="suspended">Suspended</option></select></label></div><div className={styles.modalFooter}><button type="button" className={styles.btnCancel} onClick={() => setShowAddModal(false)}>Cancel</button><button type="submit" className={styles.btnPrimaryModal} disabled={saving}>{saving ? "Creating..." : "Create User"}</button></div></form></div></div>}
+        {showEditModal && selected && <div className={`${styles.modalOverlay} ${styles.modalOverlayScrollable}`}><div className={styles.modalContent} ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="edit-user-title"><div className={styles.modalHeader}><h3 id="edit-user-title">Manage Account</h3><button type="button" onClick={() => setShowEditModal(false)} aria-label="Close Manage Account">×</button></div><form onSubmit={updateUser} className={styles.modalBody}>{modalError && <div className={styles.modalError}>{modalError}</div>}<div className={styles.modalGrid}><label className={styles.formLabel}>Full Name<input className={styles.formInput} name="full_name" value={form.full_name} onChange={updateForm} required /></label><label className={styles.formLabel}>Phone<input className={styles.formInput} name="phone" value={form.phone} onChange={updateForm} /></label><label className={styles.formLabel}>Role<select className={styles.formSelect} name="role" value={form.role} onChange={updateForm}><option value="member">Member</option><option value="clerk">Clerk</option><option value="admin">Admin</option></select></label><label className={styles.formLabel}>Status<select className={styles.formSelect} name="status" value={form.status} onChange={updateForm}><option value="active">Active</option><option value="inactive">Inactive</option><option value="suspended">Suspended</option></select></label></div>{!selfTarget && <button type="button" className={`${styles.btnAction} mt-3`} onClick={sendPasswordReset}>Send password reset email</button>}{userDetails && selected.role === "member" && membershipForm.membershipId && <><hr /><h5 className="text-white">Membership</h5><div className={styles.modalGrid}><label className={styles.formLabel}>Plan<select className={styles.formSelect} value={membershipForm.plan_id} onChange={(event) => setMembershipForm((current) => ({ ...current, plan_id: event.target.value }))}><option value="">Select a plan</option>{plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name}</option>)}</select></label><label className={styles.formLabel}>Status<select className={styles.formSelect} value={membershipForm.status} onChange={(event) => setMembershipForm((current) => ({ ...current, status: event.target.value }))}><option value="active">Active</option><option value="frozen">Frozen</option><option value="expired">Expired</option><option value="cancelled">Cancelled</option></select></label></div><button className={`${styles.btnPrimaryModal} mt-3`} type="button" disabled={saving} onClick={saveMembership}>{saving ? "Saving..." : "Save Membership"}</button></>}<div className={styles.modalFooter}><button type="button" className={styles.btnCancel} onClick={() => setShowEditModal(false)}>Cancel</button><button type="button" className={styles.btnDanger} disabled={saving || selfTarget} onClick={requestDelete}>Delete Account</button><button type="submit" className={styles.btnPrimaryModal} disabled={saving}>{saving ? "Saving..." : "Save Changes"}</button></div></form></div></div>}
+        {showViewModal && selected && <div className={`${styles.modalOverlay} ${styles.modalOverlayScrollable}`}><div className={styles.modalContent} ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="user-details-title"><div className={styles.modalHeader}><h3 id="user-details-title">User Details</h3><button type="button" onClick={() => setShowViewModal(false)} aria-label="Close user details">×</button></div><div className={styles.modalBody}>{modalError && <div className={styles.modalError}>{modalError}</div>}<div className={styles.userDetailGrid}><div><span className={styles.detailLabel}>Name</span><strong className={styles.detailValue}>{selected.full_name}</strong></div><div><span className={styles.detailLabel}>Email</span><span className={styles.detailValue}>{selected.email}</span></div><div><span className={styles.detailLabel}>Phone</span><span className={styles.detailValue}>{selected.phone || "No phone"}</span></div><div><span className={styles.detailLabel}>Role</span><span className={styles.detailValue}>{selected.role}</span></div><div><span className={styles.detailLabel}>Status</span><span className={`${styles.statusBadge} ${statusClass(selected.status)}`}>{selected.status}</span></div></div>{userDetails && selected.role === "member" && <><hr /><h5 className="text-white">Membership</h5>{userDetails.memberships?.length ? <div className={styles.userDetailGrid}><div><span className={styles.detailLabel}>Plan</span><span className={styles.detailValue}>{userDetails.memberships[0].membership_plans?.name || "No plan"}</span></div><div><span className={styles.detailLabel}>Status</span><span className={styles.detailValue}>{userDetails.memberships[0].status}</span></div><div><span className={styles.detailLabel}>Start date</span><span className={styles.detailValue}>{userDetails.memberships[0].start_date}</span></div><div><span className={styles.detailLabel}>End date</span><span className={styles.detailValue}>{userDetails.memberships[0].end_date}</span></div></div> : <p className="text-secondary">No membership records.</p>}</>}</div><div className={styles.modalFooter}><button type="button" className={styles.btnCancel} onClick={() => setShowViewModal(false)}>Close</button></div></div></div>}
     </>;
 }

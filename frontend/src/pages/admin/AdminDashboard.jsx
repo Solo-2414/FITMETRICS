@@ -16,6 +16,7 @@ import { buildBarOptions } from "../../lib/chartDefaults";
 import { subscribeAttendanceChanged } from "../../lib/attendanceEvents";
 import useManilaClock from "../../hooks/useManilaClock";
 import styles from "./AdminDashboard.module.css";
+import { serverNow } from "../../lib/serverTime";
 
 const formatOperationalTime = (value) => {
     if (!value) return "...";
@@ -53,7 +54,7 @@ const manilaToday = () => {
         year: "numeric",
         month: "2-digit",
         day: "2-digit",
-    }).format(new Date());
+    }).format(serverNow());
     return new Date(`${value}T00:00:00Z`);
 };
 const daysUntilManilaDate = (value) => Math.round(
@@ -264,7 +265,7 @@ export default function AdminDashboard() {
     const markNotificationRead = async (notification) => {
         if (notification.read_at) return;
         try {
-            const readAt = new Date().toISOString();
+            const readAt = serverNow().toISOString();
             await api(`/admin/notifications/${notification.id}`, { method: "PATCH" });
             const readNotification = { ...notification, read_at: readAt };
             setNotificationSummary((current) => current && ({

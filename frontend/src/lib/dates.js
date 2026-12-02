@@ -1,6 +1,7 @@
 const MANILA_TIME_ZONE = "Asia/Manila";
+import { serverNow } from "./serverTime";
 
-export const dateValue = (value = new Date()) => new Intl.DateTimeFormat("en-CA", {
+export const dateValue = (value = serverNow()) => new Intl.DateTimeFormat("en-CA", {
     timeZone: MANILA_TIME_ZONE,
 }).format(typeof value === "string" ? new Date(value) : value);
 

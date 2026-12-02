@@ -8,6 +8,7 @@ import { useToast } from "../ui/toast/useToast";
 import { Skeleton } from "../ui/Skeleton";
 import clerkStyles from "../clerk/ClerkLayout.module.css";
 import styles from "./AdminLayout.module.css";
+import { serverNow } from "../../lib/serverTime";
 
 export default function AdminLayout({ children }) {
     const location = useLocation();
@@ -111,7 +112,7 @@ export default function AdminLayout({ children }) {
     const openNotification = async (item) => {
         try {
             if (!item.read_at) {
-                const readAt = new Date().toISOString();
+                const readAt = serverNow().toISOString();
                 await api(`/admin/notifications/${item.id}`, { method: "PATCH" });
                 setNotifications((current) => current && ({
                     unread: Math.max(0, current.unread - 1),
@@ -130,7 +131,7 @@ export default function AdminLayout({ children }) {
     const markAllNotificationsRead = async () => {
         try {
             await api("/admin/notifications", { method: "PATCH" });
-            const readAt = new Date().toISOString();
+            const readAt = serverNow().toISOString();
             setNotifications((current) => current && ({
                 unread: 0,
                 latest: current.latest.map((item) => ({ ...item, read_at: item.read_at || readAt })),

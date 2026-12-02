@@ -5,6 +5,7 @@ import { api, downloadApi } from "../../lib/api";
 import { formatManilaDate } from "../../lib/formatters";
 import { toastError, useToast } from "../../components/ui/toast/useToast";
 import styles from "./AdminWalkInCustomers.module.css";
+import { formatManilaDateTime } from "../../lib/formatters";
 
 export default function AdminWalkInCustomers() {
     const [data, setData] = useState({ rows: [], total: 0, revenue: 0 });
@@ -100,7 +101,7 @@ export default function AdminWalkInCustomers() {
                     selected.visits.map((visit) => (
                         <div className={styles.visit} key={visit.id}>
                             <strong>{visit.membership_plans?.name || "Day pass"}</strong>
-                            <span>{new Date(visit.created_at).toLocaleString()}</span>
+                            <span>{formatManilaDateTime(visit.created_at)}</span>
                             <span>
                                 {visit.payments?.[0]?.receipt_number || "—"} · ₱
                                 {Number(visit.payments?.[0]?.amount || 0).toFixed(2)}

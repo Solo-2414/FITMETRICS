@@ -731,3 +731,13 @@
         text-align: center;
     }
 }
+
+/* added for scrollable manage-users modals */
+.modalOverlayScrollable {
+    overflow-y: auto;
+    padding: 16px;
+}
+
+.modalOverlayScrollable .modalContent {
+    margin: auto 0;
+}

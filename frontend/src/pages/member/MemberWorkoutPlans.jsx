@@ -8,6 +8,7 @@ import { SkeletonMemberWorkoutPlan } from "../../components/ui/Skeleton";
 import { useConfirm } from "../../components/ui/toast/useConfirm";
 import useDialogA11y from "../../hooks/useDialogA11y";
 import { exerciseMatchesSplit, exerciseSuggestions, getSplitMuscles } from "../../lib/workoutSplit";
+import { serverNow } from "../../lib/serverTime";
 
 const DAYS = [
     "Sunday",
@@ -395,7 +396,7 @@ const emptyDays = () =>
 export default function MemberWorkoutPlans() {
     const toast = useToast();
     const confirm = useConfirm();
-    const today = DAYS[new Date().getDay()];
+    const today = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", weekday: "long" }).format(serverNow());
     const [activeDay, setActiveDay] = useState(today);
     const [showSplitModal, setShowSplitModal] = useState(false);
     const [showExerciseModal, setShowExerciseModal] = useState(false);

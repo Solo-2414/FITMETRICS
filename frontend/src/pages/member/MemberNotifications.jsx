@@ -6,13 +6,14 @@ import InlineError from "../../components/ui/InlineError";
 import { api } from "../../lib/api";
 import { Skeleton, SkeletonRegion } from "../../components/ui/Skeleton";
 import { toastError, useToast } from "../../components/ui/toast/useToast";
+import { serverNow, serverNowMs } from "../../lib/serverTime";
 
 const PAGE_SIZE = 20;
 
 const relativeTime = (value) => {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return "Date unavailable";
-    const seconds = Math.max(1, Math.floor((Date.now() - date.getTime()) / 1000));
+    const seconds = Math.max(1, Math.floor((serverNowMs() - date.getTime()) / 1000));
     if (seconds < 60) return `${seconds}s ago`;
     if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
     if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
@@ -33,7 +34,7 @@ const groupLabel = (value) => {
         const [year, month, dateOfMonth] = day.split("-").map(Number);
         return Date.UTC(year, month - 1, dateOfMonth);
     };
-    const days = (toUtcDay(format(new Date())) - toUtcDay(format(date))) / 86400000;
+    const days = (toUtcDay(format(serverNow())) - toUtcDay(format(date))) / 86400000;
     return days === 0 ? "Today" : days === 1 ? "Yesterday" : "Earlier";
 };
 
@@ -94,7 +95,7 @@ export default function MemberNotifications() {
             setNotifications((rows) =>
                 rows.map((row) =>
                     row.id === id
-                        ? { ...row, read_at: updated.read_at || new Date().toISOString() }
+                        ? { ...row, read_at: updated.read_at || serverNow().toISOString() }
                         : row,
                 ),
             );
@@ -102,7 +103,7 @@ export default function MemberNotifications() {
                 current?.id === id
                     ? {
                           ...current,
-                          read_at: updated.read_at || new Date().toISOString(),
+                          read_at: updated.read_at || serverNow().toISOString(),
                       }
                     : current,
             );
@@ -116,7 +117,7 @@ export default function MemberNotifications() {
     const markAll = async () => {
         try {
             await api("/member/notifications", { method: "PATCH" });
-            const readAt = new Date().toISOString();
+            const readAt = serverNow().toISOString();
             setNotifications((rows) =>
                 rows.map((row) => ({ ...row, read_at: row.read_at || readAt })),
             );

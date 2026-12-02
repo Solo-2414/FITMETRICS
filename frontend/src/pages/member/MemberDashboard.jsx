@@ -7,6 +7,7 @@ import InlineError from "../../components/ui/InlineError";
 import { api } from "../../lib/api";
 import { subscribeAttendanceChanged } from "../../lib/attendanceEvents";
 import { dateValue } from "../../lib/dates";
+import { serverNow } from "../../lib/serverTime";
 
 // added Tuesday on the variables
 const MANILA_WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -54,7 +55,7 @@ export default function MemberDashboard() {
     const todayShortName = new Intl.DateTimeFormat("en-US", {
         timeZone: "Asia/Manila",
         weekday: "short",
-    }).format(new Date());
+    }).format(serverNow());
     const todayIndex = MANILA_WEEKDAYS.indexOf(todayShortName);
     const todayPlan = workoutPlan?.days?.find(
         (day) => day.day_of_week === todayIndex,
@@ -62,7 +63,7 @@ export default function MemberDashboard() {
     const todayName = new Intl.DateTimeFormat("en-US", {
         timeZone: "Asia/Manila",
         weekday: "long",
-    }).format(new Date());
+    }).format(serverNow());
     const expirationDate = renewalMembership?.end_date || membership?.end_date;
     const expiration = expirationDate
         ? new Date(`${expirationDate}T00:00:00+08:00`).toLocaleDateString("en-US", {
