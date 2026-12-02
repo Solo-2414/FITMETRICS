@@ -302,3 +302,8 @@
 .footerLinkBlue {
     color: var(--primary-color);
 }
+
+/* added for the requested Notice Board link color */
+.noticeBtnPrimary {
+    color: var(--primary-color);
+}

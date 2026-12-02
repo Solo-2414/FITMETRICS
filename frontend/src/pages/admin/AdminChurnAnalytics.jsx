@@ -13,73 +13,6 @@ import {
 import { toastError, useToast } from "../../components/ui/toast/useToast";
 import AdminPredictiveAnalytics from "./AdminPredictiveAnalytics";
 
-const CHURN_HISTORY = [
-    {
-        label: "Jun",
-        churn: 7.8,
-        retained: 92.2,
-        newMembers: 34,
-        lostMembers: 18,
-        netWorth: 42000,
-    },
-    {
-        label: "Jul",
-        churn: 8.4,
-        retained: 91.6,
-        newMembers: 38,
-        lostMembers: 21,
-        netWorth: 36500,
-    },
-    {
-        label: "Aug",
-        churn: 7.1,
-        retained: 92.9,
-        newMembers: 43,
-        lostMembers: 17,
-        netWorth: 48900,
-    },
-    {
-        label: "Sep",
-        churn: 9.2,
-        retained: 90.8,
-        newMembers: 39,
-        lostMembers: 25,
-        netWorth: 28600,
-    },
-    {
-        label: "Oct",
-        churn: 8.6,
-        retained: 91.4,
-        newMembers: 46,
-        lostMembers: 23,
-        netWorth: 37200,
-    },
-    {
-        label: "Nov",
-        churn: 6.9,
-        retained: 93.1,
-        newMembers: 51,
-        lostMembers: 16,
-        netWorth: 54000,
-    },
-];
-
-const EXIT_REASONS = [
-    { label: "Low visit frequency", value: 34 },
-    { label: "Expiring plan", value: 28 },
-    { label: "Payment lapse", value: 22 },
-    { label: "Schedule conflict", value: 16 },
-    { label: "Moved away", value: 11 },
-];
-
-const COHORTS = [
-    { label: "Jan 2026", values: [92, 88, 84, 79, 76, 73] },
-    { label: "Mar 2026", values: [94, 91, 87, 83, 80, null] },
-    { label: "May 2026", values: [95, 92, 89, 85, null, null] },
-    { label: "Jul 2026", values: [93, 90, 86, null, null, null] },
-    { label: "Sep 2026", values: [96, 93, null, null, null, null] },
-];
-
 export default function AdminChurnAnalytics() {
     const [promptText, setPromptText] = useState(
         "We miss you at Analyn's Gym! Come get your workout in today.",
@@ -88,6 +21,10 @@ export default function AdminChurnAnalytics() {
     const [members, setMembers] = useState([]);
     const [stats, setStats] = useState(null);
     const [trend, setTrend] = useState([]);
+    const [history, setHistory] = useState([]);
+    const [cohorts, setCohorts] = useState([]);
+    const [exitReasons, setExitReasons] = useState([]);
+    const [loadedAt, setLoadedAt] = useState(null);
     const [loading, setLoading] = useState(true);
     const [sending, setSending] = useState("");
     const [error, setError] = useState("");
@@ -107,18 +44,16 @@ export default function AdminChurnAnalytics() {
                 setMembers(result.members || []);
                 setStats(result.stats);
                 setTrend(result.trend || []);
+                setHistory(result.history || []);
+                setCohorts(result.cohorts || []);
+                setExitReasons(result.exitReasons || []);
+                setLoadedAt(result.loadedAt || null);
                 if (result.reminderMessage)
                     setPromptText(result.reminderMessage);
             })
             .catch((err) => setError(err.message))
             .finally(() => setLoading(false));
     }, []);
-    const granularity =
-        periodFilter === "day"
-            ? "Day"
-            : periodFilter === "week"
-              ? "Week"
-              : "Month";
     const rangeCount =
         periodFilter === "3 months"
             ? 3
@@ -127,57 +62,13 @@ export default function AdminChurnAnalytics() {
               : periodFilter === "1 year"
                 ? 12
                 : 6;
-    const historicalRange =
-        periodFilter === "1 year"
-            ? "12 months"
-            : periodFilter === "3 months" || periodFilter === "6 months"
-              ? periodFilter
-              : "6 months";
-    const periodFactor =
-        periodFilter === "day"
-            ? 0.18
-            : periodFilter === "week"
-              ? 0.55
-              : periodFilter === "3 months"
-                ? 0.7
-                : periodFilter === "1 year"
-                  ? 1.35
-                  : 1;
     const visibleHistory = useMemo(() => {
-        if (rangeCount === 3) return CHURN_HISTORY.slice(-3);
-        if (rangeCount === 12)
-            return [
-                {
-                    label: "Dec",
-                    churn: 8.1,
-                    retained: 91.9,
-                    newMembers: 31,
-                    lostMembers: 20,
-                    netWorth: 34500,
-                },
-                ...CHURN_HISTORY,
-            ];
-        return CHURN_HISTORY;
-    }, [rangeCount]);
+        return history.slice(-rangeCount);
+    }, [history, rangeCount]);
 
-    const churnRate = Number(
-        (
-            (stats?.churnRate ?? 6.9) *
-            (granularity === "Day"
-                ? 0.5
-                : granularity === "Week"
-                  ? 0.8
-                  : granularity === "Month"
-                    ? 1
-                    : 1.12)
-        ).toFixed(1),
-    );
-    const retentionRate = Number((100 - churnRate).toFixed(1));
-    const atRiskCount = Math.max(
-        1,
-        Math.round((stats?.inactive14 ?? 18) * periodFactor),
-    );
-    const netWorthImpact = Math.round(54000 * periodFactor);
+    const churnRate = stats?.churnRate;
+    const retentionRate = churnRate == null ? null : Number((100 - churnRate).toFixed(1));
+    const atRiskCount = stats?.inactive14 ?? 0;
 
     const lineChartData = useMemo(
         () => ({
@@ -186,11 +77,7 @@ export default function AdminChurnAnalytics() {
                 {
                     label: "Monthly Churn Rate",
                     data: visibleHistory.map((item) =>
-                        granularity === "Day"
-                            ? Number((item.churn * 0.5).toFixed(1))
-                            : granularity === "Week"
-                              ? Number((item.churn * 0.8).toFixed(1))
-                              : item.churn,
+                        item.churnRate,
                     ),
                     borderColor: "#38bdf8",
                     backgroundColor: "rgba(56, 189, 248, 0.12)",
@@ -202,7 +89,7 @@ export default function AdminChurnAnalytics() {
                 },
             ],
         }),
-        [visibleHistory, granularity],
+        [visibleHistory],
     );
 
     const groupedChartData = useMemo(
@@ -221,13 +108,6 @@ export default function AdminChurnAnalytics() {
                     backgroundColor: "#ef4444",
                     borderRadius: 5,
                 },
-                {
-                    label: "Net Worth / Net Value",
-                    data: visibleHistory.map((item) => item.netWorth / 1000),
-                    backgroundColor: "#38bdf8",
-                    borderRadius: 5,
-                    yAxisID: "net",
-                },
             ],
         }),
         [visibleHistory],
@@ -241,7 +121,7 @@ export default function AdminChurnAnalytics() {
                 y: {
                     beginAtZero: true,
                     grace: "8%",
-                    max: 12,
+                    max: 100,
                     ticks: {
                         callback: (value) => `${value}%`,
                         color: "#94a3b8",
@@ -274,17 +154,6 @@ export default function AdminChurnAnalytics() {
                     grid: { color: "rgba(51, 65, 85, 0.45)" },
                     border: { display: false },
                 },
-                net: {
-                    position: "right",
-                    beginAtZero: true,
-                    ticks: {
-                        color: "#94a3b8",
-                        font: { size: 10 },
-                        callback: (value) => `₱${value}k`,
-                    },
-                    grid: { display: false },
-                    border: { display: false },
-                },
             },
             plugins: {
                 legend: {
@@ -299,9 +168,7 @@ export default function AdminChurnAnalytics() {
                 tooltip: {
                     callbacks: {
                         label: (context) =>
-                            context.dataset.label === "Net Worth / Net Value"
-                                ? `Net Value: ₱${Math.round(context.parsed.y * 1000).toLocaleString()}`
-                                : `${context.dataset.label}: ${context.parsed.y}`,
+                            `${context.dataset.label}: ${context.parsed.y}`,
                     },
                 },
             },
@@ -497,15 +364,19 @@ export default function AdminChurnAnalytics() {
                                 </div>
                             </div>
                             <h3 className={styles.kpiValue}>
-                                {loading ? "..." : `${churnRate}%`}
+                                {loading
+                                    ? "..."
+                                    : churnRate == null
+                                      ? "—"
+                                      : `${churnRate}%`}
                             </h3>
                             <div className="d-flex justify-content-between align-items-center mt-2">
                                 <span className={styles.kpiPositive}>
                                     <i className="fa-solid fa-arrow-trend-down"></i>{" "}
-                                    {granularity} period
+                                    Current month to date
                                 </span>
                                 <span className={styles.kpiSub}>
-                                    Historical average
+                                    Current month to date
                                 </span>
                             </div>
                         </div>
@@ -520,14 +391,18 @@ export default function AdminChurnAnalytics() {
                                 </div>
                             </div>
                             <h3 className={styles.kpiValue}>
-                                {loading ? "..." : `${retentionRate}%`}
+                                {loading
+                                    ? "..."
+                                    : retentionRate == null
+                                      ? "—"
+                                      : `${retentionRate}%`}
                             </h3>
                             <div className="d-flex justify-content-between align-items-center mt-2">
                                 <span className={styles.kpiWarning}>
                                     Retained members
                                 </span>
                                 <span className={styles.kpiSub}>
-                                    {historicalRange}
+                                    Current month to date
                                 </span>
                             </div>
                         </div>
@@ -549,10 +424,10 @@ export default function AdminChurnAnalytics() {
                             </h3>
                             <div className="d-flex justify-content-between align-items-center mt-2">
                                 <span className={styles.kpiDanger}>
-                                    {granularity} re-engagement
+                                    Current risk assessment
                                 </span>
                                 <span className={styles.kpiSub}>
-                                    Machine Learning risk score
+                                    Based on attendance and expiry
                                 </span>
                             </div>
                         </div>
@@ -567,18 +442,15 @@ export default function AdminChurnAnalytics() {
                                 </div>
                             </div>
                             <h3 className={styles.kpiValue}>
-                                ₱
-                                {loading
-                                    ? "..."
-                                    : netWorthImpact.toLocaleString()}
+                                {loading ? "..." : "—"}
                             </h3>
                             <div className="d-flex justify-content-between align-items-center mt-2">
                                 <span className={styles.kpiPositive}>
                                     <i className="fa-solid fa-arrow-trend-up"></i>{" "}
-                                    Net value at risk
+                                    No verified revenue-impact data
                                 </span>
                                 <span className={styles.kpiSub}>
-                                    {historicalRange}
+                                    Unavailable
                                 </span>
                             </div>
                         </div>
@@ -608,7 +480,9 @@ export default function AdminChurnAnalytics() {
                                     Returning Members
                                 </span>
                                 <div className={styles.retentionBadge}>
-                                    Simple Retention: 91% Avg
+                                    {retentionRate == null
+                                        ? "Retention: —"
+                                        : `Retention: ${retentionRate}%`}
                                 </div>
                             </div>
                         </div>
@@ -628,7 +502,16 @@ export default function AdminChurnAnalytics() {
                             <span>
                                 Attendance trend from recorded check-ins
                             </span>
-                            <span>Last synced: Today, 3:15 PM</span>
+                            <span>
+                                Last synced:{" "}
+                                {loadedAt
+                                    ? new Intl.DateTimeFormat("en-PH", {
+                                          timeZone: "Asia/Manila",
+                                          dateStyle: "medium",
+                                          timeStyle: "short",
+                                      }).format(new Date(loadedAt))
+                                    : "—"}
+                            </span>
                         </div>
                     </div>
                 </div>
@@ -648,7 +531,7 @@ export default function AdminChurnAnalytics() {
                                 </p>
                             </div>
                             <span className={styles.retentionBadge}>
-                                {churnRate}% current churn
+                                {churnRate == null ? "—" : `${churnRate}%`} current churn
                             </span>
                         </div>
                         <div className={styles.chartWrapper}>
@@ -669,12 +552,15 @@ export default function AdminChurnAnalytics() {
                             New vs. Lost Members
                         </h4>
                         <p className={styles.panelDesc}>
-                            Member volume compared with net worth / net value
-                            impact
+                            New and lost member counts by month
                         </p>
                         <div className={styles.chartWrapper}>
                             {loading ? (
                                 <SkeletonChart height={300} />
+                            ) : !visibleHistory.length ? (
+                                <p className="text-secondary">
+                                    No membership history is available for this period.
+                                </p>
                             ) : (
                                 <Bar
                                     data={groupedChartData}
@@ -690,9 +576,14 @@ export default function AdminChurnAnalytics() {
                             Monthly Lost Members
                         </h4>
                         <p className={styles.panelDesc}>
-                            Nawalan / members lost by period
+                            Members whose latest membership ended without renewal
                         </p>
                         <div className={styles.lostTrend}>
+                            {!loading && !visibleHistory.length && (
+                                <p className="text-secondary">
+                                    No membership history is available for this period.
+                                </p>
+                            )}
                             {visibleHistory.map((item) => (
                                 <div
                                     className={styles.lostBarRow}
@@ -702,7 +593,7 @@ export default function AdminChurnAnalytics() {
                                     <div>
                                         <i
                                             style={{
-                                                width: `${Math.max(8, item.lostMembers * 3)}%`,
+                                                width: `${Math.min(100, item.lostMembers * 3)}%`,
                                             }}
                                         ></i>
                                     </div>
@@ -737,7 +628,7 @@ export default function AdminChurnAnalytics() {
                                 ].map((label) => (
                                     <strong key={label}>{label}</strong>
                                 ))}
-                                {COHORTS.map((cohort) => (
+                                {cohorts.map((cohort) => (
                                     <div
                                         className={styles.heatmapRow}
                                         key={cohort.label}
@@ -754,7 +645,7 @@ export default function AdminChurnAnalytics() {
                                                 style={
                                                     value != null
                                                         ? {
-                                                              background: `rgba(16, 185, 129, ${0.16 + ((value - 70) / 38) * 0.7})`,
+                                                              background: `rgba(16, 185, 129, ${0.16 + (value / 100) * 0.7})`,
                                                           }
                                                         : undefined
                                                 }
@@ -766,6 +657,11 @@ export default function AdminChurnAnalytics() {
                                         ))}
                                     </div>
                                 ))}
+                                {!loading && !cohorts.length && (
+                                    <p className="text-secondary">
+                                        No membership cohorts are available.
+                                    </p>
+                                )}
                             </div>
                         </div>
                     </div>
@@ -776,10 +672,10 @@ export default function AdminChurnAnalytics() {
                             Why Members Left / Didn't Renew
                         </h4>
                         <p className={styles.panelDesc}>
-                            Most common recorded exit reasons
+                            Recorded reasons from membership records
                         </p>
                         <div className={styles.reasonBars}>
-                            {EXIT_REASONS.map((reason) => (
+                            {exitReasons.map((reason) => (
                                 <div key={reason.label}>
                                     <div>
                                         <span>{reason.label}</span>
@@ -794,6 +690,11 @@ export default function AdminChurnAnalytics() {
                                     </div>
                                 </div>
                             ))}
+                            {!loading && !exitReasons.length && (
+                                <p className="text-secondary mb-0">
+                                    Exit reasons are not collected in the current membership records.
+                                </p>
+                            )}
                         </div>
                     </div>
                 </div>
@@ -954,7 +855,7 @@ export default function AdminChurnAnalytics() {
                                     }
                                 >
                                     <option>All reasons</option>
-                                    {EXIT_REASONS.map((reason) => (
+                                    {exitReasons.map((reason) => (
                                         <option key={reason.label}>
                                             {reason.label}
                                         </option>

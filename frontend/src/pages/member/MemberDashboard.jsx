@@ -133,7 +133,7 @@ export default function MemberDashboard() {
                             </div>
                             <Link
                                 to="/member/notifications"
-                                className={styles.noticeBtn}
+                                className={`${styles.noticeBtn} ${styles.noticeBtnPrimary}`}
                             >
                                 <i className="fa-solid fa-bullhorn"></i> Notice
                                 Board

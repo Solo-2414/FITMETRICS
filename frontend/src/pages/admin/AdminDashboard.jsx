@@ -735,7 +735,7 @@ export default function AdminDashboard() {
                                 className={`${styles.btnLink} ${styles.dashboardNavLink}`}
                                 to="/admin/audit-logs"
                             >
-                                View all audit logs
+                                View All Audit Logs
                                 <i className="fa-solid fa-arrow-right"></i>
                             </Link>
                         </div>
@@ -829,14 +829,6 @@ export default function AdminDashboard() {
                                     </span>
                                 </div>
                             </div>
-                            <Link
-                                className={styles.btnLink}
-                                to="/admin/attendance-analysis"
-                            >
-                                View all {dashboard?.today?.checkIns ?? 0}{" "}
-                                visits today{" "}
-                                <i className="fa-solid fa-arrow-right"></i>
-                            </Link>
                         </div>
 
                         {showSkeleton ? <SkeletonTable rows={4} cols={4} headers={["Member name & ID", "Plan", "Check-in time", "Recorded by"]} cellTypes={["text", "badge", "text", "text"]} /> : <div className="table-responsive fm-fade-in">
@@ -852,6 +844,16 @@ export default function AdminDashboard() {
                                 <tbody>{recentCheckIns.map((row) => <tr key={row.id}><td><strong className="d-block text-white mb-1">{row.member?.full_name || "Walk-in"}</strong><span className={styles.memberId}>{row.member?.member_details?.member_code || row.member_id}</span></td><td><span className={styles.planBadgeOutline}>{row.member?.membership_plan || "Active membership"}</span></td><td className="text-white">{new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" }).format(new Date(row.check_in_at))}</td><td>{row.recordedByName}</td></tr>)}{dashboard && !recentCheckIns.length && <tr><td colSpan="4" className="text-center text-secondary py-4">No check-ins recorded today.</td></tr>}</tbody>
                             </table>
                         </div>}
+                        <div className="d-flex justify-content-end mt-3">
+                            <Link
+                                className={`${styles.btnLink} ${styles.dashboardNavLink}`}
+                                to="/admin/attendance-analysis"
+                            >
+                                View All {dashboard?.today?.checkIns ?? 0}{" "}
+                                Visits Today
+                                <i className="fa-solid fa-arrow-right"></i>
+                            </Link>
+                        </div>
                     </div>
                 </div>
 

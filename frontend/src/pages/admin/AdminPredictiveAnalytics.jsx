@@ -8,6 +8,23 @@ import { buildBarOptions } from "../../lib/chartDefaults";
 import { SkeletonChart, SkeletonKpiCards, SkeletonTable } from "../../components/ui/Skeleton";
 import { toastError, useToast } from "../../components/ui/toast/useToast";
 
+const daysUntilManilaDate = (date) => {
+    const todayDate = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Manila",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+    }).format(new Date());
+    return Math.max(
+        0,
+        Math.ceil(
+            (new Date(`${date}T00:00:00Z`) -
+                new Date(`${todayDate}T00:00:00Z`)) /
+                86400000,
+        ),
+    );
+};
+
 export default function AdminPredictiveAnalytics() {
     const [prediction, setPrediction] = useState(null);
     const [error, setError] = useState("");
@@ -18,11 +35,6 @@ export default function AdminPredictiveAnalytics() {
     const [urgencyFilter, setUrgencyFilter] = useState("All urgency");
     const [renewalPage, setRenewalPage] = useState(1);
     const toast = useToast();
-    const planOptions = [
-        { label: "Weekly", value: "Weekly Pass" },
-        { label: "2-Week Pass", value: "Two Weeks Pass" },
-        { label: "Monthly", value: "Monthly Regular" },
-    ];
     useEffect(() => { api("/admin/predictive").then(setPrediction).catch((err) => setError(err.message)).finally(() => setLoading(false)); }, []);
     const sendReminder = async (memberId) => {
         setSending(memberId);
@@ -36,13 +48,16 @@ export default function AdminPredictiveAnalytics() {
         }
     };
     const forecast = prediction?.forecast;
+    const planOptions = [...new Set((prediction?.renewals || [])
+        .map((member) => member.membership_plans?.name)
+        .filter(Boolean))];
     const visibleForecast = useMemo(() => {
         const count = chartRange === "14 days" ? 14 : 7;
         return (forecast || []).slice(0, count);
     }, [forecast, chartRange]);
     const filteredRenewals = useMemo(() => (prediction?.renewals || []).filter((member) => {
         const planName = member.membership_plans?.name || "Membership";
-        const days = Math.max(0, Math.ceil((new Date(member.end_date) - new Date()) / 86400000));
+        const days = daysUntilManilaDate(member.end_date);
         const urgency = days <= 3 ? "Urgent" : days <= 7 ? "Soon" : "Upcoming";
         return (planFilter === "All plans" || planName === planFilter)
             && (urgencyFilter === "All urgency" || urgency === urgencyFilter);
@@ -50,10 +65,15 @@ export default function AdminPredictiveAnalytics() {
     const visibleRenewals = filteredRenewals.slice((renewalPage - 1) * 5, renewalPage * 5);
     const stats = prediction?.stats || {};
     const chartData = useMemo(() => ({
-        labels: visibleForecast.map((item) => new Date(`${item.date}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "short" })),
+        labels: visibleForecast.map((item) => new Intl.DateTimeFormat("en-PH", {
+            timeZone: "Asia/Manila",
+            weekday: "short",
+            month: "numeric",
+            day: "numeric",
+        }).format(new Date(`${item.date}T12:00:00+08:00`))),
         datasets: [
             {
-                label: "Forecasted Members",
+                label: "Forecasted Visits",
                 data: visibleForecast.map((item) => item.visits),
                 backgroundColor: "#38bdf8",
                 borderRadius: 6,
@@ -63,7 +83,7 @@ export default function AdminPredictiveAnalytics() {
         ],
     }), [visibleForecast]);
     const chartOptions = useMemo(() => {
-        const options = buildBarOptions({ count: 7 });
+        const options = buildBarOptions({ count: visibleForecast.length });
         return {
             ...options,
             scales: {
@@ -72,7 +92,13 @@ export default function AdminPredictiveAnalytics() {
                 y: { ...options.scales.y, display: false },
             },
         };
-    }, []);
+    }, [visibleForecast.length]);
+    const selectedForecastAverage = visibleForecast.length
+        ? Math.round(
+              visibleForecast.reduce((sum, item) => sum + item.visits, 0) /
+                  visibleForecast.length,
+          )
+        : null;
 
     return (
         <>
@@ -95,7 +121,7 @@ export default function AdminPredictiveAnalytics() {
                     <label>Plan</label>
                     <select value={planFilter} onChange={(event) => { setPlanFilter(event.target.value); setRenewalPage(1); }}>
                         <option>All plans</option>
-                        {planOptions.map((plan) => <option key={plan.value} value={plan.value}>{plan.label}</option>)}
+                        {planOptions.map((plan) => <option key={plan} value={plan}>{plan}</option>)}
                     </select>
                 </div>
                 <div className={styles.controlGroup}>
@@ -150,7 +176,7 @@ export default function AdminPredictiveAnalytics() {
                         <div className="d-flex align-items-center mt-3 gap-2">
                             <i className="fa-regular fa-circle-check text-success"></i>
                             <span className={styles.kpiSub}>
-                                Based on current active members
+                                Based on paid revenue in the last 56 days
                             </span>
                         </div>
                     </div>
@@ -168,7 +194,7 @@ export default function AdminPredictiveAnalytics() {
                                 <i className="fa-regular fa-calendar-check"></i>
                             </div>
                         </div>
-                        <h3 className={styles.kpiValue}>{stats.renewalsNext14 ?? "..."} members</h3>
+                        <h3 className={styles.kpiValue}>{loading ? "..." : filteredRenewals.length} members</h3>
                         <div className="d-flex align-items-center mt-3 gap-2">
                             <i className="fa-solid fa-bell text-warning"></i>
                             <span className={styles.kpiSub}>
@@ -185,15 +211,14 @@ export default function AdminPredictiveAnalytics() {
                         <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-start mb-4 gap-3">
                             <div>
                                 <h4 className={styles.panelTitle}>
-                                    Projected Daily Attendance for Next 7 Days
+                                    Projected Daily Attendance for Next {chartRange}
                                 </h4>
                                 <p className={styles.panelDesc}>
-                                    Forecasted member volume with post-work peak
-                                    windows (Monday - Sunday)
+                                    Forecasted member volume for each day in the selected range
                                 </p>
                             </div>
                             <div className={styles.chartLegend}>
-                                <span className={styles.dotPrimary}></span> Recorded peak window
+                                <span className={styles.dotPrimary}></span> Forecasted visits
                             </div>
                         </div>
 
@@ -205,14 +230,9 @@ export default function AdminPredictiveAnalytics() {
                             className="d-flex justify-content-between text-center mt-2 px-2"
                             style={{ fontSize: "0.75rem" }}
                         >
-                            <div className="text-warning">Busy</div>
-                            <div className="text-secondary">Moderate</div>
-                            {/* field-error: analytical label, not transient feedback */}
-                            <div className="text-danger">Peak Day</div>
-                            <div className="text-secondary">Moderate</div>
-                            <div className="text-secondary">Regular</div>
-                            <div className="text-warning">Morning Rush</div>
-                            <div className="text-success">Light</div>
+                            <div className="text-secondary">
+                                Daily estimates use recorded check-ins from the last 56 days.
+                            </div>
                         </div>
 
                         <div
@@ -221,7 +241,7 @@ export default function AdminPredictiveAnalytics() {
                         >
                             <span className="d-flex align-items-center gap-2">
                                 <i className="fa-solid fa-chart-line text-primary"></i>{" "}
-                                Estimated average attendance: {forecast?.length ? Math.round(forecast.reduce((sum, item) => sum + item.visits, 0) / forecast.length) : "..."} members/day
+                                Estimated average attendance: {selectedForecastAverage ?? "—"} visits/day
                             </span>
                             <span className="mt-2 mt-md-0">
                                 Typical evening rush window: {prediction?.peak?.hour ?? "..."}:00 - {(Number(prediction?.peak?.hour) || 0) + 2}:00
@@ -307,7 +327,7 @@ export default function AdminPredictiveAnalytics() {
                             className="text-secondary mb-4"
                             style={{ fontSize: "0.85rem", lineHeight: "1.6" }}
                         >
-                            {prediction?.renewals?.length ?? 0} members have active plans expiring within the next 14 days. Remind them at the front desk.
+                            {filteredRenewals.length} members match the selected plan and urgency filters and have active plans expiring within the next 14 days. Remind them at the front desk.
                         </p>
                         <div className="d-flex justify-content-between align-items-center pt-3 border-top border-secondary">
                             <span
@@ -337,15 +357,14 @@ export default function AdminPredictiveAnalytics() {
                         <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-3">
                             <div>
                                 <h4 className={styles.panelTitle}>
-                                    Expected Renewals This Week
+                                    Expected Renewals (Next 14 Days)
                                 </h4>
                                 <p className={styles.panelDesc}>
-                                    Members expiring in the current 7-day
-                                    operational cycle
+                                    Active memberships expiring within 14 days
                                 </p>
                             </div>
                             <span className={styles.totalBadge}>
-                                {prediction?.renewals?.length ?? "..."} Members Listed
+                                {loading ? "..." : filteredRenewals.length} Members Listed
                             </span>
                         </div>
 
@@ -362,7 +381,7 @@ export default function AdminPredictiveAnalytics() {
                                 </thead>
                                 <tbody>
                                     {visibleRenewals.map((member) => {
-                                        const days = Math.max(0, Math.ceil((new Date(member.end_date) - new Date()) / 86400000));
+                                        const days = daysUntilManilaDate(member.end_date);
                                         return <tr key={member.member_id}><td><div className="d-flex align-items-center gap-3"><div className={styles.avatarSecondary}>{(member.full_name || "Member").split(" ").map((part) => part[0]).join("").slice(0, 2)}</div><div><strong className="d-block text-white mb-1">{member.full_name || "Member"}</strong><span className={styles.memberSince}>{member.email || "No email"}</span></div></div></td><td className="text-white">{member.membership_plans?.name || "Membership"}</td><td className="text-white">{formatManilaDate(member.end_date)}</td><td><span className={days <= 3 ? styles.badgeDanger : styles.badgeWarning}>In {days} days</span></td><td><button className={styles.btnActionOutline} disabled={sending === member.member_id} onClick={() => sendReminder(member.member_id)}><i className="fa-regular fa-envelope"></i>{" "}{sending === member.member_id ? "Sending..." : "Send Email Reminder"}</button></td></tr>;
                                     })}
                                     {prediction && !filteredRenewals.length && <tr><td colSpan="5" className="text-center text-secondary py-4">No memberships match the selected filters.</td></tr>}

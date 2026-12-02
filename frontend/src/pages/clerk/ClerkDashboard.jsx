@@ -1,6 +1,6 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
 import { SkeletonKpiCards, SkeletonList, SkeletonTable } from "../../components/ui/Skeleton";
 import { attendanceMethodLabel } from "../../lib/attendanceMethod";
@@ -259,9 +259,13 @@ export default function ClerkDashboard() {
                                 <i className="fa-solid fa-circle-info mt-1"></i>
                                 Showing {stats?.recentAttendance?.length || 0} recent check-ins today.
                             </span>
-                            <button className={styles.btnLink}>
-                                View full attendance sheet
-                            </button>
+                            <Link
+                                className={styles.btnLink}
+                                to="/clerk/attendance"
+                                style={{ textDecoration: "underline" }}
+                            >
+                                View Full Attendance Sheet
+                            </Link>
                         </div>
                     </div>
                 </div>

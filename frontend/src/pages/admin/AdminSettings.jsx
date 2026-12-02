@@ -126,8 +126,8 @@ export default function AdminSettings() {
                         Changes
                     </button>
                     <button type="submit" form="settings-form" className={styles.btnPrimary} disabled={saving}>
-                        <i className="fa-solid fa-floppy-disk"></i>                         {saving ? "Saving..." : "Save"}
-                        Settings
+                        <i className="fa-solid fa-floppy-disk"></i>{" "}
+                        {saving ? "Saving Settings..." : "Save Settings"}
                     </button>
                 </div>
             </div>
@@ -245,6 +245,7 @@ export default function AdminSettings() {
                                     <div className="d-flex align-items-center gap-2">
                                         <input
                                             type="time"
+                                            lang="en-US"
                                             className={styles.formInput}
                                             name="monday_saturday_open"
                                             defaultValue={settings?.monday_saturday_open || ""}
@@ -254,6 +255,7 @@ export default function AdminSettings() {
                                         </span>
                                         <input
                                             type="time"
+                                            lang="en-US"
                                             className={styles.formInput}
                                             name="monday_saturday_close"
                                             defaultValue={settings?.monday_saturday_close || ""}
@@ -267,6 +269,7 @@ export default function AdminSettings() {
                                     <div className="d-flex align-items-center gap-2">
                                         <input
                                             type="time"
+                                            lang="en-US"
                                             className={styles.formInput}
                                             name="sunday_open"
                                             defaultValue={settings?.sunday_open || ""}
@@ -276,6 +279,7 @@ export default function AdminSettings() {
                                         </span>
                                         <input
                                             type="time"
+                                            lang="en-US"
                                             className={styles.formInput}
                                             name="sunday_close"
                                             defaultValue={settings?.sunday_close || ""}

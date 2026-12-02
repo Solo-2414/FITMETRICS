@@ -247,6 +247,15 @@ const reportShiftMatches = (value, shift) => {
   const hour = manilaHour(value);
   return shift === 'morning' ? hour >= 6 && hour < 14 : hour >= 14 && hour < 22;
 };
+const fetchAllRows = async (buildQuery) => {
+  const rows = [];
+  for (let offset = 0; ; offset += 1000) {
+    const { data, error } = await buildQuery().range(offset, offset + 999);
+    if (error) throw error;
+    rows.push(...(data || []));
+    if ((data || []).length < 1000) return rows;
+  }
+};
 const reportFilters = (query) => {
   const { start, end } = range(query);
   const plan = query.plan && query.plan !== 'all' ? String(query.plan) : 'all';
@@ -260,14 +269,14 @@ const reportFilters = (query) => {
 const reportRows = async ({ type, start, end, plan, shift }) => {
   const { from, to } = rangeFromDates(start, addDays(end, 1));
   if (type === 'sales' || type === 'collections') {
-    const { data, error } = await supabaseAdmin
+    const data = await fetchAllRows(() => supabaseAdmin
       .from('payments')
       .select('id, amount, gross_amount, discount, method, status, reference_number, receipt_number, provider, provider_payment_id, paid_at, created_at, plan_id, membership_id, walk_in_visit_id, memberships(plan_id, membership_plans(name)), walk_in_visits!payments_walk_in_visit_id_fkey(plan_id, membership_plans(name))')
       .gte('created_at', from)
       .lt('created_at', to)
-      .order('created_at', { ascending: true });
-    if (error) throw error;
-    const filtered = (data || []).filter((payment) => {
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true }));
+    const filtered = data.filter((payment) => {
       const timestamp = payment.paid_at || payment.created_at;
       const linkedPlan = payment.plan_id || payment.memberships?.plan_id || payment.walk_in_visits?.plan_id || null;
       return reportShiftMatches(timestamp, shift)
@@ -301,18 +310,19 @@ const reportRows = async ({ type, start, end, plan, shift }) => {
     }));
   }
   if (type === 'attendance') {
-    const { data, error } = await supabaseAdmin
+    const data = await fetchAllRows(() => supabaseAdmin
       .from('attendance')
       .select('id, check_in_at, check_out_at, method, status, member_id, memberships(membership_plans(name)), walk_in_visits(guest_name, membership_plans(name))')
       .gte('check_in_at', from)
       .lt('check_in_at', to)
-      .order('check_in_at', { ascending: true });
-    if (error) throw error;
-    const memberIds = [...new Set((data || []).map((row) => row.member_id).filter(Boolean))];
-    const profiles = memberIds.length ? await supabaseAdmin.from('profiles').select('id, full_name, phone, email').in('id', memberIds) : { data: [], error: null };
-    if (profiles.error) throw profiles.error;
-    const names = new Map((profiles.data || []).map((profile) => [profile.id, profile]));
-    return (data || []).filter((row) => row.status !== 'cancelled' && reportShiftMatches(row.check_in_at, shift)).map((row) => ({
+      .order('check_in_at', { ascending: true })
+      .order('id', { ascending: true }));
+    const memberIds = [...new Set(data.map((row) => row.member_id).filter(Boolean))];
+    const profiles = memberIds.length
+      ? await fetchAllRows(() => supabaseAdmin.from('profiles').select('id, full_name, phone, email').in('id', memberIds).order('id', { ascending: true }))
+      : [];
+    const names = new Map(profiles.map((profile) => [profile.id, profile]));
+    return data.filter((row) => row.status !== 'cancelled' && reportShiftMatches(row.check_in_at, shift)).map((row) => ({
       date: manilaDateString(row.check_in_at),
       member: names.get(row.member_id)?.full_name || row.walk_in_visits?.guest_name || 'Walk-in Guest',
       plan: row.memberships?.membership_plans?.name || row.walk_in_visits?.membership_plans?.name || 'Walk-in',
@@ -322,16 +332,16 @@ const reportRows = async ({ type, start, end, plan, shift }) => {
       duration_hours: row.check_out_at ? ((new Date(row.check_out_at) - new Date(row.check_in_at)) / 3600000).toFixed(2) : '',
     }));
   }
-  const { data: profiles, error: profileError } = await supabaseAdmin.from('profiles').select('id, full_name, phone, email').eq('role', 'member').order('full_name');
-  if (profileError) throw profileError;
-  const ids = (profiles || []).map((profile) => profile.id);
+  const profiles = await fetchAllRows(() => supabaseAdmin.from('profiles').select('id, full_name, phone, email').eq('role', 'member').order('full_name').order('id', { ascending: true }));
+  const ids = profiles.map((profile) => profile.id);
   const membershipStates = await getMembershipState(ids);
-  const visits = ids.length ? await supabaseAdmin.from('attendance').select('member_id, check_in_at').in('member_id', ids).neq('status', 'cancelled').order('check_in_at', { ascending: false }) : { data: [], error: null };
-  if (visits.error) throw visits.error;
+  const visits = ids.length
+    ? await fetchAllRows(() => supabaseAdmin.from('attendance').select('member_id, check_in_at, id').in('member_id', ids).neq('status', 'cancelled').order('check_in_at', { ascending: false }).order('id', { ascending: false }))
+    : [];
   const latestVisit = new Map();
-  for (const visit of visits.data || []) if (!latestVisit.has(visit.member_id)) latestVisit.set(visit.member_id, visit.check_in_at);
+  for (const visit of visits) if (!latestVisit.has(visit.member_id)) latestVisit.set(visit.member_id, visit.check_in_at);
   const todayDate = new Date(`${today()}T00:00:00+08:00`);
-  return (profiles || []).map((profile) => {
+  return profiles.map((profile) => {
     const membership = membershipStates.get(profile.id)?.current || null;
     const lastVisit = latestVisit.get(profile.id) || null;
     const expiry = membership?.end_date || null;
@@ -340,6 +350,30 @@ const reportRows = async ({ type, start, end, plan, shift }) => {
     return { member: profile.full_name || 'Unnamed member', plan_id: membership?.plan_id || null, plan: membership?.membership_plans?.name || 'No active plan', expiry_date: expiry || '', phone: profile.phone || '', email: profile.email || '', last_visit: lastVisit ? manilaDateString(lastVisit) : '', days_inactive: daysInactive ?? '' };
   }).filter((row) => (plan === 'all' || (plan !== 'walk-ins' && row.plan_id === plan) || (plan === 'walk-ins' && !row.plan_id))
     && (row.expiry_date && new Date(`${row.expiry_date}T00:00:00+08:00`) < todayDate || row.days_inactive === '' || Number(row.days_inactive) >= 30));
+};
+const reportDownloadMetrics = (type, rows, sections = []) => {
+  if (type === 'sales') {
+    const paidRows = rows.filter((row) => row.status === 'paid');
+    return {
+      amount: paidRows.reduce((sum, row) => sum + Number(row.net_amount || 0), 0),
+      record_count: paidRows.length,
+    };
+  }
+  if (type === 'collections') {
+    return {
+      amount: rows.reduce((sum, row) => sum + Number(row.paid_amount || 0), 0),
+      record_count: rows.reduce((sum, row) => sum + Number(row.transactions || 0), 0),
+    };
+  }
+  if (type === 'selective') {
+    return {
+      amount: sections.some((section) => section === 'sales' || section === 'membership')
+        ? Number(rows.revenue?.total || 0)
+        : null,
+      record_count: sections.length * 3,
+    };
+  }
+  return { amount: null, record_count: rows.length };
 };
 const methodNames = { cash: 'Cash', gcash: 'QRPh', maya: 'QRPh', qrph: 'QRPh', bank_transfer: 'Bank transfer', other: 'Other' };
 const attendanceMethodNames = { manual: 'Front desk', qr: 'QR', self: 'Member self' };
@@ -661,6 +695,13 @@ router.patch('/admin/notifications', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+const addMonthsToDate = (date, months) => {
+  const [year, month] = date.slice(0, 7).split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1 + months, 1)).toISOString().slice(0, 10);
+};
+const dateMonthEnd = (date) => addDays(addMonthsToDate(date, 1), -1);
+const dateWeekday = (date) => new Date(`${date}T00:00:00Z`).getUTCDay();
+
 router.get('/admin/churn', async (_req, res, next) => {
   try {
     const { data: members, error } = await supabaseAdmin.from('profiles')
@@ -668,28 +709,33 @@ router.get('/admin/churn', async (_req, res, next) => {
       .eq('role', 'member').eq('status', 'active');
     if (error) return next(error);
     const ids = members.map((member) => member.id);
-    const monthStart = new Date();
-    monthStart.setUTCDate(1);
-    const sixMonthsAgo = new Date();
-    sixMonthsAgo.setUTCMonth(sixMonthsAgo.getUTCMonth() - 5, 1);
-    const attendanceRows = await supabaseAdmin.from('attendance')
-      .select('member_id, check_in_at')
-      .gte('check_in_at', sixMonthsAgo.toISOString())
-      .neq('status', 'cancelled');
-    if (attendanceRows.error) return next(attendanceRows.error);
+    const todayDate = today();
+    const currentMonthStart = `${todayDate.slice(0, 7)}-01`;
+    const historyStart = addMonthsToDate(currentMonthStart, -11);
+    const attendanceFrom = rangeFromDates(addMonthsToDate(currentMonthStart, -5), addDays(todayDate, 1)).from;
+    const attendanceRows = await fetchAllRows(() => supabaseAdmin.from('attendance')
+      .select('id, member_id, check_in_at')
+      .gte('check_in_at', attendanceFrom)
+      .neq('status', 'cancelled')
+      .order('check_in_at', { ascending: true })
+      .order('id', { ascending: true }));
+    const membershipRows = await fetchAllRows(() => supabaseAdmin.from('memberships')
+      .select('member_id, start_date, end_date, status, cancelled_at, id')
+      .order('member_id', { ascending: true })
+      .order('start_date', { ascending: true })
+      .order('id', { ascending: true }));
     const visits = ids.length
       ? await supabaseAdmin.from('member_attendance_summary').select('member_id, last_visit_date, visit_count').in('member_id', ids)
       : { data: [], error: null };
     if (visits.error) return next(visits.error);
     const visitMap = new Map((visits.data || []).map((visit) => [visit.member_id, visit]));
-    const todayDate = new Date(today());
     const snapshots = members.map((member) => {
       const visit = visitMap.get(member.id);
       const daysInactive = visit?.last_visit_date
-        ? Math.max(0, Math.floor((todayDate - new Date(visit.last_visit_date)) / 86400000))
+        ? Math.max(0, Math.floor((new Date(`${todayDate}T00:00:00Z`) - new Date(`${visit.last_visit_date}T00:00:00Z`)) / 86400000))
         : 999;
       const expiry = member.memberships?.find((item) => item.status === 'active')?.end_date;
-      const daysToExpiry = expiry ? Math.ceil((new Date(expiry) - todayDate) / 86400000) : 999;
+      const daysToExpiry = expiry ? Math.ceil((new Date(`${expiry}T00:00:00Z`) - new Date(`${todayDate}T00:00:00Z`)) / 86400000) : 999;
       const riskScore = Math.min(100, (daysInactive >= 30 ? 70 : daysInactive >= 14 ? 45 : daysInactive >= 7 ? 25 : 0) + (daysToExpiry <= 7 ? 30 : daysToExpiry <= 14 ? 15 : 0));
       return { member_id: member.id, full_name: member.full_name, email: member.email, phone: member.phone, risk_score: riskScore, last_visit_date: visit?.last_visit_date || null, days_inactive: daysInactive, expiry_date: expiry || null, plan_name: member.memberships?.find((item) => item.status === 'active')?.membership_plans?.name || null };
     }).filter((row) => row.risk_score > 0).sort((a, b) => b.risk_score - a.risk_score);
@@ -698,26 +744,111 @@ router.get('/admin/churn', async (_req, res, next) => {
       const write = await supabaseAdmin.from('churn_snapshots').upsert(rows, { onConflict: 'member_id,snapshot_date,model_version' });
       if (write.error) return next(write.error);
     }
-    const monthVisits = new Set((attendanceRows.data || []).filter((row) => new Date(row.check_in_at) >= monthStart).map((row) => row.member_id)).size;
-    const trend = Array.from({ length: 6 }, (_, index) => {
-      const start = new Date(sixMonthsAgo);
-      start.setUTCMonth(start.getUTCMonth() + index);
-      const end = new Date(start);
-      end.setUTCMonth(end.getUTCMonth() + 1);
-      const monthMembers = new Set((attendanceRows.data || []).filter((row) => new Date(row.check_in_at) >= start && new Date(row.check_in_at) < end).map((row) => row.member_id));
+    const membershipsByMember = new Map();
+    const firstMemberships = new Map();
+    const latestMemberships = new Map();
+    for (const membership of membershipRows) {
+      const byMember = membershipsByMember.get(membership.member_id) || [];
+      byMember.push(membership);
+      membershipsByMember.set(membership.member_id, byMember);
+      const first = firstMemberships.get(membership.member_id);
+      if (!first || membership.start_date < first) firstMemberships.set(membership.member_id, membership.start_date);
+      const latest = latestMemberships.get(membership.member_id);
+      if (!latest || membership.start_date > latest.start_date || (membership.start_date === latest.start_date && membership.end_date > latest.end_date)) {
+        latestMemberships.set(membership.member_id, membership);
+      }
+    }
+    const history = Array.from({ length: 12 }, (_, index) => {
+      const start = addMonthsToDate(historyStart, index);
+      const nextMonth = addMonthsToDate(start, 1);
+      const activeAtStart = new Set(membershipRows
+        .filter((membership) => membership.status === 'active' || membership.status === 'expired')
+        .filter((membership) => membership.status !== 'cancelled'
+          && membership.start_date <= start
+          && membership.end_date >= start
+          && (!membership.cancelled_at || manilaDateString(membership.cancelled_at) > start))
+        .map((membership) => membership.member_id));
+      const newMembers = [...firstMemberships.values()].filter((date) => date >= start && date < nextMonth).length;
+      const lostMembers = [...latestMemberships.values()].filter((membership) => {
+        const lostDate = membership.status === 'cancelled' && membership.cancelled_at
+          ? manilaDateString(membership.cancelled_at)
+          : membership.end_date;
+        const ended = membership.status === 'expired' || membership.status === 'cancelled'
+          || (membership.status === 'active' && membership.end_date < todayDate);
+        return ended && lostDate >= start && lostDate < nextMonth && lostDate <= todayDate;
+      }).length;
+      const exposedMembers = activeAtStart.size + newMembers;
+      const churnRate = exposedMembers ? Number(((lostMembers / exposedMembers) * 100).toFixed(1)) : null;
       return {
-        label: start.toLocaleDateString('en-US', { month: 'short' }),
-        visits: (attendanceRows.data || []).filter((row) => new Date(row.check_in_at) >= start && new Date(row.check_in_at) < end).length,
+        label: new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', month: 'short' }).format(new Date(`${start}T12:00:00+08:00`)),
+        start,
+        newMembers,
+        lostMembers,
+        churnRate,
+      };
+    });
+    const monthVisits = new Set(attendanceRows
+      .filter((row) => row.member_id && manilaDateString(row.check_in_at) >= currentMonthStart)
+      .map((row) => row.member_id)).size;
+    const trend = Array.from({ length: 6 }, (_, index) => {
+      const start = addMonthsToDate(currentMonthStart, index - 5);
+      const nextMonth = addMonthsToDate(start, 1);
+      const monthRows = attendanceRows.filter((row) => {
+        const date = manilaDateString(row.check_in_at);
+        return date >= start && date < nextMonth;
+      });
+      const monthMembers = new Set(monthRows.map((row) => row.member_id).filter(Boolean));
+      return {
+        label: new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', month: 'short' }).format(new Date(`${start}T12:00:00+08:00`)),
+        visits: monthRows.length,
         returning_members: monthMembers.size,
       };
     });
     const renewals = await supabaseAdmin.from('memberships').select('member_id, start_date, status').lte('start_date', today());
     if (renewals.error) return next(renewals.error);
-    const currentMonthStarts = (renewals.data || []).filter((membership) => membership.status === 'active' && new Date(`${membership.start_date}T00:00:00Z`) >= monthStart);
-    const membersWithPreviousMembership = new Set((renewals.data || []).filter((membership) => new Date(`${membership.start_date}T00:00:00Z`) < monthStart).map((membership) => membership.member_id));
+    const currentMonthStarts = (renewals.data || []).filter((membership) => membership.status === 'active' && membership.start_date >= currentMonthStart);
+    const membersWithPreviousMembership = new Set((renewals.data || []).filter((membership) => membership.start_date < currentMonthStart).map((membership) => membership.member_id));
     const renewedThisMonth = currentMonthStarts.filter((membership) => membersWithPreviousMembership.has(membership.member_id)).length;
     const renewalRate = members.length ? Math.round((renewedThisMonth / Math.max(1, members.length)) * 100) : 0;
-    res.json({ members: snapshots, stats: { visitedThisMonth: monthVisits, inactive14: snapshots.filter((row) => row.days_inactive >= 14).length, endingSoon: snapshots.filter((row) => row.expiry_date && Math.ceil((new Date(row.expiry_date) - new Date()) / 86400000) <= 7).length, renewedThisMonth, renewalRate }, trend });
+    const currentHistory = history[history.length - 1];
+    res.json({
+      members: snapshots,
+      stats: {
+        visitedThisMonth: monthVisits,
+        inactive14: snapshots.filter((row) => row.days_inactive >= 14).length,
+        endingSoon: snapshots.filter((row) => row.expiry_date && Math.ceil((new Date(`${row.expiry_date}T00:00:00Z`) - new Date(`${todayDate}T00:00:00Z`)) / 86400000) <= 7).length,
+        renewedThisMonth,
+        renewalRate,
+        churnRate: currentHistory.churnRate,
+      },
+      trend,
+      history,
+      cohorts: Array.from({ length: 6 }, (_, index) => {
+        const start = addMonthsToDate(currentMonthStart, index - 5);
+        const nextMonth = addMonthsToDate(start, 1);
+        const cohortMembers = new Set([...firstMemberships]
+          .filter(([, firstDate]) => firstDate >= start && firstDate < nextMonth)
+          .map(([memberId]) => memberId));
+        if (!cohortMembers.size) return null;
+        const values = Array.from({ length: 6 }, (_, monthIndex) => {
+          const asOf = dateMonthEnd(addMonthsToDate(start, monthIndex));
+          if (asOf > todayDate || !cohortMembers.size) return null;
+          const retained = new Set([...cohortMembers].filter((memberId) =>
+            (membershipsByMember.get(memberId) || []).some((membership) =>
+              (membership.status === 'active' || membership.status === 'expired')
+                && membership.start_date <= asOf
+                && membership.end_date >= asOf
+                && (!membership.cancelled_at || manilaDateString(membership.cancelled_at) > asOf))));
+          return Number(((retained.size / cohortMembers.size) * 100).toFixed(1));
+        });
+        return {
+          label: new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', month: 'short', year: 'numeric' }).format(new Date(`${start}T12:00:00+08:00`)),
+          values,
+        };
+      }).filter(Boolean),
+      exitReasons: [],
+      loadedAt: new Date().toISOString(),
+    });
   } catch (error) { next(error); }
 });
 
@@ -929,46 +1060,50 @@ router.post('/admin/churn/:memberId/reminder', async (req, res, next) => {
     });
 router.get('/admin/predictive', async (_req, res, next) => {
   try {
-    const todayDate = new Date();
-    const start = new Date(todayDate);
-    start.setUTCDate(start.getUTCDate() - 56);
-    const [attendance, payments, memberships, peaks, settings] = await Promise.all([
-      supabaseAdmin.from('attendance').select('check_in_at').gte('check_in_at', start.toISOString()).neq('status', 'cancelled'),
-      supabaseAdmin.from('payments').select('amount, created_at').eq('status', 'paid').gte('created_at', start.toISOString()),
-      supabaseAdmin.from('memberships').select('member_id, end_date, status, membership_plans(name), profiles!memberships_member_id_fkey(full_name, email)').eq('status', 'active'),
+    const todayDate = today();
+    const historyStart = addDays(todayDate, -55);
+    const { from, to } = rangeFromDates(historyStart, addDays(todayDate, 1));
+    const [attendanceRows, paymentRows, memberships, peaks, settings] = await Promise.all([
+      fetchAllRows(() => supabaseAdmin.from('attendance').select('id, check_in_at').gte('check_in_at', from).lt('check_in_at', to).neq('status', 'cancelled').order('check_in_at', { ascending: true }).order('id', { ascending: true })),
+      fetchAllRows(() => supabaseAdmin.from('payments').select('id, amount, created_at').eq('status', 'paid').gte('created_at', from).lt('created_at', to).order('created_at', { ascending: true }).order('id', { ascending: true })),
+      fetchAllRows(() => supabaseAdmin.from('memberships').select('member_id, start_date, end_date, status, membership_plans(name), profiles!memberships_member_id_fkey(full_name, email), id').eq('status', 'active').lte('start_date', todayDate).gte('end_date', todayDate).lte('end_date', addDays(todayDate, 14)).order('id', { ascending: true })),
       supabaseAdmin.from('attendance_peak_analysis').select('*'),
       supabaseAdmin.from('gym_settings').select('churn_reminder_message').eq('id', true).maybeSingle(),
     ]);
-    const failure = [attendance, payments, memberships, peaks, settings].find((result) => result.error);
+    const failure = [peaks, settings].find((result) => result.error);
     if (failure) return next(failure.error);
-    const rows = attendance.data || [];
-    const byWeekday = Array.from({ length: 7 }, (_, weekday) => {
-      const values = rows.filter((row) => new Date(row.check_in_at).getUTCDay() === weekday);
-      return values.length / Math.max(1, new Set(values.map((row) => new Date(row.check_in_at).toISOString().slice(0, 10))).size);
-    });
-    const forecast = Array.from({ length: 7 }, (_, index) => {
-      const date = new Date(todayDate);
-      date.setUTCDate(date.getUTCDate() + index + 1);
-      return { date: date.toISOString().slice(0, 10), visits: Math.round(byWeekday[date.getUTCDay()] || 0) };
+    const rows = attendanceRows;
+    const weekdayVisits = Array(7).fill(0);
+    const weekdayDays = Array(7).fill(0);
+    for (let offset = 0; offset < 56; offset += 1) {
+      const date = addDays(todayDate, offset - 55);
+      weekdayDays[dateWeekday(date)] += 1;
+    }
+    for (const row of rows) {
+      weekdayVisits[dateWeekday(manilaDateString(row.check_in_at))] += 1;
+    }
+    const byWeekday = weekdayVisits.map((visits, weekday) => visits / weekdayDays[weekday]);
+    const forecast = Array.from({ length: 14 }, (_, index) => {
+      const date = addDays(todayDate, index + 1);
+      return { date, visits: Math.round(byWeekday[dateWeekday(date)] || 0) };
     });
     const tomorrow = forecast[0]?.visits || 0;
-    const dailyRevenue = (payments.data || []).reduce((sum, payment) => sum + Number(payment.amount || 0), 0) / 56;
-    const daysInMonth = new Date(todayDate.getUTCFullYear(), todayDate.getUTCMonth() + 1, 0).getDate();
-    const renewals14 = (memberships.data || []).filter((membership) => {
-      const days = Math.ceil((new Date(membership.end_date) - todayDate) / 86400000);
-      return days >= 0 && days <= 14;
+    const dailyRevenue = paymentRows.reduce((sum, payment) => sum + Number(payment.amount || 0), 0) / 56;
+    const daysInMonth = Number(dateMonthEnd(todayDate).slice(-2));
+    const renewals14 = memberships.filter((membership) => {
+      return membership.start_date <= todayDate && membership.end_date >= todayDate && membership.end_date <= addDays(todayDate, 14);
     });
     const peak = (peaks.data || []).sort((a, b) => Number(b.visits) - Number(a.visits))[0] || {};
     const forecastRows = forecast.map((item) => ({ ...item, predicted_visits: item.visits }));
     const predictionRows = forecastRows.map((item) => ({
-      prediction_date: today(),
+      prediction_date: todayDate,
       target_date: item.date,
       predicted_visits: item.visits,
       predicted_revenue: dailyRevenue,
       predicted_renewals: renewals14.length,
       confidence_note: 'Historical weekday average from the last 56 days; confidence depends on recorded attendance volume.',
       method_version: 'weekday-average-v1',
-      explanation: { source_days: 56 },
+      explanation: { source_days: new Set(rows.map((row) => manilaDateString(row.check_in_at))).size, source_window_days: 56 },
     }));
     const write = await supabaseAdmin.from('prediction_snapshots').upsert(predictionRows, { onConflict: 'prediction_date,target_date,method_version' });
     if (write.error) return next(write.error);
@@ -977,8 +1112,8 @@ router.get('/admin/predictive', async (_req, res, next) => {
       forecast: forecastRows,
       peak: { hour: peak.hour ?? null, visits: peak.visits ?? 0 },
       renewals: renewals14.map((membership) => ({ ...membership, full_name: membership.profiles?.full_name, email: membership.profiles?.email })),
-      lowData: new Set(rows.map((row) => row.check_in_at.slice(0, 10))).size < 14,
-      dataWindow: { start: start.toISOString(), end: todayDate.toISOString(), attendanceDays: new Set(rows.map((row) => row.check_in_at.slice(0, 10))).size },
+      lowData: new Set(rows.map((row) => manilaDateString(row.check_in_at))).size < 14,
+      dataWindow: { start: `${historyStart}T00:00:00+08:00`, end: new Date().toISOString(), attendanceDays: new Set(rows.map((row) => manilaDateString(row.check_in_at))).size },
       reminderMessage: settings.data?.churn_reminder_message || null,
       advisory: { busyEvening: Number(peak.hour) >= 17 && Number(peak.hour) <= 20, staffing: tomorrow >= 30 ? 'Schedule at least 2 staff during peak hours.' : 'Standard desk coverage is sufficient.' },
     });
@@ -989,7 +1124,7 @@ router.get('/admin/reports', async (req, res, next) => {
   try {
     const [reportsResult, downloadsResult] = await Promise.all([
       supabaseAdmin.from('reports').select('id, report_type, period_start, period_end, filters, generated_by, generated_at, result').order('generated_at', { ascending: false }).limit(100),
-      supabaseAdmin.from('report_downloads').select('id, report_type, period_start, period_end, filters, format, generated_by, created_at').order('created_at', { ascending: false }).limit(100),
+      supabaseAdmin.from('report_downloads').select('id, report_type, period_start, period_end, filters, format, amount, record_count, generated_by, created_at').order('created_at', { ascending: false }).limit(100),
     ]);
     if (reportsResult.error) return next(reportsResult.error);
     if (downloadsResult.error) return next(downloadsResult.error);
@@ -1029,6 +1164,7 @@ router.get('/admin/reports/export', async (req, res, next) => {
     if (settings.error) return next(settings.error);
     const generatedBy = profile.data?.full_name || 'FITMETRICS';
     const filterDetails = { plan: filters.plan, shift: filters.shift };
+    const metrics = reportDownloadMetrics(type, rows);
     const spec = buildReportSpec({
       type,
       rows,
@@ -1054,6 +1190,7 @@ router.get('/admin/reports/export', async (req, res, next) => {
       period_end: filters.end,
       filters: filterDetails,
       format,
+      ...metrics,
       generated_by: req.user.id,
     }).select().single();
     if (downloadError) return next(downloadError);
@@ -1107,6 +1244,7 @@ router.get('/admin/reports/selective-export', async (req, res, next) => {
       gymName: settings.data?.gym_name || 'FITMETRICS',
       generatedBy: profile.data?.full_name || 'FITMETRICS',
     });
+    const metrics = reportDownloadMetrics('selective', summary.data, sections);
     const content = format === 'pdf' ? await buildReportPdf(spec) : buildReportCsv(spec);
     const contentType = format === 'pdf' ? 'application/pdf' : 'text/csv; charset=utf-8';
     const filterDetails = { plan: filters.plan, shift: filters.shift, sections };
@@ -1116,6 +1254,7 @@ router.get('/admin/reports/selective-export', async (req, res, next) => {
       period_end: filters.end,
       filters: filterDetails,
       format,
+      ...metrics,
       generated_by: req.user.id,
     }).select().single();
     if (downloadError) return next(downloadError);

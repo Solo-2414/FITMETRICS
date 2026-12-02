@@ -159,8 +159,8 @@ export default function AdminReports() {
                 report: reportNames[download.report_type] || String(download.report_type || "Report"),
                 plan: plans.find((item) => item.id === planId)?.name || (planId === "walk-ins" ? "Walk-ins" : "All Plans"),
                 status: "Generated",
-                amount: null,
-                count: null,
+                amount: download.amount == null ? null : Number(download.amount),
+                count: download.record_count == null ? null : Number(download.record_count),
                 format: String(download.format || "").toUpperCase(),
             };
         })
@@ -410,7 +410,7 @@ export default function AdminReports() {
                                         <td><span className={styles.categoryBadge}>{row.category}</span></td>
                                         <td><strong className="text-white">{row.report}</strong></td>
                                         <td><span className={styles.planText}>{row.plan}</span><small className={styles.statusText}>{row.status}</small></td>
-                                        <td>{row.amount ? `₱${row.amount.toLocaleString("en-PH")}` : "—"}</td>
+                                        <td>{row.amount == null ? "—" : `₱${money(row.amount)}`}</td>
                                         <td>{row.count == null ? "—" : row.count.toLocaleString("en-PH")}</td>
                                         <td><span className={row.format === "PDF" ? styles.formatBadgePrimary : styles.formatBadgeSuccess}>.{row.format}</span></td>
                                     </tr>
