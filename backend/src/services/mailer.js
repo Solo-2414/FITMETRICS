@@ -268,6 +268,123 @@ export const renderEmail = (emailType, payload = {}) => {
   };
 };
 
+export const renderReceiptDocument = (payload = {}) => {
+  const gymName = escapeHtml(payload.gymName || 'FITMETRICS');
+  const official = Boolean(payload.businessLegalName && payload.businessTin);
+  const title = payload.isWalkIn
+    ? 'Day Pass Receipt'
+    : official
+      ? 'Official Payment Receipt'
+      : 'Payment Receipt - Acknowledgment of Payment';
+  const money = (value) =>
+    `PHP ${Number(value || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}`;
+  const vatStatusLabels = {
+    vat: 'VAT-registered',
+    non_vat: 'Non-VAT',
+    unregistered: 'Unregistered',
+  };
+  const vatStatus = Object.hasOwn(vatStatusLabels, payload.vatStatus)
+    ? vatStatusLabels[payload.vatStatus]
+    : null;
+  const rows = [
+    ['Receipt number', payload.receiptNumber],
+    ['Date and time paid', payload.dateTimePaid || payload.date],
+    ['Business legal name', official ? payload.businessLegalName : null],
+    ['Address', official ? payload.businessAddress : null],
+    ['TIN', official ? payload.businessTin : null],
+    ['VAT status', vatStatus],
+    ['Received from', payload.memberName],
+    ['Member code', payload.memberCode],
+    ['Email', payload.memberEmail],
+    [
+      'Plan and period',
+      `${payload.planName || ''}${payload.isWalkIn ? ' (Valid today until 11:59 PM)' : payload.periodStart ? ` (${payload.periodStart} - ${payload.periodEnd || ''})` : ''}`,
+    ],
+    ['Coach add-on', payload.coachAddon ? money(payload.coachAddon) : null],
+    ['Subtotal', money(payload.subtotal)],
+    ['Student/promo discount', payload.discount ? `-${money(payload.discount)}` : null],
+    ['VAT', payload.vatRegistered ? money(payload.vat) : null],
+    ['Total', money(payload.amount)],
+    ['Payment method', payload.method],
+    ['Reference', payload.reference],
+    ['Cash tendered', payload.method === 'Cash' ? money(payload.cashTendered) : null],
+    ['Change', payload.method === 'Cash' ? money(payload.changeGiven) : null],
+    ['Received by', payload.receivedBy],
+    ['Status', 'PAID'],
+  ]
+    .filter(([, value]) => value !== null && value !== undefined && value !== '')
+    .map(
+      ([label, value]) =>
+        `<tr><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`,
+    )
+    .join('');
+  const footer =
+    [payload.receiptFooterNote, payload.supportEmail, payload.supportPhone]
+      .filter(Boolean)
+      .map(escapeHtml)
+      .join(' · ') || 'This is a system-generated receipt.';
+  const memberName = escapeHtml(payload.memberName || 'Member');
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${escapeHtml(title)} - ${escapeHtml(payload.receiptNumber || '')}</title>
+  <style>
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    html, body { margin: 0; min-height: 100%; background: #07111f; color: #dbeafe; font-family: Arial, Helvetica, sans-serif; }
+    body { padding: 24px 12px; }
+    .receipt { width: 100%; max-width: 620px; margin: 0 auto; overflow: hidden; background: #0d1b2e; border: 1px solid #1e3a56; border-radius: 16px; }
+    .receipt-accent { height: 6px; background: #38bdf8; }
+    .receipt-header { padding: 34px 32px 30px; text-align: center; }
+    .brand-mark { margin: 0 auto 12px; color: #38bdf8; font-size: 24px; font-weight: 800; letter-spacing: 1px; }
+    .brand-copy h1 { margin: 0; color: #94a3b8; font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase; overflow-wrap: anywhere; }
+    .receipt-type { display: inline-block; margin-top: 18px; padding: 6px 10px; border: 1px solid #28506e; border-radius: 999px; color: #7dd3fc; font-size: 11px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; }
+    .receipt-title { margin: 20px 0 0; color: #f8fafc; font-size: 28px; line-height: 1.2; }
+    .receipt-body { padding: 0 32px 30px; color: #cbd5e1; }
+    .receipt-greeting { margin: 0 0 18px; font-size: 14px; line-height: 1.6; }
+    .receipt-body table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    .receipt-body th, .receipt-body td { padding: 8px; border-bottom: 1px solid #1e3a56; text-align: left; vertical-align: top; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+    .receipt-body th { width: 38%; color: #94a3b8; font-weight: 500; }
+    .receipt-body td { color: #dbeafe; font-weight: 600; }
+    .receipt-footer { padding: 20px 32px; border-top: 1px solid #1e3a56; color: #94a3b8; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; text-align: center; }
+    @media (max-width: 480px) {
+      body { padding: 12px; }
+      .receipt-header { padding: 26px 18px 24px; }
+      .receipt-title { font-size: 22px; }
+      .receipt-body { padding: 0 18px 24px; }
+      .receipt-footer { padding: 16px 18px; }
+    }
+    @media print {
+      @page { size: auto; margin: 12mm; }
+      html, body { min-height: 0; background: #07111f !important; color: #dbeafe !important; }
+      body { padding: 0; }
+      .receipt { max-width: none; background: #0d1b2e !important; border: 1px solid #1e3a56; border-radius: 0; }
+    }
+  </style>
+</head>
+<body>
+  <main class="receipt" aria-label="Payment receipt">
+    <div class="receipt-accent" aria-hidden="true"></div>
+    <header class="receipt-header">
+      <div class="brand-mark" aria-hidden="true">AFG</div>
+      <div class="brand-copy">
+        <h1>${gymName}</h1>
+      </div>
+      <span class="receipt-type">Payment receipt</span>
+      <h2 class="receipt-title">${escapeHtml(title)}</h2>
+    </header>
+    <section class="receipt-body">
+      <p class="receipt-greeting">Hello ${memberName},</p>
+      <table><tbody>${rows}</tbody></table>
+    </section>
+    <footer class="receipt-footer">${footer}</footer>
+  </main>
+</body>
+</html>`;
+};
+
 export const sendEmail = async ({ recipient, emailType, payload, providers = null }) => {
   if (!process.env.MAIL_FROM) throw new Error('SMTP is not configured. Missing: MAIL_FROM');
   const content = renderEmail(emailType, payload);

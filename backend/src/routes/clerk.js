@@ -23,7 +23,7 @@ import {
 import { getGymSettings } from '../services/maintenance.js';
 import { checkInMember, getOpenMemberAttendanceCount } from '../services/attendance.js';
 import { getMembershipState, getQueuedMemberIds } from '../services/membershipState.js';
-import { renderEmail } from '../services/mailer.js';
+import { renderReceiptDocument } from '../services/mailer.js';
 import { validateWalkInCustomer, walkInValidationResponse } from '../lib/walkInValidation.js';
 
 const router = Router();
@@ -269,7 +269,7 @@ router.get('/clerk/payments/:id/receipt', async (req, res, next) => {
     const visit = payment.walk_in_visits;
     const plan = payment.memberships?.membership_plans || visit?.membership_plans;
     const settings = await getGymSettings();
-    const receipt = renderEmail('receipt', {
+    const receipt = renderReceiptDocument({
       isWalkIn: Boolean(payment.walk_in_visit_id), memberName: profile.data?.full_name || visit?.guest_name || 'Walk-in Guest',
       memberEmail: profile.data?.email || visit?.guest_email, memberCode: profile.data?.member_details?.member_code,
       receiptNumber: payment.receipt_number, dateTimePaid: new Date(payment.paid_at || payment.created_at).toLocaleString('en-PH', { timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' }),
@@ -281,7 +281,7 @@ router.get('/clerk/payments/:id/receipt', async (req, res, next) => {
       businessTin: settings.business_tin, vatStatus: settings.vat_status, supportEmail: settings.support_email,
       supportPhone: settings.support_phone, receiptFooterNote: settings.receipt_footer_note,
     });
-    res.type('html').send(receipt.html);
+    res.type('html').send(receipt);
   } catch (error) { next(error); }
 });
 

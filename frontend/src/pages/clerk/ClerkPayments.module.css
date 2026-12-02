@@ -113,3 +113,14 @@
     border-color: rgba(16, 185, 129, 0.45);
     background: rgba(16, 185, 129, 0.06);
 }
+
+/* added for isolated receipt preview */
+.receiptPreviewFrame {
+    display: block;
+    width: 100%;
+    height: min(72vh, 720px);
+    min-height: 360px;
+    border: 0;
+    border-radius: 8px;
+    background: #fff;
+}

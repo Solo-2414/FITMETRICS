@@ -56,6 +56,8 @@ export default function ClerkPayments({ walkInOnly = false, modalOpen = false, o
     const [transactions, setTransactions] = useState([]);
     const [selectedTransactionId, setSelectedTransactionId] = useState("");
     const [receiptHtml, setReceiptHtml] = useState("");
+    const receiptFrameRef = useRef(null);
+    const [receiptFrameReady, setReceiptFrameReady] = useState(false);
     const [receiptLoading, setReceiptLoading] = useState(false);
     const [receiptError, setReceiptError] = useState("");
     const [stats, setStats] = useState(null);
@@ -267,9 +269,12 @@ export default function ClerkPayments({ walkInOnly = false, modalOpen = false, o
     useEffect(() => {
         if (!selectedTransactionId) {
             setReceiptHtml("");
+            setReceiptFrameReady(false);
             return undefined;
         }
         let current = true;
+        setReceiptHtml("");
+        setReceiptFrameReady(false);
         setReceiptLoading(true);
         setReceiptError("");
         apiText(`/clerk/payments/${selectedTransactionId}/receipt`)
@@ -524,12 +529,18 @@ export default function ClerkPayments({ walkInOnly = false, modalOpen = false, o
                 <div className={styles.cardHeading}>
                     <div><span className={styles.eyebrow}>RECEIPT</span><h2>{selectedTransaction.receipt_number || "Pending payment"}</h2></div>
                     <div className={styles.receiptActions}>
-                        <button type="button" className={styles.textButton} onClick={() => window.print()} disabled={!receiptHtml}><i className="fa-solid fa-print"></i> Print</button>
+                        <button type="button" className={styles.textButton} onClick={() => receiptFrameRef.current?.contentWindow?.print()} disabled={!receiptHtml || !receiptFrameReady}><i className="fa-solid fa-print"></i> Print</button>
                     </div>
                 </div>
                 {receiptLoading && <p className={styles.muted}>Loading receipt...</p>}
                 {receiptError && <InlineError error={receiptError} />}
-                {receiptHtml && <div className={styles.printReceipt} dangerouslySetInnerHTML={{ __html: receiptHtml }} />}
+                {receiptHtml && <iframe
+                    ref={receiptFrameRef}
+                    className={styles.receiptPreviewFrame}
+                    title="Payment receipt preview"
+                    srcDoc={receiptHtml}
+                    onLoad={() => setReceiptFrameReady(true)}
+                />}
             </div>
         </ClerkModal>}
     </>;
