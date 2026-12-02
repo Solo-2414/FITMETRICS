@@ -202,6 +202,7 @@ export default function ClerkPayments({ walkInOnly = false, modalOpen = false, o
                         setPendingPayment(null);
                         toast.success(`Payment paid${result.receipt_number ? ` (${result.receipt_number})` : ""}.`);
                         await loadPayments();
+                        if (walkInOnly) onClose();
                     } else {
                         setPendingPayment((current) => ({ ...current, ...result }));
                     }
@@ -211,7 +212,7 @@ export default function ClerkPayments({ walkInOnly = false, modalOpen = false, o
             }
         }, 3000);
         return () => { window.clearInterval(timer); window.clearInterval(clockTimer); };
-    }, [isWalkIn, loadPayments, pendingPayment, toast]);
+    }, [isWalkIn, loadPayments, onClose, pendingPayment, toast, walkInOnly]);
 
     const selectedMember = members.find((member) => member.id === selectedMemberId) || null;
     const matchingMembers = memberSearch.trim() && !selectedMember
@@ -469,7 +470,7 @@ export default function ClerkPayments({ walkInOnly = false, modalOpen = false, o
             <div className={styles.reviewActions}><button type="button" className={styles.textButton} onClick={() => setReviewOpen(false)}>Edit details</button><button type="button" className={styles.primaryButton} onClick={confirmWalkIn} disabled={saving}>{saving ? "Processing..." : "Confirm"}</button></div>
         </section> : <>
         {error && <InlineError error={error} onRetry={() => { setLoading(true); loadPayments().catch((err) => { setError(err.message); setLoading(false); }); }} />}
-        {pendingPayment && <section className={styles.qrCard}><QrPaymentPanel payment={pendingPayment} qrClassName={styles.walkInQrImage} countdown={qrClock} simulationEnabled={pendingPayment.simulation_enabled} onCancel={async () => { const endpoint = `/clerk/walkins/qrph/${pendingPayment.payment_id}/cancel`; await api(endpoint, { method: "POST" }); setPendingPayment(null); }} onGenerate={() => setPendingPayment(null)} onSimulate={async () => { const endpoint = `/clerk/walkins/qrph/${pendingPayment.payment_id}/simulate-paid`; const result = await api(endpoint, { method: "POST" }); if (result.status === "paid") { setPendingPayment(null); toast.success(`Payment paid${result.receipt_number ? ` (${result.receipt_number})` : ""}.`); await loadPayments(); } else setPendingPayment((current) => ({ ...current, ...result })); }} /></section>}
+        {pendingPayment && <section className={styles.qrCard}><QrPaymentPanel payment={pendingPayment} qrClassName={styles.walkInQrImage} countdown={qrClock} simulationEnabled={pendingPayment.simulation_enabled} onCancel={async () => { const endpoint = `/clerk/walkins/qrph/${pendingPayment.payment_id}/cancel`; await api(endpoint, { method: "POST" }); setPendingPayment(null); }} onGenerate={() => setPendingPayment(null)} onSimulate={async () => { try { const endpoint = `/clerk/walkins/qrph/${pendingPayment.payment_id}/simulate-paid`; const result = await api(endpoint, { method: "POST" }); if (result.status === "paid") { setPendingPayment(null); toast.success(`Payment paid${result.receipt_number ? ` (${result.receipt_number})` : ""}.`); await loadPayments(); if (walkInOnly) onClose(); } else setPendingPayment((current) => ({ ...current, ...result })); } catch (err) { toast.error(err.message); } }} /></section>}
 
         {pendingPayment && <div className={styles.infoLine}>A QR payment is pending. Complete or cancel it before starting another payment.</div>}
         <form onSubmit={submitPayment} className={styles.workspace}>
