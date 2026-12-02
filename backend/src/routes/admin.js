@@ -667,7 +667,15 @@ router.post('/admin/churn/:memberId/reminder', async (req, res, next) => {
     const queued = await enqueueEmail({
       emailType: 'expiry_reminder',
       recipient: member.email,
-      payload: { memberName: member.full_name, customMessage: String(req.body?.message || settings.data?.churn_reminder_message || 'We miss you at the gym. Come get your workout in today!').slice(0, 500) },
+      payload: {
+        memberName: member.full_name,
+        customMessage: String(
+          req.body?.message ||
+            settings.data?.churn_reminder_message ||
+            'We miss you at the gym. Come get your workout in today!',
+        ).slice(0, 500),
+        reminderKind: 'churn',
+      },
     });
     res.status(202).json({ queued: true, email: queued });
   } catch (error) { next(error); }

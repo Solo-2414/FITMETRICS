@@ -21,6 +21,7 @@ export default function AdminMfaGate({ children }) {
     const [error, setError] = useState("");
     const [code, setCode] = useState("");
     const [factor, setFactor] = useState(null);
+    const [verifiedFactors, setVerifiedFactors] = useState([]);
     const [secret, setSecret] = useState("");
     const [qr, setQr] = useState("");
     const [submitting, setSubmitting] = useState(false);
@@ -80,9 +81,9 @@ export default function AdminMfaGate({ children }) {
             }
             const { data: factors, error: factorsError } = await supabase.auth.mfa.listFactors();
             if (factorsError) throw factorsError;
-            const verified = factors.totp.find((item) => item.status === "verified");
-            if (verified) {
-                setFactor(verified);
+            const verified = factors.totp.filter((item) => item.status === "verified");
+            if (verified.length > 0) {
+                setVerifiedFactors(verified);
                 setStatus("challenge");
                 window.setTimeout(() => codeRef.current?.focus(), 0);
             } else {
@@ -111,11 +112,28 @@ export default function AdminMfaGate({ children }) {
         setSubmitting(true);
         setError("");
         try {
-            const { error } = await supabase.auth.mfa.challengeAndVerify({
-                factorId: factor.id,
-                code,
-            });
-            if (error) throw error;
+            const factorsToVerify = status === "enroll"
+                ? (factor ? [factor] : [])
+                : verifiedFactors;
+            let verified = false;
+            let lastVerificationError;
+            for (const verifiedFactor of factorsToVerify) {
+                const { error: verificationError } = await supabase.auth.mfa.challengeAndVerify({
+                    factorId: verifiedFactor.id,
+                    code,
+                });
+                if (!verificationError) {
+                    verified = true;
+                    break;
+                }
+                if (verificationError.code !== "mfa_verification_failed") {
+                    throw verificationError;
+                }
+                lastVerificationError = verificationError;
+            }
+            if (!verified) {
+                throw lastVerificationError || new Error("No verified authenticator devices are available.");
+            }
             const { error: refreshError } = await supabase.auth.refreshSession();
             if (refreshError) throw refreshError;
             toast.success("Authenticator confirmed.");
