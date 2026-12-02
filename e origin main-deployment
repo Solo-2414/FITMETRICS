@@ -1,0 +1,25 @@
+* [33mdc3d46e[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain-deployment[m[33m, [m[1;32mbackup-before-sync[m[33m)[m Implement full Admin Settings persistence and functionality, redesign and complete Membership Plans, Promos, and Coaches management, and enable dynamic database-driven business information across the application. Improve Clerk registration, membership promo application, check-in workflows, notifications, and dashboard UI; remove the Member QR Scanner, replace GCash and Maya references with QRPh, and implement persistent member Time-Out tracking across attendance records and views.
+[31m|[m * [33m28b9b01[m[33m ([m[1;31morigin/main-deployment[m[33m)[m small fix in walkin payment
+[31m|[m * [33mfe01108[m qr simulate enabled in deployment
+[31m|[m[31m/[m  
+* [33m616a262[m merging fixed
+*   [33m0893de1[m Merge remote-tracking branch 'origin/face-id' into main-deployment
+[33m|[m[34m\[m  
+[33m|[m *   [33m0d9389b[m[33m ([m[1;31morigin/face-id[m[33m)[m Merge main-deployment into face-id
+[33m|[m [35m|[m[36m\[m  
+[33m|[m * [36m|[m [33m9e38b28[m Implement member profile input validation, a dedicated Clerk Walk-In Check-In modal, receipt preview modal, QR code filtering and pagination, notification interaction improvements, and Clerk settings layout fixes. Relocate predictive insights to the Admin Dashboard, fix attendance plan filtering, improve membership plans layout, and resolve dark-text contrast issues across all pages and device viewports.
+[33m|[m * [36m|[m [33mdd17a23[m Fixed Facial Recognition and ID Verification
+* [36m|[m [36m|[m   [33mdfaa513[m Merge branch 'main-deployment' of https://github.com/Solo-2414/FITMETRICS into main-deployment
+[1;31m|[m[36m\[m [36m\[m [36m\[m  
+[1;31m|[m [36m|[m [36m|[m[36m/[m  
+[1;31m|[m [36m|[m[36m/[m[36m|[m   
+[1;31m|[m * [36m|[m [33m4acdfe1[m Fix admin notifications, churn filters, announcement scheduling and publishing, clerk walk-in attendance labels, and browser autofill styling across all user roles. Correct announcement timezone handling and ensure draft, email notification, pinning, and scheduled publishing behaviors work as intended.
+* [1;32m|[m [36m|[m [33m8bbf586[m Fixed Facial Recognition and ID Verification
+[1;32m|[m[1;32m/[m [36m/[m  
+* [36m|[m [33m14a7be3[m Qr check-in fixed
+* [36m|[m   [33ma2b95c5[m Merge branch 'main-deployment' of https://github.com/Solo-2414/FITMETRICS into main-deployment
+[1;33m|[m[1;34m\[m [36m\[m  
+[1;33m|[m * [36m|[m [33m72b72e4[m fixed the email expire, mfa fixed
+[1;33m|[m [36m|[m[36m/[m  
+* [36m/[m [33ma807d22[m fix membership renewal bugs and member profile information saves
+[36m|[m[36m/[m  
