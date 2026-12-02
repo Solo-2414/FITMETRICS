@@ -357,10 +357,21 @@ export const renderReceiptDocument = (payload = {}) => {
       .receipt-footer { padding: 16px 18px; }
     }
     @media print {
-      @page { size: auto; margin: 12mm; }
-      html, body { min-height: 0; background: #07111f !important; color: #dbeafe !important; }
+      @page { size: A4 portrait; margin: 12mm; }
+      html, body { width: auto; min-height: 0; margin: 0; padding: 0; background: #07111f !important; color: #dbeafe !important; }
       body { padding: 0; }
-      .receipt { max-width: none; background: #0d1b2e !important; border: 1px solid #1e3a56; border-radius: 0; }
+      .receipt { width: 100%; max-width: 620px; margin: 0 auto; overflow: visible; background: #0d1b2e !important; color: #dbeafe !important; border: 1px solid #1e3a56; border-radius: 0; }
+      .receipt-header { padding: 24px; }
+      .brand-mark { color: #38bdf8 !important; }
+      .receipt-title { color: #f8fafc !important; }
+      .receipt-body td { color: #dbeafe !important; }
+      .brand-copy h1 { color: #94a3b8 !important; }
+      .receipt-greeting, .receipt-body { color: #cbd5e1 !important; }
+      .receipt-type { color: #7dd3fc; border-color: #28506e; }
+      .receipt-body th { color: #94a3b8; }
+      .receipt-body th, .receipt-body td { border-color: #1e3a56; }
+      .receipt-body tr { break-inside: avoid; page-break-inside: avoid; }
+      .receipt-footer { background: #0f172a !important; border-color: #1e3a56; color: #94a3b8 !important; }
     }
   </style>
 </head>
