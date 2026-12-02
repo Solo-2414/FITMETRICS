@@ -271,7 +271,7 @@ export default function ClerkDashboard() {
                                         <tr key={record.id}>
                                             <td><div className="d-flex align-items-center gap-3"><div className={styles.avatar}>{(record.display_name || "Member").split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase()}</div><div><strong className="d-block text-white mb-1">{record.display_name || "Member"}</strong><span className={styles.subText}>Live attendance record</span></div></div></td>
                                             <td><strong className="d-block text-white mb-1">{manilaTimeFormatter.format(new Date(record.check_in_at))}</strong><span className={styles.subText}>Today</span></td>
-                                            <td><span className={styles.planBadgeOutline}>{record.plan_name}</span></td>
+                                            <td><span className={styles.planBadgeOutline}>{record.plan_name || "Membership"}</span></td>
                                             <td>{(() => { const method = attendanceMethodLabel(record.method); return <span className={styles.subText}><i className={`fa-solid ${method.icon}`}></i> {method.label}</span>; })()}</td>
                                         </tr>
                                     ))}

@@ -758,3 +758,87 @@
     .faceNotice {
         flex-wrap: wrap;
     }
+
+/* added for admin notification details */
+.notificationModalOverlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(5, 20, 36, 0.85);
+    backdrop-filter: blur(4px);
+}
+
+.notificationModal {
+    width: 100%;
+    max-width: 560px;
+    max-height: 92vh;
+    overflow-y: auto;
+    background: var(--secondary-background-color);
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 12px;
+}
+
+.notificationModalHeader,
+.notificationModalFooter {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 18px 20px;
+}
+
+.notificationModalHeader {
+    border-bottom: 1px solid var(--card-stroke-color);
+}
+
+.notificationModalHeader h3 {
+    margin: 0;
+    color: var(--header-text-color);
+    font-family: var(--heading-font);
+    font-size: 1.15rem;
+}
+
+.notificationModalHeader button {
+    border: 0;
+    background: transparent;
+    color: var(--text-color);
+    font-size: 1.5rem;
+}
+
+.notificationModalBody {
+    padding: 20px;
+    color: var(--text-color);
+    overflow-wrap: anywhere;
+}
+
+.notificationModalBody p {
+    margin: 0;
+    white-space: pre-wrap;
+}
+
+.notificationDetails {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 12px;
+    margin: 0 0 18px;
+}
+
+.notificationDetails dt {
+    color: var(--text-color);
+    font-size: 0.75rem;
+}
+
+.notificationDetails dd {
+    margin: 4px 0 0;
+    color: var(--header-text-color);
+    font-size: 0.85rem;
+}
+
+.notificationModalFooter {
+    justify-content: flex-end;
+    border-top: 1px solid var(--card-stroke-color);
+}

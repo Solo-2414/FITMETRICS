@@ -84,6 +84,15 @@ export default function AdminDashboard() {
     const [revenuePeriod, setRevenuePeriod] = useState("today");
     const [notificationSummary, setNotificationSummary] = useState(null);
     const [notificationError, setNotificationError] = useState("");
+    const [selectedNotification, setSelectedNotification] = useState(null);
+    useEffect(() => {
+        if (!selectedNotification) return undefined;
+        const closeOnEscape = (event) => {
+            if (event.key === "Escape") setSelectedNotification(null);
+        };
+        window.addEventListener("keydown", closeOnEscape);
+        return () => window.removeEventListener("keydown", closeOnEscape);
+    }, [selectedNotification]);
     const loadNotifications = useCallback(async () => {
         try {
             setNotificationSummary(await api("/admin/notifications/summary"));
@@ -238,10 +247,12 @@ export default function AdminDashboard() {
         try {
             const readAt = new Date().toISOString();
             await api(`/admin/notifications/${notification.id}`, { method: "PATCH" });
+            const readNotification = { ...notification, read_at: readAt };
             setNotificationSummary((current) => current && ({
                 unread: Math.max(0, current.unread - 1),
-                latest: current.latest.map((item) => item.id === notification.id ? { ...item, read_at: readAt } : item),
+                latest: current.latest.map((item) => item.id === notification.id ? readNotification : item),
             }));
+            setSelectedNotification((current) => current?.id === notification.id ? readNotification : current);
         } catch (err) {
             toast.error(toastError(err));
         }
@@ -590,7 +601,7 @@ export default function AdminDashboard() {
                                             <td><strong className="text-white">{item.title}</strong></td>
                                             <td>{capitalizeWords(item.type)}</td>
                                             <td>{formatManilaDateTime(item.created_at)}</td>
-                                            <td><button type="button" className={styles.tableAction} onClick={() => markNotificationRead(item)} disabled={Boolean(item.read_at)}>{item.read_at ? "Read" : "Mark read"}</button></td>
+                                            <td><button type="button" className={styles.tableAction} onClick={() => setSelectedNotification(item)}>Read</button></td>
                                         </tr>
                                     ))}
                                     {notificationSummary && !notifications.length && <tr><td colSpan="4" className="text-center text-secondary py-4">No recent notifications.</td></tr>}
@@ -601,6 +612,44 @@ export default function AdminDashboard() {
                     </div>
                 </div>
             </div>
+
+            {selectedNotification && (
+                <div
+                    className={styles.notificationModalOverlay}
+                    role="presentation"
+                    onMouseDown={(event) => {
+                        if (event.target === event.currentTarget) setSelectedNotification(null);
+                    }}
+                >
+                    <section
+                        className={styles.notificationModal}
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="admin-notification-title"
+                    >
+                        <div className={styles.notificationModalHeader}>
+                            <h3 id="admin-notification-title">{selectedNotification.title}</h3>
+                            <button type="button" onClick={() => setSelectedNotification(null)} aria-label="Close notification">×</button>
+                        </div>
+                        <div className={styles.notificationModalBody}>
+                            <dl className={styles.notificationDetails}>
+                                <div><dt>Category</dt><dd>{capitalizeWords(selectedNotification.type)}</dd></div>
+                                <div><dt>Timestamp</dt><dd>{formatManilaDateTime(selectedNotification.created_at)}</dd></div>
+                                <div><dt>Status</dt><dd>{selectedNotification.read_at ? "Read" : "Unread"}</dd></div>
+                            </dl>
+                            <p>{selectedNotification.message || "No additional details."}</p>
+                        </div>
+                        <div className={styles.notificationModalFooter}>
+                            {!selectedNotification.read_at && (
+                                <button type="button" className={styles.tableAction} onClick={() => markNotificationRead(selectedNotification)}>
+                                    Mark as read
+                                </button>
+                            )}
+                            <button type="button" className={styles.tableAction} onClick={() => setSelectedNotification(null)}>Close</button>
+                        </div>
+                    </section>
+                </div>
+            )}
 
             <div className="row g-4 mb-4">
                 <div className="col-12">

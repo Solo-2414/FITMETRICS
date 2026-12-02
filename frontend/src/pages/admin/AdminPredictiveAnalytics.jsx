@@ -18,6 +18,11 @@ export default function AdminPredictiveAnalytics() {
     const [urgencyFilter, setUrgencyFilter] = useState("All urgency");
     const [renewalPage, setRenewalPage] = useState(1);
     const toast = useToast();
+    const planOptions = [
+        { label: "Weekly", value: "Weekly Pass" },
+        { label: "2-Week Pass", value: "Two Weeks Pass" },
+        { label: "Monthly", value: "Monthly Regular" },
+    ];
     useEffect(() => { api("/admin/predictive").then(setPrediction).catch((err) => setError(err.message)).finally(() => setLoading(false)); }, []);
     const sendReminder = async (memberId) => {
         setSending(memberId);
@@ -90,7 +95,7 @@ export default function AdminPredictiveAnalytics() {
                     <label>Plan</label>
                     <select value={planFilter} onChange={(event) => { setPlanFilter(event.target.value); setRenewalPage(1); }}>
                         <option>All plans</option>
-                        {[...new Set((prediction?.renewals || []).map((member) => member.membership_plans?.name || "Membership"))].map((plan) => <option key={plan}>{plan}</option>)}
+                        {planOptions.map((plan) => <option key={plan.value} value={plan.value}>{plan.label}</option>)}
                     </select>
                 </div>
                 <div className={styles.controlGroup}>

@@ -1026,9 +1026,9 @@ export default function AdminChurnAnalytics() {
                                 }
                             >
                                 <option>All plans</option>
-                                <option>Premium 12 Months</option>
-                                <option>Monthly Unlimited</option>
-                                <option>Student 6 Months</option>
+                                <option value="Weekly Pass">Weekly</option>
+                                <option value="Two Weeks Pass">2-Week Pass</option>
+                                <option value="Monthly Regular">Monthly</option>
                             </select>
                             <select
                                 value={riskFilter}
