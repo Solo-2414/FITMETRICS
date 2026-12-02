@@ -37,7 +37,9 @@ export default function AdminAttendanceAnalysis() {
     );
     useEffect(() => {
         let active = true;
-        api(`/attendance/analysis?range=${range}&plan=${plan}&page=${page}&limit=${LIMIT}`)
+        const selectedPlan = String(plan || "all").trim();
+        const planParam = selectedPlan.toLowerCase() === "all" ? "all" : selectedPlan.toLowerCase();
+        api(`/attendance/analysis?range=${range}&plan=${encodeURIComponent(planParam)}&page=${page}&limit=${LIMIT}`)
             .then((data) => { if (active) setAnalysis(data); })
             .catch((err) => { if (active) setError(err.message); })
             .finally(() => { if (active) setLoading(false); });
@@ -68,7 +70,7 @@ export default function AdminAttendanceAnalysis() {
             },
         };
     }, []);
-    const records = (analysis?.records || []).filter((row) => row.member_name.toLowerCase().includes(search.toLowerCase()));
+    const records = (analysis?.records || []).filter((row) => String(row.member_name || "").toLowerCase().includes(search.trim().toLowerCase()));
     const maxWeekday = Math.max(...(analysis?.weekday || []).map((day) => day.visits), 1);
     const changeLabel = kpis?.changePct === null || kpis?.changePct === undefined
         ? "No previous data"
@@ -155,7 +157,7 @@ export default function AdminAttendanceAnalysis() {
                             <div className="d-flex flex-wrap gap-2">
                                 <div className={styles.searchBox}><i className="fa-solid fa-magnifying-glass"></i><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search member name..." /></div>
                                 <div className={styles.filterGroup}>{ranges.map((item) => <button key={item.value} className={range === item.value ? styles.filterBtnActive : styles.filterBtn} onClick={() => selectRange(item.value)}>{item.label}</button>)}</div>
-                                <select className={styles.filterSelect} value={plan} onChange={(event) => { setLoading(true); setError(""); setPlan(event.target.value); setPage(1); }}><option value="all">All Plans</option>{(analysis?.byPlan || []).map((item) => <option value={item.planId} key={item.planId}>{item.plan}</option>)}</select>
+                                <select className={styles.filterSelect} value={plan} onChange={(event) => { setLoading(true); setError(""); setPlan(event.target.value); setPage(1); }}><option value="all">All Plans</option>{(analysis?.byPlan || []).map((item) => <option value={String(item.planId || "").toLowerCase()} key={item.planId}>{item.plan}</option>)}</select>
                             </div>
                         </div>
                         {loading && !analysis ? <SkeletonTable rows={4} cols={5} headers={["Member name", "Membership plan", "Time in", "Recorded by", "Status"]} cellTypes={["text", "badge", "text", "text", "badge"]} /> : <div className={`table-responsive ${loading ? "fm-refreshing" : "fm-fade-in"}`}>

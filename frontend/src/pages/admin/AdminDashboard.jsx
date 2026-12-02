@@ -84,6 +84,9 @@ export default function AdminDashboard() {
     const [revenuePeriod, setRevenuePeriod] = useState("today");
     const [notificationSummary, setNotificationSummary] = useState(null);
     const [notificationError, setNotificationError] = useState("");
+    const [churnRiskRows, setChurnRiskRows] = useState([]);
+    const [churnRiskError, setChurnRiskError] = useState("");
+    const [churnRiskLoading, setChurnRiskLoading] = useState(true);
     const loadNotifications = useCallback(async () => {
         try {
             setNotificationSummary(await api("/admin/notifications/summary"));
@@ -93,6 +96,18 @@ export default function AdminDashboard() {
         }
     }, []);
     const notifications = notificationSummary?.latest || [];
+    const loadChurnRisks = useCallback(async () => {
+        setChurnRiskLoading(true);
+        try {
+            const result = await api("/admin/churn");
+            setChurnRiskRows(result.members || []);
+            setChurnRiskError("");
+        } catch (requestError) {
+            setChurnRiskError(requestError.message);
+        } finally {
+            setChurnRiskLoading(false);
+        }
+    }, []);
     useEffect(() => {
         void Promise.resolve().then(loadFaceStatus);
     }, [loadFaceStatus]);
@@ -118,6 +133,10 @@ export default function AdminDashboard() {
             window.clearInterval(timer);
         };
     }, [loadNotifications]);
+    useEffect(() => {
+        const initialLoad = window.setTimeout(loadChurnRisks, 0);
+        return () => window.clearTimeout(initialLoad);
+    }, [loadChurnRisks]);
     useEffect(() => subscribeAttendanceChanged(() => reloadDashboardRef.current()), []);
     const kpis = dashboard?.kpis || {};
     const peak = dashboard?.today?.hourlyVisits;
@@ -433,6 +452,28 @@ export default function AdminDashboard() {
                                 <div><strong>{expiringSoon.length} memberships expire soon</strong><span>Renewals need attention</span></div>
                             </div>}
                             {dashboard && expiringSoon.length === 0 && <div className="text-secondary">No urgent alerts.</div>}
+                            <div className="mt-3 pt-3 border-top border-secondary">
+                                <h5 className={styles.panelTitle}>Predictive &amp; Machine Learning Insights</h5>
+                                <p className={styles.panelDesc}>Risk estimates based on visit activity and membership expiry.</p>
+                                {churnRiskError && <InlineError error={churnRiskError} onRetry={loadChurnRisks} />}
+                                {churnRiskLoading && <div className="text-secondary mt-2">Loading member risk insights...</div>}
+                                {!churnRiskLoading && !churnRiskError && !churnRiskRows.length && <div className="text-secondary mt-2">No elevated member risks found.</div>}
+                                {!churnRiskLoading && churnRiskRows.slice(0, 3).map((risk) => {
+                                    const score = Number(risk.risk_score) || 0;
+                                    const tier = score >= 70 ? "Critical" : score >= 45 ? "High" : "Moderate";
+                                    const signals = [];
+                                    if (Number.isFinite(Number(risk.days_inactive))) {
+                                        signals.push(risk.days_inactive >= 999 ? "No recorded visits" : `No visit in ${risk.days_inactive} day${risk.days_inactive === 1 ? "" : "s"}`);
+                                    }
+                                    if (risk.expiry_date) {
+                                        signals.push(`Plan expires ${new Date(`${risk.expiry_date}T12:00:00+08:00`).toLocaleDateString("en-PH", { timeZone: "Asia/Manila", dateStyle: "medium" })}`);
+                                    }
+                                    return <div className={styles.alertItem} key={risk.member_id}>
+                                        <i className={`fa-solid ${score >= 70 ? "fa-fire" : "fa-chart-line"}`}></i>
+                                        <div><strong>{risk.full_name || "Member"} · {tier} risk ({score}%)</strong><span>{signals.join(" · ") || risk.plan_name || "Review recent activity"}</span></div>
+                                    </div>;
+                                })}
+                            </div>
                         </div>
                     </div>
                 </div>

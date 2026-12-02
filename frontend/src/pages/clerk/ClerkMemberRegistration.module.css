@@ -559,3 +559,31 @@
     border-bottom: 0;
     justify-content: flex-end;
 }
+
+/* added for the clerk walk-in checkout modal */
+.registrationModalWide {
+    width: calc(100vw - 32px);
+    max-width: 1120px;
+}
+
+.registrationModalWide .registrationModalPanel {
+    max-height: calc(100vh - 32px);
+    display: flex;
+    flex-direction: column;
+}
+
+.registrationModalWide .registrationModalBody {
+    min-height: 0;
+    overflow-y: auto;
+}
+
+@media (max-width: 700px) {
+    .registrationModalWide {
+        width: calc(100vw - 16px);
+        margin: 8px;
+    }
+
+    .registrationModalWide .registrationModalBody {
+        padding: 14px;
+    }
+}

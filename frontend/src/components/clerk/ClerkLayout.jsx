@@ -10,6 +10,7 @@ import ClerkModal from "./ClerkModal";
 import QRScanner from "../attendance/QRScanner";
 import { notifyAttendanceChanged } from "../../lib/attendanceEvents";
 import { readQrPayload } from "../../lib/qrCode";
+import ClerkPayments from "../../pages/clerk/ClerkPayments";
 import styles from "./ClerkLayout.module.css";
 
 export default function ClerkLayout({ children }) {
@@ -42,6 +43,7 @@ export default function ClerkLayout({ children }) {
 
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
     const [showFastCheckInModal, setShowFastCheckInModal] = useState(false);
+    const [showWalkInModal, setShowWalkInModal] = useState(false);
     const [checkInMode, setCheckInMode] = useState("manual");
     const [checkInSearch, setCheckInSearch] = useState("");
     const [checkInMember, setCheckInMember] = useState(null);
@@ -213,6 +215,9 @@ export default function ClerkLayout({ children }) {
                 <div className={styles.quickScanWrapper}>
                     <button className={styles.btnQuickScan} onClick={() => { setCheckInMode("manual"); setShowFastCheckInModal(true); }}>
                         <i className="fa-solid fa-qrcode"></i> Quick Scan
+                    </button>
+                    <button className={styles.btnWalkInCheckin} onClick={() => { closeSidebar(); setShowWalkInModal(true); }}>
+                        <i className="fa-solid fa-person-walking"></i> Walk-In Check-In
                     </button>
                 </div>
 
@@ -394,7 +399,7 @@ export default function ClerkLayout({ children }) {
                                 </div>
                                 {checkInLoading && <p className="text-secondary mt-2 mb-0">Searching...</p>}
                                 {!checkInLoading && checkInResultsQuery === currentCheckInQuery && currentCheckInQuery.length >= 2 && !checkInMatches.length && <p className="text-secondary mt-2 mb-0">No members found</p>}
-                                {checkInResultsQuery === currentCheckInQuery && !selectedCheckInMember && checkInMatches.length > 0 && <div className="d-flex flex-column gap-2 mt-2">{checkInMatches.map((member) => <button type="button" className="btn btn-outline-secondary text-start" key={member.id} onClick={() => { setCheckInMember(member); setCheckInSelectionQuery(currentCheckInQuery); }}><strong>{member.full_name}</strong><small className="d-block text-secondary">{member.member_code || member.email || "No member code"} · {member.status}</small></button>)}</div>}
+                                {checkInResultsQuery === currentCheckInQuery && !selectedCheckInMember && checkInMatches.length > 0 && <div className="d-flex flex-column gap-2 mt-2">{checkInMatches.map((member) => <button type="button" className="btn btn-outline-secondary text-start" key={member.id} onClick={() => { const selectedName = member.full_name || member.email || ""; setCheckInMember(member); setCheckInSearch(selectedName); setCheckInSelectionQuery(selectedName); setCheckInResultsQuery(selectedName); setCheckInMatches([]); }}><strong>{member.full_name}</strong><small className="d-block text-secondary">{member.member_code || member.email || "No member code"} · {member.status}</small></button>)}</div>}
                                 {selectedCheckInMember && <p className="text-success">Selected: {selectedCheckInMember.full_name || selectedCheckInMember.email}</p>}
                                 {/* field-error: check-in eligibility status */}
                                 {selectedCheckInMember && !selectedCheckInMember.checkin_eligible && <p className="text-danger mb-0">{selectedCheckInMember.checkin_reason}</p>}
@@ -421,6 +426,11 @@ export default function ClerkLayout({ children }) {
                     )}
                 </ClerkModal>
             )}
+            <ClerkPayments
+                walkInOnly
+                modalOpen={showWalkInModal}
+                onClose={() => setShowWalkInModal(false)}
+            />
         </div>
     );
 }

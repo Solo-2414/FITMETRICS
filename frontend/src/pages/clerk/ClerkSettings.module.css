@@ -373,3 +373,16 @@ input:checked + .toggleSlider:before {
 .terminalPreferencesCard .cardBody > .d-flex.mb-4 {
     margin-bottom: 14px !important;
 }
+
+/* added for scrollable terminal preferences matching security card height */
+.terminalPreferencesCard {
+    min-height: 0;
+}
+
+.terminalPreferencesBody {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-color: var(--card-stroke-color) transparent;
+}
