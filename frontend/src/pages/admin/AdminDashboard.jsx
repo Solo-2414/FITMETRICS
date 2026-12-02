@@ -84,11 +84,9 @@ export default function AdminDashboard() {
     const [revenuePeriod, setRevenuePeriod] = useState("today");
     const [notificationSummary, setNotificationSummary] = useState(null);
     const [notificationError, setNotificationError] = useState("");
-<<<<<<< HEAD
     const [churnRiskRows, setChurnRiskRows] = useState([]);
     const [churnRiskError, setChurnRiskError] = useState("");
     const [churnRiskLoading, setChurnRiskLoading] = useState(true);
-=======
     const [selectedNotification, setSelectedNotification] = useState(null);
     useEffect(() => {
         if (!selectedNotification) return undefined;
@@ -98,7 +96,6 @@ export default function AdminDashboard() {
         window.addEventListener("keydown", closeOnEscape);
         return () => window.removeEventListener("keydown", closeOnEscape);
     }, [selectedNotification]);
->>>>>>> origin/main-deployment
     const loadNotifications = useCallback(async () => {
         try {
             setNotificationSummary(await api("/admin/notifications/summary"));

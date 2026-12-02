@@ -211,15 +211,11 @@ export async function api(
     try {
         res = await requestWithStepUp(path, () => sendWithSessionRefresh(send));
     } catch (error) {
-<<<<<<< HEAD
         if (
             error?.code === "STEPUP_CANCELLED"
             || error?.code === "ADMIN_SESSION_REQUIRED"
             || error?.name === "AbortError"
         ) throw error;
-        if (!path.startsWith(STEPUP_ENDPOINT_PREFIX)) {
-=======
-        if (error?.code === "STEPUP_CANCELLED" || error?.name === "AbortError") throw error;
         if (!path.startsWith(STEPUP_ENDPOINT_PREFIX) && !suppressSystemError) {
             window.dispatchEvent(new CustomEvent("fitmetrics:system-error", {
                 detail: { message: "Can't reach the server. Check your connection and try again." },
