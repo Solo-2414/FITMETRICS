@@ -159,7 +159,7 @@ export default function ClerkDashboard() {
                         <h3 className={styles.kpiValue}>₱{stats ? Number(stats.totalCollected).toLocaleString(undefined, { minimumFractionDigits: 2 }) : "-"}</h3>
                         <div className="mb-2">
                             <span className={styles.kpiSub}>
-                                Cash Drawer + GCash/Maya summary
+                                Cash Drawer + QRPh summary
                             </span>
                         </div>
                         <div className="d-flex justify-content-between mt-auto">
@@ -203,38 +203,6 @@ export default function ClerkDashboard() {
                 </div>
                 </div>
             }
-            <div
-                className={styles.quickActionsBar}
-                data-aos="fade-up"
-                data-aos-delay="100"
-            >
-                <div className="d-flex align-items-center gap-2">
-                    <i className="fa-solid fa-bolt text-primary"></i>
-                    <span
-                        className="text-white fw-bold"
-                        style={{ fontSize: "0.85rem", whiteSpace: "nowrap" }}
-                    >
-                        Quick Desk Actions:
-                    </span>
-                </div>
-                <div className={styles.actionsScroll}>
-                    <button className={styles.btnQuickAction} onClick={() => navigate("/clerk/payments?mode=walkin")}>
-                        <i className="fa-solid fa-person-walking"></i> Session Pass (walk-in)
-                    </button>
-                    <button className={styles.btnQuickAction} onClick={() => navigate("/clerk/attendance?focus=checkin")}>
-                        <i className="fa-solid fa-id-card-clip"></i> Check-in
-                    </button>
-                    <button className={styles.btnQuickAction} onClick={() => navigate("/clerk/member-registration")}>
-                        <i className="fa-solid fa-user-plus"></i> New Member
-                        Registration
-                    </button>
-                    <button className={styles.btnQuickAction} onClick={() => navigate("/clerk/payments?mode=member")}>
-                        <i className="fa-solid fa-money-bill-wave"></i> Record
-                        Member Payment
-                    </button>
-                </div>
-            </div>
-
             <>
             {loading ? <div className="row g-4 mt-1"><div className="col-12 col-xl-8"><SkeletonTable rows={4} cols={4} headers={["Member", "Check-in time", "Membership plan", "Method"]} cellTypes={["text", "text", "badge", "text"]} /></div><div className="col-12 col-xl-4"><SkeletonList rows={3} /></div></div> : <div className="row g-4 mt-1 fm-fade-in">
                 <div className="col-12">

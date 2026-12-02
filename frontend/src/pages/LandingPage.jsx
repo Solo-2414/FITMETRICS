@@ -1,78 +1,59 @@
+import { useCallback, useEffect, useState } from "react";
 import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
+import InlineError from "../components/ui/InlineError";
+import { api } from "../lib/api";
 
-const MEMBERSHIP_PLANS = [
-    {
-        tag: "DAILY PASS",
-        duration: "Single Day",
-        name: "Walk-in / Session",
-        rate: "₱90",
-        cycle: "/ session",
-        studentRate: "₱70",
-        features: [
-            "Full day gym floor access",
-            "Free locker use (bring lock)",
-            "All strength & cardio machines",
-        ],
-        btnText: "Drop In Today",
-        highlight: false,
-        delay: "100",
-    },
-    {
-        tag: "SHORT STAY",
-        duration: "7 Days",
-        name: "Weekly Pass",
-        rate: "₱270",
-        cycle: "/ 7 days",
-        desc: "Ideal for travelers, short-term visitors, or targeted 1-week training camps.",
-        features: [
-            "Unlimited entries for 7 days",
-            "Open Mon-Sat access",
-            "Full equipment privileges",
-        ],
-        btnText: "Get Weekly Pass",
-        highlight: false,
-        delay: "200",
-    },
-    {
-        tag: "FORTNIGHTLY",
-        duration: "14 Days",
-        name: "Two Weeks Pass",
-        rate: "₱540",
-        cycle: "/ 14 days",
-        desc: "Consistent mid-term momentum for vacation breaks or exam seasons.",
-        features: [
-            "14 consecutive days access",
-            "Free warm-up equipment",
-            "No activation or signup fee",
-        ],
-        btnText: "Get 14-Day Pass",
-        highlight: false,
-        delay: "300",
-    },
-    {
-        badge: "BEST VALUE",
-        tag: "MOST POPULAR",
-        duration: "30 Days",
-        name: "Monthly Regular",
-        rate: "₱990",
-        cycle: "/ 30 days",
-        studentRate: "₱750",
-        features: [
-            "Unrestricted 30-day floor access",
-            "No lock-in contracts or auto-renewals",
-            "Eligible for Coach Add-on plans",
-        ],
-        btnText: "Start Monthly Pass",
-        highlight: true,
-        delay: "400",
-    },
-];
+const formatMoney = (value) => `₱${Number(value).toLocaleString("en-PH")}`;
+const formatOperatingTime = (value) => {
+    if (!value) return null;
+    const time = new Date(`1970-01-01T${value}+08:00`);
+    return Number.isNaN(time.getTime())
+        ? null
+        : new Intl.DateTimeFormat("en-PH", {
+              timeZone: "Asia/Manila",
+              hour: "numeric",
+              minute: "2-digit",
+          }).format(time);
+};
 
 export default function LandingPage() {
+    const [siteContent, setSiteContent] = useState(null);
+    const [siteContentError, setSiteContentError] = useState("");
+    const [siteContentLoading, setSiteContentLoading] = useState(true);
+    const loadSiteContent = useCallback(async () => {
+        setSiteContentLoading(true);
+        try {
+            setSiteContent(await api("/public/site-content"));
+            setSiteContentError("");
+        } catch (error) {
+            setSiteContentError(error.message);
+        } finally {
+            setSiteContentLoading(false);
+        }
+    }, []);
+    useEffect(() => {
+        const timer = window.setTimeout(loadSiteContent, 0);
+        return () => window.clearTimeout(timer);
+    }, [loadSiteContent]);
+    const settings = siteContent?.settings || {};
+    const gymName = settings.gym_name || "FITMETRICS";
+    const plans = siteContent?.plans || [];
+    const coaches = siteContent?.coaches || [];
+    const promos = siteContent?.promos || [];
+    const sessionPlan = plans.find((plan) => plan.code === "session");
+    const paymentLabels = (settings.payment_modes || [])
+        .map((method) => method === "cash" ? "Cash" : method === "qrph" ? "QRPh" : null)
+        .filter(Boolean);
+    const operatingTime = (open, close) => {
+        const opening = formatOperatingTime(open);
+        const closing = formatOperatingTime(close);
+        return opening && closing ? `${opening} - ${closing}` : "Hours not configured";
+    };
+
     return (
         <>
-            <Navbar />
+            <Navbar gymName={gymName} />
 
             <main>
                 <section id="home" className="home text-center py-5">
@@ -86,8 +67,7 @@ export default function LandingPage() {
                                 className="fa-regular fa-clock me-1"
                                 aria-hidden="true"
                             ></i>
-                            Open Mon-Sat 7:00 AM - 9:00 PM &nbsp;Sun 3:00 PM -
-                            9:00 PM
+                            {siteContentLoading ? "Loading operating hours..." : `Mon-Sat ${operatingTime(settings.monday_saturday_open, settings.monday_saturday_close)} · Sun ${operatingTime(settings.sunday_open, settings.sunday_close)}`}
                         </div>
                         <div
                             className="card-pill"
@@ -114,7 +94,7 @@ export default function LandingPage() {
                     </div>
 
                     <h1 data-aos="zoom-in" data-aos-duration="800">
-                        Welcome to <span>Analyn's Fitness Gym</span>
+                        Welcome to <span>{gymName}</span>
                     </h1>
                     <p
                         className="mx-auto"
@@ -158,7 +138,7 @@ export default function LandingPage() {
                     >
                         <img
                             src="/gym-bg.jpg"
-                            alt="Analyn's Fitness Gym interior and equipment floor"
+                            alt={`${gymName} interior and equipment floor`}
                             className="img-fluid"
                         />
                         <div className="info flex-column flex-sm-row gap-3">
@@ -171,10 +151,10 @@ export default function LandingPage() {
                             </div>
                             <div className="services">
                                 <div className="pass">
-                                    <h4>Session Pass from</h4>
+                                    <h4>{sessionPlan?.name || "Session Pass"}</h4>
                                     <p>
-                                        <span className="price">₱90</span>
-                                        <span className="unit">/ student</span>
+                                    <span className="price">{sessionPlan ? formatMoney(sessionPlan.student_price ?? sessionPlan.price) : "—"}</span>
+                                    <span className="unit">{sessionPlan?.student_price != null ? "student rate" : "current rate"}</span>
                                     </p>
                                 </div>
                                 <div
@@ -183,10 +163,7 @@ export default function LandingPage() {
                                 ></div>
                                 <div className="hydration-refill">
                                     <h4>Hydration Refill</h4>
-                                    <p>
-                                        <span className="price">₱10</span>
-                                        <span className="unit">unlimited</span>
-                                    </p>
+                                    <p><span className="price">Ask at the front desk</span></p>
                                 </div>
                             </div>
                         </div>
@@ -204,7 +181,7 @@ export default function LandingPage() {
                             </span>
                             <h2>Simple workouts. Real results.</h2>
                             <p>
-                                We built Analyn's Fitness Gym for everyday
+                                We built {gymName} for everyday
                                 people who want honest results without gym
                                 intimidation. A welcoming, high-energy
                                 environment.
@@ -270,11 +247,8 @@ export default function LandingPage() {
                                     </div>
                                     <h3>Supportive Community Coaches</h3>
                                     <p>
-                                        Guided by certified coaches Analyn and
-                                        Mark. From zero-experience first-timers
-                                        to seasoned lifters, you'll always have
-                                        someone to spot, guide, and cheer you
-                                        on.
+                                        Coach availability and specialties are
+                                        listed in the coaching section below.
                                     </p>
                                 </div>
                             </div>
@@ -304,33 +278,29 @@ export default function LandingPage() {
                         </div>
 
                         <div className="row g-4 mb-4">
-                            {MEMBERSHIP_PLANS.map((plan, idx) => (
+                            {siteContentError && <InlineError error={siteContentError} onRetry={loadSiteContent} />}
+                            {siteContentLoading && <p className="text-secondary text-center">Loading current membership rates...</p>}
+                            {!siteContentLoading && !siteContentError && !plans.length && <p className="text-secondary text-center">Membership rates have not been configured yet.</p>}
+                            {plans.map((plan, idx) => (
                                 <div
-                                    key={idx}
+                                    key={plan.id}
                                     className="col-12 col-md-6 col-lg-3"
-                                    data-aos={
-                                        plan.highlight ? "zoom-in" : "flip-left"
-                                    }
-                                    data-aos-delay={plan.delay}
+                                    data-aos="flip-left"
+                                    data-aos-delay={String((idx + 1) * 100)}
                                 >
                                     <div
-                                        className={`card h-100 ${plan.highlight ? "highlight" : ""}`}
+                                        className="card h-100"
                                     >
-                                        {plan.badge && (
-                                            <div className="badge">
-                                                {plan.badge}
-                                            </div>
-                                        )}
                                         <div className="membership-tag">
-                                            <p>{plan.tag}</p>
-                                            <span>{plan.duration}</span>
+                                            <p>{plan.category === "walk_in" ? "DAILY PASS" : "MEMBERSHIP PLAN"}</p>
+                                            <span>{plan.duration_days} Days</span>
                                         </div>
                                         <h3>{plan.name}</h3>
                                         <p className="rate">
-                                            <span>{plan.rate}</span>{" "}
-                                            {plan.cycle}
+                                            <span>{formatMoney(plan.price)}</span>{" "}
+                                            / {plan.duration_days} days
                                         </p>
-                                        {plan.studentRate && (
+                                        {plan.student_price != null && (
                                             <div className="student-rate">
                                                 <i
                                                     className="fa-solid fa-graduation-cap"
@@ -339,18 +309,14 @@ export default function LandingPage() {
                                                 <p>
                                                     Student Rate:{" "}
                                                     <span>
-                                                        {plan.studentRate}
+                                                        {formatMoney(plan.student_price)}
                                                     </span>
                                                 </p>
                                             </div>
                                         )}
-                                        {plan.desc && (
-                                            <p className="card-desc">
-                                                {plan.desc}
-                                            </p>
-                                        )}
+                                        {plan.description && <p className="card-desc">{plan.description}</p>}
                                         <ul>
-                                            {plan.features.map(
+                                            {(plan.perks || []).map(
                                                 (feature, fIdx) => (
                                                     <li key={fIdx}>
                                                         <i
@@ -361,14 +327,28 @@ export default function LandingPage() {
                                                     </li>
                                                 ),
                                             )}
+                                            {!plan.perks?.length && <li>Plan details available at the front desk.</li>}
                                         </ul>
-                                        <button type="button">
-                                            {plan.btnText}
-                                        </button>
+                                        <button type="button">Ask at the front desk</button>
                                     </div>
                                 </div>
                             ))}
                         </div>
+
+                        {!siteContentLoading && !siteContentError && promos.length > 0 && <div className="mb-4">
+                            <h3 className="h5 mb-3">Current Promotions</h3>
+                            <div className="row g-3">
+                                {promos.map((promo) => (
+                                    <div className="col-12 col-md-6" key={promo.id}>
+                                        <div className="card h-100 p-3">
+                                            <strong>{promo.name}</strong>
+                                            <span>{promo.discount_type === "percent" ? `${Number(promo.discount_value)}% off` : `${formatMoney(promo.discount_value)} off`}</span>
+                                            <span className="text-secondary">Use code <strong>{promo.code}</strong>{promo.applies_to_plan_id ? ` on ${plans.find((plan) => plan.id === promo.applies_to_plan_id)?.name || "the selected plan"}` : " on eligible active plans"} at the front desk.</span>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>}
 
                         <div className="notice mt-4" data-aos="fade-up">
                             <i
@@ -376,11 +356,10 @@ export default function LandingPage() {
                                 aria-hidden="true"
                             ></i>
                             <p>
-                                <strong>The FITMETRICS Guarantee:</strong> You
+                                <strong>The {gymName} Guarantee:</strong> You
                                 only pay for what you use. We will never sneak
                                 in maintenance fees, mandatory annual dues, or
-                                surprise auto-charges. Cash and GCash accepted
-                                at the counter.
+                                surprise auto-charges. Accepted payments: {paymentLabels.join(" · ") || "Ask at the front desk"}.
                             </p>
                         </div>
                     </div>
@@ -412,27 +391,28 @@ export default function LandingPage() {
                         </p>
 
                         <div className="row g-4">
+                            {siteContentError && <InlineError error={siteContentError} onRetry={loadSiteContent} />}
+                            {!siteContentLoading && !siteContentError && !coaches.length && <p className="text-secondary">Coach profiles have not been configured yet.</p>}
+                            {coaches.map((coach, index) => (
                             <div
                                 className="col-12 col-md-6"
-                                data-aos="slide-right"
-                                data-aos-delay="100"
+                                data-aos={index % 2 ? "slide-left" : "slide-right"}
+                                data-aos-delay={String((index + 1) * 100)}
+                                key={coach.id}
                             >
                                 <div className="card h-100 p-4">
                                     <div className="coach-info">
                                         <img
                                             src="/placeholder.png"
-                                            alt="Coach Alex"
+                                            alt={coach.display_name}
                                         />
                                         <div className="coach">
-                                            <span>Head Coach & Founder</span>
-                                            <h3>Coach Alex</h3>
+                                            <span>{coach.role_title || "Coach"}</span>
+                                            <h3>{coach.display_name}</h3>
                                         </div>
                                     </div>
                                     <p>
-                                        Specializes in beginner acclimation,
-                                        mobility, safe functional strength
-                                        progression, and form correction to keep
-                                        workouts injury-free and energizing.
+                                        {(coach.specialties || []).join(", ") || "Ask the front desk about coaching services."}
                                     </p>
                                     <div className="rate">
                                         <div className="description">
@@ -444,7 +424,7 @@ export default function LandingPage() {
                                             </p>
                                         </div>
                                         <p>
-                                            <span>+₱600</span> / month
+                                            <span>                                            +{formatMoney(coach.addon_amount || coach.session_price || 0)}</span>
                                         </p>
                                     </div>
                                     <div className="session-time">
@@ -453,59 +433,12 @@ export default function LandingPage() {
                                             aria-hidden="true"
                                         ></i>
                                         <p>
-                                            Available for morning & afternoon
-                                            sessions
+                                            {coach.availability || "Contact the front desk for availability"}
                                         </p>
                                     </div>
                                 </div>
                             </div>
-
-                            <div
-                                className="col-12 col-md-6"
-                                data-aos="slide-left"
-                                data-aos-delay="200"
-                            >
-                                <div className="card h-100 p-4">
-                                    <div className="coach-info">
-                                        <img
-                                            src="/placeholder.png"
-                                            alt="Coach Vincent"
-                                        />
-                                        <div className="coach">
-                                            <span>Strength Coach</span>
-                                            <h3>Coach Vincent</h3>
-                                        </div>
-                                    </div>
-                                    <p>
-                                        Focuses on barbell mechanics (squat,
-                                        bench, deadlift), hypertrophy
-                                        foundations, progressive overload
-                                        tracking, and athletic conditioning.
-                                    </p>
-                                    <div className="rate">
-                                        <div className="description">
-                                            <p>Floor Coaching Add-on</p>
-                                            <p>
-                                                Includes tailored weekly workout
-                                                splits & direct lifting spots.
-                                            </p>
-                                        </div>
-                                        <p>
-                                            <span>+₱500</span> / month
-                                        </p>
-                                    </div>
-                                    <div className="session-time">
-                                        <i
-                                            className="fa-regular fa-circle-check"
-                                            aria-hidden="true"
-                                        ></i>
-                                        <p>
-                                            Available for afternoon & evening
-                                            sessions
-                                        </p>
-                                    </div>
-                                </div>
-                            </div>
+                            ))}
                         </div>
                     </div>
                 </section>
@@ -522,9 +455,7 @@ export default function LandingPage() {
                                 </span>
                                 <h2>Hours & Front Desk</h2>
                                 <p>
-                                    Centrally accessible for people who live
-                                    near San Jose, Batangas. Drop by directly—no
-                                    reservations required.
+                                    {settings.address ? `Visit ${settings.address}. Drop by directly—no reservations required.` : "Visit the gym during the posted operating hours. Drop by directly—no reservations required."}
                                 </p>
 
                                 <div
@@ -539,12 +470,12 @@ export default function LandingPage() {
                                     <h3>Operating Hours</h3>
                                     <div className="schedule">
                                         <p>Monday – Saturday</p>
-                                        <span>7:00 AM - 9:00 PM</span>
+                                        <span>{operatingTime(settings.monday_saturday_open, settings.monday_saturday_close)}</span>
                                     </div>
                                     <hr />
                                     <div className="schedule">
                                         <p>Sunday</p>
-                                        <span>3:00 PM - 9:00 PM</span>
+                                        <span>{operatingTime(settings.sunday_open, settings.sunday_close)}</span>
                                     </div>
                                 </div>
 
@@ -562,11 +493,7 @@ export default function LandingPage() {
                                             <div className="info">
                                                 <span>Address</span>
                                                 <address>
-                                                    4th floor of the Less
-                                                    Consumo building in San
-                                                    Jose, Batangas right next to
-                                                    the 7/11, San Jose,
-                                                    Philippines, 4227
+                                                    {settings.address || "Address not configured"}
                                                 </address>
                                             </div>
                                         </div>
@@ -584,8 +511,8 @@ export default function LandingPage() {
                                             <div className="info">
                                                 <span>Direct Phone</span>
                                                 <p>
-                                                    <a href="tel:+639277943574">
-                                                        +63 927 794 3574
+                                                    <a href={settings.phone ? `tel:${settings.phone.replace(/[^\d+]/g, "")}` : undefined}>
+                                                        {settings.phone || "Phone not configured"}
                                                     </a>
                                                 </p>
                                             </div>
@@ -604,8 +531,8 @@ export default function LandingPage() {
                                             <div className="info">
                                                 <span>Front Desk Email</span>
                                                 <p>
-                                                    <a href="mailto:analynfitnessgym@gmail.com">
-                                                        analynfitnessgym@gmail.com
+                                                    <a href={settings.email ? `mailto:${settings.email}` : undefined}>
+                                                        {settings.email || "Email not configured"}
                                                     </a>
                                                 </p>
                                             </div>
@@ -623,7 +550,7 @@ export default function LandingPage() {
                                             ></i>
                                             <div className="info">
                                                 <span>Accepted Payments</span>
-                                                <p>Cash · GCash · Maya</p>
+                                                <p>{paymentLabels.join(" · ") || "Payment methods not configured"}</p>
                                             </div>
                                         </div>
                                     </div>
@@ -637,7 +564,7 @@ export default function LandingPage() {
                             >
                                 <img
                                     src="/gym-bg.jpg"
-                                    alt="Analyn's Fitness Gym exterior location"
+                                    alt={`${gymName} exterior location`}
                                     className="img-fluid rounded-4 h-100 object-fit-cover w-100"
                                 />
                             </div>
@@ -674,21 +601,21 @@ export default function LandingPage() {
                                 Check Pass Rates (From ₱70)
                             </a>
                             <a
-                                href="tel:+639693665697"
+                                href={settings.phone ? `tel:${settings.phone.replace(/[^\d+]/g, "")}` : "#location"}
                                 className="btn-secondary"
                             >
                                 <i
                                     className="fa-solid fa-phone"
                                     aria-hidden="true"
                                 ></i>
-                                Call Our Desk (+63 969 366 5697)
+                                {settings.phone ? `Call Our Desk (${settings.phone})` : "Visit Our Front Desk"}
                             </a>
                         </div>
                     </div>
                 </section>
             </main>
 
-            <Footer />
+            <Footer gymName={gymName} address={settings.address} phone={settings.phone} email={settings.email} />
         </>
     );
 }

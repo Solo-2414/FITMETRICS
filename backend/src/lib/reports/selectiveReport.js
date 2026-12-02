@@ -12,10 +12,10 @@ const sectionDefinitions = {
     ],
   },
   membership: {
-    label: 'Daily Cash & GCash Collection Log',
+    label: 'Daily Cash & QRPh Collection Log',
     metrics: (summary) => [
       ['Cash Collected', summary?.revenue?.cash, 'money'],
-      ['GCash / Online Collected', summary?.revenue?.online, 'money'],
+      ['QRPh / Online Collected', summary?.revenue?.online, 'money'],
       ['Paid Transactions', Number(summary?.revenue?.cashCount || 0) + Number(summary?.revenue?.onlineCount || 0), 'int'],
     ],
   },

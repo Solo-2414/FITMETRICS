@@ -649,7 +649,7 @@ router.post('/clerk/payments', async (req, res, next) => {
     } = req.body || {};
     if (!plan_code) return res.status(400).json({ error: 'A payment plan is required.' });
     const paymentModes = (await getGymSettings()).payment_modes || ['cash', 'qrph'];
-    if (['gcash', 'maya'].includes(payment_method)) return res.status(410).json({ error: 'GCash and Maya are no longer supported. Use Cash or QR Ph.' });
+    if (['gcash', 'maya'].includes(payment_method)) return res.status(410).json({ error: 'Direct e-wallet transfers are no longer supported. Use Cash or QRPh.' });
     if (!paymentModes.includes(payment_method)) return res.status(400).json({ error: `Payment method "${payment_method}" is disabled.` });
     const plan = await getPlan(plan_code);
     const promo = await getPromo(promo_code, plan.id);

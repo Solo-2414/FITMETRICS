@@ -639,6 +639,78 @@
         flex: 1;
     }
 }
+
+/* added for promo and coach management layout */
+.promoFormActions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.promoRow {
+    align-items: flex-start;
+    padding: 16px;
+    gap: 16px;
+}
+
+.promoRow > div:first-child {
+    gap: 2px;
+}
+
+.promoActions {
+    flex-wrap: wrap;
+}
+
+.coachForm {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    padding: 16px;
+    margin: 12px 0 18px;
+    background: var(--card-bg-dark);
+    border: 1px solid var(--card-stroke-color);
+    border-radius: 10px;
+}
+
+.coachForm textarea,
+.coachForm label,
+.coachForm button {
+    grid-column: 1 / -1;
+}
+
+.coachRow {
+    display: grid;
+    grid-template-columns: minmax(150px, 0.8fr) minmax(220px, 1.2fr) minmax(240px, 1fr);
+    align-items: start;
+    padding: 16px;
+    gap: 16px;
+}
+
+@media (max-width: 991.98px) {
+    .coachRow {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .coachRow > span {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 575.98px) {
+    .coachForm,
+    .coachRow {
+        grid-template-columns: 1fr;
+    }
+
+    .coachRow > span {
+        grid-column: auto;
+    }
+
+    .promoActions {
+        width: 100%;
+    }
+}
 .tierEditButton:hover,
 .tierEditButton:focus-visible {
     background: var(--primary-color);

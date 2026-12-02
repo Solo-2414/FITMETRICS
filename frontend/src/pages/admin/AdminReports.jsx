@@ -510,7 +510,7 @@ export default function AdminReports() {
                         <div className={styles.exportCheckboxes}>
                             {[
                                 ["sales", "Monthly Sales Summary"],
-                                ["membership", "Daily Cash & GCash Collection Log"],
+                                ["membership", "Daily Cash & QRPh Collection Log"],
                                 ["attendance", "Member Attendance Summary"],
                                 ["inactive", "Expired & Inactive Member List"],
                             ].map(([key, label]) => (
@@ -592,7 +592,7 @@ export default function AdminReports() {
                 <div className="col-12 col-sm-6 col-xl-3">
                     <div className={styles.kpiCard}>
                         <div className={styles.kpiHeader}>
-                            <span>GCash / Online Collected</span>
+                            <span>QRPh / Online Collected</span>
                             <div className={styles.iconBoxPrimary}>
                                 <i className="fa-solid fa-mobile-screen"></i>
                             </div>
@@ -644,7 +644,7 @@ export default function AdminReports() {
                         </div>
                     </div>
                 </div>
-            </div> : <SkeletonKpiCards labels={["This Month's Gym Sales", "Cash Collected", "GCash / Online Collected", "Total Check-Ins"]} icons={["fa-money-bill", "fa-cash-register", "fa-mobile-screen", "fa-fingerprint"]} />}
+            </div> : <SkeletonKpiCards labels={["This Month's Gym Sales", "Cash Collected", "QRPh / Online Collected", "Total Check-Ins"]} icons={["fa-money-bill", "fa-cash-register", "fa-mobile-screen", "fa-fingerprint"]} />}
 
             <div
                 className="d-flex flex-column flex-md-row justify-content-between align-items-md-end mb-4"
@@ -711,12 +711,12 @@ export default function AdminReports() {
                                 </div>
                                 <div>
                                     <h4 className={styles.exportTitle}>
-                                        Daily Cash & GCash Collection Log
+                                        Daily Cash & QRPh Collection Log
                                     </h4>
                                     <p className={styles.exportDesc}>
                                         Shift-by-shift physical cash drawer
                                         reconciliations paired with front desk
-                                        GCash reference numbers.
+                                        QRPh transaction references.
                                     </p>
                                 </div>
                             </div>

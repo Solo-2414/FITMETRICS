@@ -10,7 +10,7 @@ const NUM_FMT = {
 /** Same `spec` as buildReportPdf. Returns a Promise<Buffer> (.xlsx) with real dates and numbers. */
 export async function buildReportXlsx(spec) {
   const {
-    gymName = "Analyn's Fitness Gym", title, period = '', generatedBy = 'FITMETRICS',
+    gymName = 'FITMETRICS', title, period = '', generatedBy = 'FITMETRICS',
     generatedAt = new Date(), summary = [], columns, rows = [], totals = null,
   } = spec;
 

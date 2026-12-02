@@ -587,3 +587,26 @@
         padding: 14px;
     }
 }
+
+/* added for the registration promo action */
+.applyPromoButton {
+    flex: 0 0 auto;
+    min-width: 96px;
+    padding: 10px 16px;
+    border: 1px solid var(--primary-color);
+    border-radius: 8px;
+    background: var(--primary-color);
+    color: #051424;
+    font-weight: 700;
+    cursor: pointer;
+    transition: filter 0.2s, opacity 0.2s;
+}
+
+.applyPromoButton:hover:not(:disabled) {
+    filter: brightness(1.08);
+}
+
+.applyPromoButton:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+}

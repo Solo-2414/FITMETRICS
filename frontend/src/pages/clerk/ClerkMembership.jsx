@@ -101,14 +101,22 @@ function MemberPicker({ member, search, results, quickPicks, searching, disabled
     </div>;
 }
 
-function RenewalSummary({ member, plan, coach, quote, quoteLoading, quoteError, quoteReady, canProcess, onRetryQuote, studentDiscount, rule, disabled, method, onMethod, cashTendered, onCashTendered, total, change, shortBy, onSubmit, saving, onCancel, onSimulate, onGenerate, payment, clock, qrphEnabled, conflict, onResume, onCancelConflict }) {
+function RenewalSummary({ member, plan, coach, quote, quoteLoading, quoteError, quoteReady, canProcess, onRetryQuote, studentDiscount, promoCode, promoError, promoLoading, promoDiscount, onPromoCodeChange, onValidatePromo, rule, disabled, method, onMethod, cashTendered, onCashTendered, total, change, shortBy, onSubmit, saving, onCancel, onSimulate, onGenerate, payment, clock, qrphEnabled, conflict, onResume, onCancelConflict }) {
     const quickAmounts = quoteReady ? [500, 1000, 2000].filter((amount) => amount >= total) : [];
     if (payment) return <div className={`${styles.summaryCard} ${styles.paymentWaiting}`}><div className={styles.summaryHeader}><h3>Payment waiting</h3><span className={styles.lockNote}><i className="fa-solid fa-lock"></i> Selectors locked</span></div><QrPaymentPanel payment={payment} countdown={Math.max(0, Math.floor((new Date(payment.qr_expires_at).getTime() - clock) / 1000))} simulationEnabled={payment.simulation_enabled} onCancel={onCancel} onGenerate={onGenerate} onSimulate={onSimulate} /></div>;
     return <aside className={styles.summaryCard}>
         <div className={styles.summaryHeader}><div><h3>Summary & Payment</h3><p>Review the amount before confirming.</p></div><i className="fa-solid fa-receipt"></i></div>
         {quoteError && <InlineError error={quoteError} onRetry={onRetryQuote} />}
         <div className={styles.summaryMember}>{member ? <><MemberAvatar name={member.full_name} /><span><strong className="text-white">{member.full_name}</strong><small>{member.status_label || "No plan"}</small></span></> : <span className={styles.placeholder}><i className="fa-regular fa-user"></i> No member selected</span>}</div>
-        <div className={styles.breakdown}><div><span>Plan</span><strong>{plan?.name || "—"} {quoteLoading && <i className="fa-solid fa-spinner fa-spin"></i>}</strong></div><div><span>Coach add-on</span><strong>{coach && quoteReady ? money(quote?.coachAddonAmount) : "—"}</strong></div><div><span>Student discount</span><strong>{studentDiscount ? `-${money(studentDiscount)}` : "—"}</strong></div><div className={styles.totalLine}><span>Total</span><strong>{quoteReady ? money(total) : "—"}</strong></div></div>
+        <div className={styles.membershipPromo}>
+            <label className={styles.formLabel} htmlFor="membership-promo-code">Promo code</label>
+            <div className={styles.membershipPromoControls}>
+                <input id="membership-promo-code" value={promoCode} onChange={(event) => onPromoCodeChange(event.target.value)} maxLength={40} autoComplete="off" disabled={disabled} placeholder="Enter promo code" />
+                <button type="button" onClick={onValidatePromo} disabled={disabled || promoLoading || !promoCode.trim() || !plan}>{promoLoading ? "Checking..." : "Apply"}</button>
+            </div>
+            {promoError && <small className={styles.fieldError}>{promoError}</small>}
+        </div>
+        <div className={styles.breakdown}><div><span>Plan</span><strong>{plan?.name || "—"} {quoteLoading && <i className="fa-solid fa-spinner fa-spin"></i>}</strong></div><div><span>Coach add-on</span><strong>{coach && quoteReady ? money(quote?.coachAddonAmount) : "—"}</strong></div><div><span>Student discount</span><strong>{studentDiscount ? `-${money(studentDiscount)}` : "—"}</strong></div>{promoDiscount > 0 && <div><span>Promo discount</span><strong>-{money(promoDiscount)}</strong></div>}<div className={styles.totalLine}><span>Total</span><strong>{quoteReady ? money(total) : "—"}</strong></div></div>
         <div className={styles.ruleBox}><i className="fa-solid fa-circle-info"></i><span>{rule}</span><button type="button" title="Renewals start today when there is no active plan, or after the current plan ends."><i className="fa-regular fa-circle-question"></i><span className="visually-hidden">How renewals work</span></button></div>
         <div className={styles.paymentMethods}><label className={method === "cash" ? styles.methodSelected : ""}><input type="radio" name="payment-method" checked={method === "cash"} onChange={() => onMethod("cash")} disabled={disabled} /><i className="fa-solid fa-money-bill-wave"></i> Cash</label><label className={`${method === "qrph" ? styles.methodSelected : ""} ${!qrphEnabled ? styles.methodUnavailable : ""}`} title={!qrphEnabled ? "QR Ph is turned off in Settings" : undefined}><input type="radio" name="payment-method" checked={method === "qrph"} onChange={() => onMethod("qrph")} disabled={disabled || !qrphEnabled} /><i className="fa-solid fa-qrcode"></i> QR Ph</label></div>
         {!qrphEnabled && <small className={styles.paymentMethodError}>QR Ph is turned off in Settings.</small>}
@@ -157,6 +165,10 @@ export default function ClerkMembership() {
     const [isStudent, setIsStudent] = useState(false);
     const [planCode, setPlanCode] = useState("");
     const [coachId, setCoachId] = useState("");
+    const [promoCode, setPromoCode] = useState("");
+    const [promoResult, setPromoResult] = useState(null);
+    const [promoLoading, setPromoLoading] = useState(false);
+    const [promoError, setPromoError] = useState("");
     const [method, setMethod] = useState("cash");
     const [cashTendered, setCashTendered] = useState("");
     const [quote, setQuote] = useState(null);
@@ -178,6 +190,42 @@ export default function ClerkMembership() {
     const [tableFilters, setTableFilters] = useState({ search: "", status: "", plan: "", sort: "status", order: "asc", page: 1, limit: 10 });
     const [highlightedId, setHighlightedId] = useState("");
     const showToast = useCallback((next) => globalToast[next.type](next.error ? getFriendlyError(next.error) : next.message), [globalToast]);
+    const normalizedPromoCode = promoCode.trim().toUpperCase();
+    const promoMatches = Boolean(normalizedPromoCode)
+        && promoResult?.code === normalizedPromoCode
+        && promoResult?.plan_code === planCode
+        && promoResult?.is_student === isStudent
+        && promoResult?.coach_id === (coachId || null);
+    const promoRequestCode = promoMatches ? normalizedPromoCode : null;
+    const quoteRequestKey = `${planCode}|${isStudent}|${coachId}|${promoRequestCode || ""}`;
+    const clearPromoValidation = () => {
+        setPromoResult(null);
+        setPromoError("");
+    };
+    const validatePromo = async () => {
+        if (!normalizedPromoCode || !planCode || promoLoading) return;
+        setPromoLoading(true);
+        setPromoError("");
+        try {
+            const result = await api("/clerk/promos/validate", {
+                method: "POST",
+                body: { code: normalizedPromoCode, plan_code: planCode, is_student: isStudent, coach_id: coachId || null },
+            });
+            setPromoResult({
+                ...result,
+                code: normalizedPromoCode,
+                plan_code: planCode,
+                is_student: isStudent,
+                coach_id: coachId || null,
+            });
+            showToast({ type: "success", message: `Promo applied: ${money(result.discount)} off.` });
+        } catch (err) {
+            setPromoResult(null);
+            setPromoError(getFriendlyError(err));
+        } finally {
+            setPromoLoading(false);
+        }
+    };
     const loadCoaches = useCallback(async () => {
         setCoachesLoading(true);
         setCoachesError("");
@@ -268,16 +316,16 @@ export default function ClerkMembership() {
     useEffect(() => {
         if (!planCode) { setQuote(null); setQuoteLoading(false); setQuoteError(null); return undefined; }
         let current = true;
-        const requestKey = `${planCode}|${isStudent}|${coachId}`;
+        const requestKey = quoteRequestKey;
         setQuote(null);
         setQuoteLoading(true);
         setQuoteError(null);
-        const timer = setTimeout(() => api("/clerk/payments/quote", { method: "POST", body: { plan_code: planCode, is_student: isStudent, coach_id: coachId || null } })
+        const timer = setTimeout(() => api("/clerk/payments/quote", { method: "POST", body: { plan_code: planCode, is_student: isStudent, coach_id: coachId || null, promo_code: promoRequestCode } })
             .then((result) => { if (current) setQuote({ ...result, requestKey }); })
             .catch((err) => { if (current) { setQuote(null); setQuoteError(err); } })
             .finally(() => { if (current) setQuoteLoading(false); }), 300);
         return () => { current = false; clearTimeout(timer); };
-    }, [planCode, coachId, isStudent, quoteRetry]);
+    }, [planCode, coachId, isStudent, promoRequestCode, quoteRequestKey, quoteRetry]);
     useEffect(() => {
         if (!payment?.payment_id) return undefined;
         const clockTimer = setInterval(() => setClock(Date.now()), 1000);
@@ -286,7 +334,7 @@ export default function ClerkMembership() {
                 const renewedId = member?.id;
                 setPayment(null); showToast({ type: "success", message: `Renewal paid. Receipt ${result.receipt_number || ""}`.trim() });
                 window.dispatchEvent(new Event("fitmetrics:membership-changed"));
-                setPlanCode(""); setCoachId(""); setCashTendered(""); setQuote(null); setMember(null); setMemberSearch("");
+                setPlanCode(""); setCoachId(""); setPromoCode(""); clearPromoValidation(); setCashTendered(""); setQuote(null); setMember(null); setMemberSearch("");
                 setHighlightedId(renewedId || ""); window.setTimeout(() => setHighlightedId(""), 3000);
             } else if (result.error_message) {
                 setPayment((current) => ({ ...current, status: result.status }));
@@ -300,23 +348,27 @@ export default function ClerkMembership() {
     const selectedPlan = filteredPlans.find((plan) => plan.code === planCode);
     const selectedCoach = coaches.find((coach) => coach.id === coachId);
     const qrphEnabled = paymentModes?.includes("qrph") === true;
-    const quoteKey = `${planCode}|${isStudent}|${coachId}`;
-    const currentQuote = quote?.requestKey === quoteKey ? quote : null;
+    const currentQuote = quote?.requestKey === quoteRequestKey ? quote : null;
     const quoteReady = Boolean(selectedPlan && currentQuote && !quoteLoading && !quoteError);
-    const canProcess = quoteReady;
+    const canProcess = quoteReady && (!normalizedPromoCode || promoMatches);
     const total = Number(currentQuote?.total || 0);
     const studentDiscount = selectedPlan && isStudent && selectedPlan.student_price != null
         ? Math.max(0, Number(selectedPlan.price) - Number(selectedPlan.student_price))
         : 0;
+    const promoDiscount = Number(currentQuote?.discount || 0);
     const change = currentQuote ? Math.max(0, Number(cashTendered || 0) - total) : 0;
     const shortBy = currentQuote ? Math.max(0, total - Number(cashTendered || 0)) : 0;
     const currentStatus = member?.membership?.derived_status || member?.membership?.status_label || "No plan";
     const rule = member?.membership?.end_date && ["Active", "Expiring"].includes(currentStatus) ? `Starts after the current plan ends on ${formatDate(member.membership.end_date)}` : "Starts today";
     const chooseMember = (value) => { setPendingConflict(null); setMember(value); setIsStudent(Boolean(value.is_student)); setMemberSearch(value.full_name); setMemberResults([]); setMissing((current) => ({ ...current, member: false })); };
-    const choosePlan = (code) => { setPendingConflict(null); setPlanCode(code); setMissing((current) => ({ ...current, plan: false })); window.setTimeout(() => planRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 0); };
+    const choosePlan = (code) => { setPendingConflict(null); setPlanCode(code); clearPromoValidation(); setMissing((current) => ({ ...current, plan: false })); window.setTimeout(() => planRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 0); };
     const chooseFromTable = (row) => { if (payment) return; chooseMember(row); renewalRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); window.setTimeout(() => planRef.current?.focus(), 350); };
-    const resetWorkspace = () => { setPlanCode(""); setCoachId(""); setCashTendered(""); setQuote(null); setMember(null); setIsStudent(false); setMemberSearch(""); setMissing({}); };
+    const resetWorkspace = () => { setPlanCode(""); setCoachId(""); setPromoCode(""); clearPromoValidation(); setCashTendered(""); setQuote(null); setMember(null); setIsStudent(false); setMemberSearch(""); setMissing({}); };
     const validation = () => {
+        if (normalizedPromoCode && !promoMatches) {
+            setPromoError("Apply a valid promo code for the selected plan, or clear the promo code.");
+            return false;
+        }
         const next = { member: !member, plan: !planCode, cash: method === "cash" && (!cashTendered || shortBy > 0) };
         setMissing(next);
         if (Object.values(next).some(Boolean)) { setModal(true); return false; }
@@ -331,7 +383,7 @@ export default function ClerkMembership() {
         if (!validation()) return;
         setSaving(true);
         try {
-            const result = await api("/clerk/memberships", { method: "POST", body: { member_id: member.id, plan_code: planCode, coach_id: coachId || null, is_student: isStudent, payment_method: method, cash_tendered: method === "cash" ? Number(cashTendered) : null } });
+            const result = await api("/clerk/memberships", { method: "POST", body: { member_id: member.id, plan_code: planCode, coach_id: coachId || null, is_student: isStudent, promo_code: promoMatches ? normalizedPromoCode : null, payment_method: method, cash_tendered: method === "cash" ? Number(cashTendered) : null } });
             if (method === "qrph") {
                 try {
                     setPayment({ ...normalizeQrPayment(result), qrClassName: styles.qrImage });
@@ -393,7 +445,7 @@ export default function ClerkMembership() {
                     <MemberPicker member={member} search={memberSearch} results={memberResults} quickPicks={quickPicks} searching={searching} disabled={Boolean(payment)} missing={missing.member} onSearch={(value) => { setMemberSearch(value); setMember(null); setIsStudent(false); setMemberResults([]); }} onSelect={chooseMember} onChange={() => { setMember(null); setIsStudent(false); setMemberSearch(""); }} />
                 </StepCard>
                 <StepCard number="2" title="Plan" hint="Choose the membership duration and rate." complete={Boolean(planCode)} className={missing.plan ? styles.stepError : ""}>
-                    <label className={styles.studentDiscountToggle}><input type="checkbox" checked={isStudent} onChange={(event) => setIsStudent(event.target.checked)} disabled={Boolean(payment) || !member} /><span><strong>Student discount</strong><small>Apply the student rate to this renewal.</small></span></label>
+                    <label className={styles.studentDiscountToggle}><input type="checkbox" checked={isStudent} onChange={(event) => { setIsStudent(event.target.checked); clearPromoValidation(); }} disabled={Boolean(payment) || !member} /><span><strong>Student discount</strong><small>Apply the student rate to this renewal.</small></span></label>
                     <div className={styles.planGrid} ref={planRef} tabIndex={-1}>{filteredPlans.map((plan) => <PlanCard key={plan.id} plan={plan} student={isStudent} selected={plan.code === planCode} onSelect={choosePlan} disabled={Boolean(payment)} />)}</div>
                     {missing.plan && <small className={styles.fieldError}>Select a plan.</small>}
                 </StepCard>
@@ -401,10 +453,10 @@ export default function ClerkMembership() {
                     {coachesLoading && <p className={styles.mutedHint}>Loading coaches...</p>}
                     {coachesError && <InlineError error={coachesError} onRetry={loadCoaches} />}
                     {!coachesLoading && !coachesError && !coaches.length && <p className={styles.mutedHint}>No active coaches yet.</p>}
-                    <div className={styles.coachGrid}><CoachCard selected={!coachId} onSelect={() => setCoachId("")} disabled={Boolean(payment)} />{coaches.map((coach) => <CoachCard key={coach.id} coach={coach} selected={coach.id === coachId} onSelect={setCoachId} disabled={Boolean(payment)} />)}</div>
+                    <div className={styles.coachGrid}><CoachCard selected={!coachId} onSelect={() => { setCoachId(""); clearPromoValidation(); }} disabled={Boolean(payment)} />{coaches.map((coach) => <CoachCard key={coach.id} coach={coach} selected={coach.id === coachId} onSelect={(id) => { setCoachId(id); clearPromoValidation(); }} disabled={Boolean(payment)} />)}</div>
                 </StepCard>
             </div>
-            <RenewalSummary member={member} plan={selectedPlan} coach={selectedCoach} quote={currentQuote} quoteLoading={quoteLoading} quoteError={quoteError} quoteReady={quoteReady} canProcess={canProcess} onRetryQuote={() => setQuoteRetry((value) => value + 1)} studentDiscount={studentDiscount} rule={rule} disabled={Boolean(payment)} method={method} onMethod={setMethod} cashTendered={cashTendered} onCashTendered={setCashTendered} total={total} change={change} shortBy={shortBy} onSubmit={submit} saving={saving} onCancel={cancelPayment} onGenerate={() => setPayment(null)} onSimulate={() => api(`/clerk/payments/${payment?.payment_id}/simulate-paid`, { method: "POST" }).catch((err) => showToast({ type: "error", error: err }))} payment={payment} clock={clock} qrphEnabled={qrphEnabled} conflict={pendingConflict} onResume={resumePendingPayment} onCancelConflict={cancelPendingConflict} />
+            <RenewalSummary member={member} plan={selectedPlan} coach={selectedCoach} quote={currentQuote} quoteLoading={quoteLoading} quoteError={quoteError} quoteReady={quoteReady} canProcess={canProcess} onRetryQuote={() => setQuoteRetry((value) => value + 1)} studentDiscount={studentDiscount} promoCode={promoCode} promoError={promoError} promoLoading={promoLoading} promoDiscount={promoDiscount} onPromoCodeChange={(value) => { setPromoCode(value.toUpperCase()); clearPromoValidation(); }} onValidatePromo={validatePromo} rule={rule} disabled={Boolean(payment)} method={method} onMethod={setMethod} cashTendered={cashTendered} onCashTendered={setCashTendered} total={total} change={change} shortBy={shortBy} onSubmit={submit} saving={saving} onCancel={cancelPayment} onGenerate={() => setPayment(null)} onSimulate={() => api(`/clerk/payments/${payment?.payment_id}/simulate-paid`, { method: "POST" }).catch((err) => showToast({ type: "error", error: err }))} payment={payment} clock={clock} qrphEnabled={qrphEnabled} conflict={pendingConflict} onResume={resumePendingPayment} onCancelConflict={cancelPendingConflict} />
         </div>
         <section className={styles.tableSection}>
             <div className={styles.tableToolbar}><div className={styles.tableSearch}><i className={`fa-solid ${tableFilters.search ? "fa-spinner fa-spin" : "fa-magnifying-glass"}`}></i><input value={tableFilters.search} onChange={(event) => updateFilters({ ...tableFilters, search: event.target.value, page: 1 })} placeholder="Search members" aria-label="Search members" />{tableFilters.search && <button type="button" onClick={() => updateFilters({ ...tableFilters, search: "", page: 1 })} aria-label="Clear search">×</button>}</div><select className={styles.tableSelect} value={tableFilters.plan} onChange={(event) => updateFilters({ ...tableFilters, plan: event.target.value, page: 1 })}><option value="">All plans</option>{filteredPlans.map((plan) => <option value={plan.id} key={plan.id}>{plan.name}</option>)}</select><select className={styles.tableSelect} value={`${tableFilters.sort}:${tableFilters.order}`} onChange={(event) => { const [sort, order] = event.target.value.split(":"); updateFilters({ ...tableFilters, sort, order, page: 1 }); }}><option value="status:asc">Needs attention first</option><option value="name:asc">Name A-Z</option><option value="expiry:asc">Expiry soonest</option><option value="joined:desc">Newest joined</option></select></div>

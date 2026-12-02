@@ -7,9 +7,7 @@ import { Skeleton } from "../ui/Skeleton";
 import { useClerkData } from "../../context/ClerkDataContext";
 import { toastError, useToast } from "../ui/toast/useToast";
 import ClerkModal from "./ClerkModal";
-import QRScanner from "../attendance/QRScanner";
 import { notifyAttendanceChanged } from "../../lib/attendanceEvents";
-import { readQrPayload } from "../../lib/qrCode";
 import ClerkPayments from "../../pages/clerk/ClerkPayments";
 import styles from "./ClerkLayout.module.css";
 
@@ -21,6 +19,7 @@ export default function ClerkLayout({ children }) {
     const { preferences, notificationSummary, notificationError, dashboard, reloadDashboard, reloadNotifications } = useClerkData();
     const unreadCount = notificationSummary?.unread || 0;
     const [notificationOpen, setNotificationOpen] = useState(false);
+    const [gymName, setGymName] = useState("FITMETRICS");
     const notificationRef = useRef(null);
     const [avatarFailed, setAvatarFailed] = useState(false);
     useEffect(() => {
@@ -31,6 +30,11 @@ export default function ClerkLayout({ children }) {
         return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", escape); };
     }, []);
     const initials = (profile?.full_name || "Clerk").split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase();
+    useEffect(() => {
+        api("/clerk/settings")
+            .then((settings) => setGymName(settings.gym_name || "FITMETRICS"))
+            .catch((err) => toast.error(toastError(err)));
+    }, [toast]);
 
     const handleLogout = async (e) => {
         e.preventDefault();
@@ -44,7 +48,6 @@ export default function ClerkLayout({ children }) {
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
     const [showFastCheckInModal, setShowFastCheckInModal] = useState(false);
     const [showWalkInModal, setShowWalkInModal] = useState(false);
-    const [checkInMode, setCheckInMode] = useState("manual");
     const [checkInSearch, setCheckInSearch] = useState("");
     const [checkInMember, setCheckInMember] = useState(null);
     const [checkInSelectionQuery, setCheckInSelectionQuery] = useState("");
@@ -52,9 +55,6 @@ export default function ClerkLayout({ children }) {
     const [checkInResultsQuery, setCheckInResultsQuery] = useState("");
     const [checkInLoading, setCheckInLoading] = useState(false);
     const [checkInSaving, setCheckInSaving] = useState(false);
-    const scannerBufferRef = useRef("");
-    const scannerLastKeyRef = useRef(0);
-    const scannerTimerRef = useRef(null);
     const lookupRequestRef = useRef(0);
 
     const closeSidebar = () => setIsSidebarOpen(false);
@@ -84,7 +84,7 @@ export default function ClerkLayout({ children }) {
     };
     useEffect(() => {
         const query = checkInSearch.trim();
-        if (!showFastCheckInModal || checkInMode !== "manual" || query.length < 2) {
+        if (!showFastCheckInModal || query.length < 2) {
             setCheckInMatches([]);
             setCheckInResultsQuery("");
             setCheckInLoading(false);
@@ -111,84 +111,7 @@ export default function ClerkLayout({ children }) {
             window.clearTimeout(timer);
             if (lookupRequestRef.current === requestId) lookupRequestRef.current += 1;
         };
-    }, [checkInMode, checkInSearch, showFastCheckInModal, toast]);
-    const handleQrScan = async (rawValue) => {
-        const payload = readQrPayload(rawValue);
-        if (!payload.value) throw new Error("Scan or enter a valid member or gym QR code.");
-
-        const deskToken = payload.type === "desk"
-            ? payload.value
-            : payload.type === "raw" && payload.value.length >= 40
-                ? payload.value
-                : null;
-        if (deskToken) {
-            const station = await api(`/public/checkin/station?t=${encodeURIComponent(deskToken)}`);
-            if (station.valid) {
-                return `${station.gym_name} check-in QR is active. Select a member under Manual Check-In.`;
-            }
-            if (payload.type === "desk") {
-                throw new Error("This gym QR code is invalid, expired, or revoked.");
-            }
-        }
-
-        const matches = await api(`/clerk/members/lookup?q=${encodeURIComponent(payload.value)}`);
-        const normalized = payload.value.toLowerCase();
-        const member = matches.find((row) =>
-            row.id.toLowerCase() === normalized ||
-            row.member_code?.toLowerCase() === normalized ||
-            row.email?.toLowerCase() === normalized,
-        );
-        if (!member) throw new Error("No member matches this QR code.");
-        if (!member.checkin_eligible) throw new Error(member.checkin_reason || "This member cannot check in.");
-
-        setCheckInSaving(true);
-        try {
-            await api("/clerk/attendance", {
-                method: "POST",
-                body: { member_id: member.id, method: "qr" },
-            });
-            toast.success(`${member.full_name || "Member"} checked in.`);
-            notifyAttendanceChanged();
-            setShowFastCheckInModal(false);
-            return `${member.full_name || "Member"} checked in.`;
-        } finally {
-            setCheckInSaving(false);
-        }
-    };
-    useEffect(() => {
-        const onKeyDown = async (event) => {
-            const target = event.target;
-            if (["INPUT", "TEXTAREA", "SELECT"].includes(target?.tagName) || target?.isContentEditable
-                || event.ctrlKey || event.metaKey || event.altKey
-                || (showFastCheckInModal && checkInMode !== "manual")) return;
-            if (!showFastCheckInModal && document.activeElement !== document.body) return;
-            const now = performance.now();
-            if (event.key === "Enter") {
-                const code = scannerBufferRef.current.trim();
-                scannerBufferRef.current = "";
-                if (code.length < 3 || now - scannerLastKeyRef.current > 100) return;
-                try {
-                    const rows = await api(`/clerk/members/lookup?q=${encodeURIComponent(code)}`);
-                    const member = rows.find((row) => row.member_code === code);
-                    if (!member) throw new Error("No member matches this scan.");
-                    if (!member.checkin_eligible) throw new Error(member.checkin_reason || "This member cannot check in.");
-                    await api("/clerk/attendance", { method: "POST", body: { member_id: member.id, method: "manual" } });
-                    toast.success(`${member.full_name || "Member"} checked in.`);
-                    notifyAttendanceChanged();
-                } catch (error) { toast.error(toastError(error)); }
-                return;
-            }
-            if (event.key.length === 1) {
-                if (now - scannerLastKeyRef.current > 35) scannerBufferRef.current = "";
-                scannerBufferRef.current = `${scannerBufferRef.current}${event.key}`.slice(-64);
-                scannerLastKeyRef.current = now;
-                window.clearTimeout(scannerTimerRef.current);
-                scannerTimerRef.current = window.setTimeout(() => { scannerBufferRef.current = ""; }, 100);
-            }
-        };
-        window.addEventListener("keydown", onKeyDown);
-        return () => { window.removeEventListener("keydown", onKeyDown); window.clearTimeout(scannerTimerRef.current); };
-    }, [checkInMode, showFastCheckInModal, toast]);
+    }, [checkInSearch, showFastCheckInModal, toast]);
 
     return (
         <div className={styles.layoutWrapper}>
@@ -204,7 +127,7 @@ export default function ClerkLayout({ children }) {
                         <i className="fa-solid fa-dumbbell fs-4 text-primary"></i>
                         <div>
                             <h2>FITMETRICS</h2>
-                            <p>Analyn's Fitness Gym</p>
+                            <p>{gymName}</p>
                         </div>
                     </div>
                     <button className={styles.closeBtn} onClick={closeSidebar}>
@@ -213,11 +136,8 @@ export default function ClerkLayout({ children }) {
                 </div>
 
                 <div className={styles.quickScanWrapper}>
-                    <button className={styles.btnQuickScan} onClick={() => { setCheckInMode("manual"); setShowFastCheckInModal(true); }}>
-                        <i className="fa-solid fa-qrcode"></i> Quick Scan
-                    </button>
-                    <button className={styles.btnWalkInCheckin} onClick={() => { closeSidebar(); setShowWalkInModal(true); }}>
-                        <i className="fa-solid fa-person-walking"></i> Walk-In Check-In
+                    <button className={styles.btnQuickScan} onClick={() => { setShowFastCheckInModal(true); closeSidebar(); }}>
+                        <i className="fa-solid fa-user-check"></i> Check-In
                     </button>
                 </div>
 
@@ -353,77 +273,53 @@ export default function ClerkLayout({ children }) {
             </div>
 
             {showFastCheckInModal && (
-                <ClerkModal title="Fast Check-In" icon="fa-user-check" labelledBy="fast-check-in-title" onClose={() => setShowFastCheckInModal(false)} footer={
-                    <div className={styles.modalFooter}>
-                        <button type="button" className={styles.btnCancel} onClick={() => setShowFastCheckInModal(false)}>Cancel</button>
-                        {checkInMode === "manual" && <button type="submit" form="fast-check-in-form" className={styles.btnPrimaryModal} disabled={!selectedCheckInMember || !selectedCheckInMember.checkin_eligible || checkInSaving} title={selectedCheckInMember && !selectedCheckInMember.checkin_eligible ? selectedCheckInMember.checkin_reason : undefined}>
-                            {checkInSaving ? "Checking in..." : "Log Check-In"}
-                        </button>}
-                    </div>
-                }>
-                    <div className={styles.scanModeTabs}>
-                        <button type="button" className={checkInMode === "manual" ? styles.scanModeActive : styles.scanModeButton} onClick={() => setCheckInMode("manual")}>Manual Check-In</button>
-                        <button type="button" className={checkInMode === "qr" ? styles.scanModeActive : styles.scanModeButton} onClick={() => setCheckInMode("qr")}>QR Code Scan</button>
-                    </div>
-                    {checkInMode === "qr" ? (
-                        <div className={styles.modalBody}>
-                            <QRScanner onScan={handleQrScan} />
+                <ClerkModal
+                    title="Member Check-In"
+                    icon="fa-user-check"
+                    labelledBy="fast-check-in-title"
+                    onClose={() => setShowFastCheckInModal(false)}
+                    footer={
+                        <div className={styles.modalFooter}>
+                            <button type="button" className={styles.btnCancel} onClick={() => setShowFastCheckInModal(false)}>Cancel</button>
+                            <button type="submit" form="fast-check-in-form" className={styles.btnPrimaryModal} disabled={!selectedCheckInMember || !selectedCheckInMember.checkin_eligible || checkInSaving} title={selectedCheckInMember && !selectedCheckInMember.checkin_eligible ? selectedCheckInMember.checkin_reason : undefined}>
+                                {checkInSaving ? "Checking in..." : "Log Check-In"}
+                            </button>
                         </div>
-                    ) : (
-                        <form
-                            id="fast-check-in-form"
-                            onSubmit={handleCheckInSubmit}
-                            className={styles.modalBody}
-                        >
-                            <div className="mb-4">
-                                <label className={styles.formLabel}>
-                                    Search Member ID, name or email
-                                </label>
-                                <div className={styles.inputGroup}>
-                                    <input
-                                        type="text"
-                                        className={styles.formInput}
-                                        placeholder="e.g. FM-1042, name or email"
-                                        autoFocus={preferences.fastCheckinAutoFocus}
-                                        required
-                                        value={checkInSearch}
-                                        onChange={(event) => {
-                                            setCheckInSearch(event.target.value);
-                                            setCheckInMember(null);
-                                            setCheckInSelectionQuery("");
-                                            setCheckInMatches([]);
-                                            setCheckInResultsQuery("");
-                                        }}
-                                    />
-                                    <i className="fa-solid fa-magnifying-glass"></i>
-                                </div>
-                                {checkInLoading && <p className="text-secondary mt-2 mb-0">Searching...</p>}
-                                {!checkInLoading && checkInResultsQuery === currentCheckInQuery && currentCheckInQuery.length >= 2 && !checkInMatches.length && <p className="text-secondary mt-2 mb-0">No members found</p>}
-                                {checkInResultsQuery === currentCheckInQuery && !selectedCheckInMember && checkInMatches.length > 0 && <div className="d-flex flex-column gap-2 mt-2">{checkInMatches.map((member) => <button type="button" className="btn btn-outline-secondary text-start" key={member.id} onClick={() => { const selectedName = member.full_name || member.email || ""; setCheckInMember(member); setCheckInSearch(selectedName); setCheckInSelectionQuery(selectedName); setCheckInResultsQuery(selectedName); setCheckInMatches([]); }}><strong>{member.full_name}</strong><small className="d-block text-secondary">{member.member_code || member.email || "No member code"} · {member.status}</small></button>)}</div>}
-                                {selectedCheckInMember && <p className="text-success">Selected: {selectedCheckInMember.full_name || selectedCheckInMember.email}</p>}
-                                {/* field-error: check-in eligibility status */}
-                                {selectedCheckInMember && !selectedCheckInMember.checkin_eligible && <p className="text-danger mb-0">{selectedCheckInMember.checkin_reason}</p>}
+                    }
+                >
+                    <div className="d-flex justify-content-between align-items-center gap-3 mb-3">
+                        <strong className="text-white">Member Check-In</strong>
+                        <button type="button" className={styles.btnCancel} onClick={() => { setShowFastCheckInModal(false); setShowWalkInModal(true); }}>Walk-In Check-In</button>
+                    </div>
+                    <form id="fast-check-in-form" onSubmit={handleCheckInSubmit} className={styles.modalBody}>
+                        <div className="mb-4">
+                            <label className={styles.formLabel}>Search Member ID, name or email</label>
+                            <div className={styles.inputGroup}>
+                                <input
+                                    type="text"
+                                    className={styles.formInput}
+                                    placeholder="e.g. FM-1042, name or email"
+                                    autoFocus={preferences.fastCheckinAutoFocus}
+                                    required
+                                    value={checkInSearch}
+                                    onChange={(event) => {
+                                        setCheckInSearch(event.target.value);
+                                        setCheckInMember(null);
+                                        setCheckInSelectionQuery("");
+                                        setCheckInMatches([]);
+                                        setCheckInResultsQuery("");
+                                    }}
+                                />
+                                <i className="fa-solid fa-magnifying-glass"></i>
                             </div>
-
-                            <div
-                                className="d-flex align-items-center justify-content-center border border-secondary rounded p-4 mb-4"
-                                style={{
-                                    backgroundColor: "rgba(30, 41, 59, 0.4)",
-                                }}
-                            >
-                                <div className="text-center text-secondary">
-                                    <i className="fa-solid fa-qrcode mb-2 fs-3"></i>
-                                    <p
-                                        className="mb-0"
-                                        style={{ fontSize: "0.85rem" }}
-                                    >
-                                        Or wait for scanner input...
-                                    </p>
-                                </div>
-                            </div>
-
-                        </form>
-                    )}
+                            {checkInLoading && <p className="text-secondary mt-2 mb-0">Searching...</p>}
+                            {!checkInLoading && checkInResultsQuery === currentCheckInQuery && currentCheckInQuery.length >= 2 && !checkInMatches.length && <p className="text-secondary mt-2 mb-0">No members found</p>}
+                            {checkInResultsQuery === currentCheckInQuery && !selectedCheckInMember && checkInMatches.length > 0 && <div className="d-flex flex-column gap-2 mt-2">{checkInMatches.map((member) => <button type="button" className="btn btn-outline-secondary text-start" key={member.id} onClick={() => { const selectedName = member.full_name || member.email || ""; setCheckInMember(member); setCheckInSearch(selectedName); setCheckInSelectionQuery(selectedName); setCheckInResultsQuery(selectedName); setCheckInMatches([]); }}><strong>{member.full_name}</strong><small className="d-block text-secondary">{member.member_code || member.email || "No member code"} · {member.status}</small></button>)}</div>}
+                            {selectedCheckInMember && <p className="text-success">Selected: {selectedCheckInMember.full_name || selectedCheckInMember.email}</p>}
+                            {/* field-error: check-in eligibility status */}
+                            {selectedCheckInMember && !selectedCheckInMember.checkin_eligible && <p className="text-danger mb-0">{selectedCheckInMember.checkin_reason}</p>}
+                        </div>
+                    </form>
                 </ClerkModal>
             )}
             <ClerkPayments

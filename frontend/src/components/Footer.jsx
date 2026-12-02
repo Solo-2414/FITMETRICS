@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router-dom";
 
-export default function Footer() {
+export default function Footer({ gymName = "FITMETRICS", address, phone, email }) {
     const navigate = useNavigate();
 
     return (
@@ -11,15 +11,12 @@ export default function Footer() {
                         <div className="title d-flex align-items-center gap-3 mb-2">
                             <img src="/logo.png" alt="Fitmetrics Logo" />
                             <h3 className="m-0">FITMETRICS</h3>
-                            <p className="m-0">· Analyn's Fitness Gym</p>
+                            <p className="m-0">· {gymName}</p>
                         </div>
                         <p className="brand-desc">
-                            San Jose, Batangas · Phone:{" "}
-                            <a href="tel:+639277943574">+63 927 794 3574</a> ·
-                            Email:{" "}
-                            <a href="mailto:analynfitnessgym@gmail.com">
-                                analynfitnessgym@gmail.com
-                            </a>
+                            {address || "Address not configured"}
+                            {phone && <> · Phone: <a href={`tel:${phone.replace(/[^\d+]/g, "")}`}>{phone}</a></>}
+                            {email && <> · Email: <a href={`mailto:${email}`}>{email}</a></>}
                         </p>
                     </div>
 
@@ -41,8 +38,7 @@ export default function Footer() {
                 <hr />
 
                 <div className="copyright text-center text-md-start">
-                    &copy; {new Date().getFullYear()} Analyn's Fitness Gym
-                    (FITMETRICS). All rights reserved.
+                    &copy; {new Date().getFullYear()} {gymName}. All rights reserved.
                 </div>
             </div>
         </footer>

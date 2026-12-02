@@ -3,14 +3,16 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
 import { Skeleton } from "../ui/Skeleton";
-import MemberQRScannerModal from "./MemberQRScannerModal";
 import { subscribeAttendanceChanged } from "../../lib/attendanceEvents";
+import { useToast, toastError } from "../ui/toast/useToast";
 import styles from "./MemberLayout.module.css";
 
 export default function MemberLayout({ children }) {
     const location = useLocation();
     const navigate = useNavigate();
     const { signOut, profile: authProfile } = useAuth();
+    const toast = useToast();
+    const [gymName, setGymName] = useState("FITMETRICS");
 
     const [liveProfile, setLiveProfile] = useState(() => {
         const cachedAvatar = sessionStorage.getItem("cached_avatar_url");
@@ -22,12 +24,18 @@ export default function MemberLayout({ children }) {
 
     const [activeInGym, setActiveInGym] = useState(null);
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-    const [showQRScanner, setShowQRScanner] = useState(false);
     const [date] = useState(() =>
         new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(
             new Date(),
         ),
     );
+    useEffect(() => {
+        let active = true;
+        api("/public/status")
+            .then((status) => { if (active) setGymName(status.gymName || "FITMETRICS"); })
+            .catch((err) => { if (active) toast.error(toastError(err)); });
+        return () => { active = false; };
+    }, [toast]);
 
     // Listen for immediate saves/deletes from MemberProfile.
     useEffect(() => {
@@ -99,27 +107,14 @@ export default function MemberLayout({ children }) {
             >
                 <div className={styles.sidebarBrand}>
                     <div className="d-flex align-items-center gap-2">
-                        <img src="/logo.png" alt="FITMETRICS Logo" />
+                        <img src="/logo.png" alt={`${gymName} logo`} />
                         <div>
                             <h2>FITMETRICS</h2>
-                            <p>Analyn's Fitness Gym</p>
+                            <p>{gymName}</p>
                         </div>
                     </div>
                     <button className={styles.closeBtn} onClick={closeSidebar}>
                         <i className="fa-solid fa-xmark"></i>
-                    </button>
-                </div>
-
-                <div className={styles.qrScanWrapper}>
-                    <button
-                        type="button"
-                        className={styles.qrScanButton}
-                        onClick={() => {
-                            setIsSidebarOpen(false);
-                            setShowQRScanner(true);
-                        }}
-                    >
-                        <i className="fa-solid fa-qrcode"></i> QR Scanner
                     </button>
                 </div>
 
@@ -258,9 +253,6 @@ export default function MemberLayout({ children }) {
 
                 <main className={styles.pageContent}>{children}</main>
             </div>
-            {showQRScanner && (
-                <MemberQRScannerModal onClose={() => setShowQRScanner(false)} />
-            )}
         </div>
     );
 }

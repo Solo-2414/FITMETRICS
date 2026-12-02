@@ -18,6 +18,9 @@ const ranges = [
 const formatTime = (value) => value
     ? new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" }).format(new Date(value))
     : "-";
+const formatDateTime = (value) => value
+    ? new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", dateStyle: "short", timeStyle: "short" }).format(new Date(value))
+    : "-";
 
 const initials = (name) => name.split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase();
 
@@ -160,11 +163,11 @@ export default function AdminAttendanceAnalysis() {
                                 <select className={styles.filterSelect} value={plan} onChange={(event) => { setLoading(true); setError(""); setPlan(event.target.value); setPage(1); }}><option value="all">All Plans</option>{(analysis?.byPlan || []).map((item) => <option value={String(item.planId || "").toLowerCase()} key={item.planId}>{item.plan}</option>)}</select>
                             </div>
                         </div>
-                        {loading && !analysis ? <SkeletonTable rows={4} cols={5} headers={["Member name", "Membership plan", "Time in", "Recorded by", "Status"]} cellTypes={["text", "badge", "text", "text", "badge"]} /> : <div className={`table-responsive ${loading ? "fm-refreshing" : "fm-fade-in"}`}>
+                        {loading && !analysis ? <SkeletonTable rows={4} cols={6} headers={["Member name", "Membership plan", "Time in", "Time out", "Recorded by", "Status"]} cellTypes={["text", "badge", "text", "text", "text", "badge"]} /> : <div className={`table-responsive ${loading ? "fm-refreshing" : "fm-fade-in"}`}>
                             <table className={`table ${styles.customTable}`}>
-                                <thead><tr><th>MEMBER NAME</th><th>MEMBERSHIP PLAN</th><th>TIME IN</th><th>RECORDED BY</th><th className="text-end">STATUS</th></tr></thead>
+                                <thead><tr><th>MEMBER NAME</th><th>MEMBERSHIP PLAN</th><th>TIME IN</th><th>TIME OUT</th><th>RECORDED BY</th><th className="text-end">STATUS</th></tr></thead>
                                 <tbody>
-                                    {records.map((row) => <tr key={row.id}><td><div className="d-flex align-items-center gap-3"><div className={styles.avatar}>{initials(row.member_name)}</div><div><strong className="d-block text-white mb-1">{row.member_name}</strong><span className={styles.memberId}>{row.member_id ? `Member ${row.member_id.slice(0, 8)}` : "Walk-in guest"}</span></div></div></td><td><span className={styles.planBadgeOutline}>{row.plan_name}</span></td><td className="text-white fw-bold">{formatTime(row.check_in_at)}</td><td><span className="d-flex align-items-center gap-2"><span className={styles.dotGreen}></span>{row.recorded_by_name}</span></td><td className="text-end text-secondary">{capitalizeFirstLetter(row.status)}</td></tr>)}
+                                    {records.map((row) => <tr key={row.id}><td><div className="d-flex align-items-center gap-3"><div className={styles.avatar}>{initials(row.member_name)}</div><div><strong className="d-block text-white mb-1">{row.member_name}</strong><span className={styles.memberId}>{row.member_id ? `Member ${row.member_id.slice(0, 8)}` : "Walk-in guest"}</span></div></div></td><td><span className={styles.planBadgeOutline}>{row.plan_name}</span></td><td className="text-white fw-bold">{formatTime(row.check_in_at)}</td><td className="text-white fw-bold">{formatDateTime(row.check_out_at)}</td><td><span className="d-flex align-items-center gap-2"><span className={styles.dotGreen}></span>{row.recorded_by_name}</span></td><td className="text-end text-secondary">{capitalizeFirstLetter(row.status)}</td></tr>)}
                                 </tbody>
                             </table>
                         </div>}

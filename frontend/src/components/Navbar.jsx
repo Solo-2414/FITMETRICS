@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 
-export default function Navbar() {
+export default function Navbar({ gymName = "FITMETRICS" }) {
     const navigate = useNavigate();
     const [activeSection, setActiveSection] = useState("home");
 
@@ -58,12 +58,12 @@ export default function Navbar() {
                 >
                     <img
                         src="/logo.png"
-                        alt="Fitmetrics Analyn's Fitness Gym Logo"
+                        alt={`${gymName} logo`}
                     />
                     <div className="info">
                         <h4 className="m-0">FITMETRICS</h4>
                         <p className="m-0 text-secondary">
-                            Analyn's Fitness Gym
+                            {gymName}
                         </p>
                     </div>
                 </a>

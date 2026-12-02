@@ -2,6 +2,28 @@
 @media(max-width:991px){.desktopTable{display:none}.mobileCards{display:grid;gap:10px;padding:10px}.mobileCards article{border:1px solid rgba(148,163,184,.14);border-radius:10px;padding:12px}.mobileCards .cardTop .memberCell{margin-bottom:10px}.mobileCards .cardTop .memberCell~div{margin:8px 0}.mobileCards .cardTop{display:grid;grid-template-columns:1fr 1fr;gap:4px}.mobileCards .cardTop .memberCell{grid-column:1/-1}.mobileCards .cardTop .actions{grid-column:1/-1}.mobileCards .cardTop>div:nth-of-type(3){display:none}}
 @media(max-width:600px){.pageHeader{display:block}.btnPrimaryOutline{margin-top:14px}.toolbarRow{align-items:stretch;flex-wrap:wrap}.searchBox{flex-basis:100%}.sortControl{flex:1}.filterButton{flex:1}.footer{align-items:flex-start;flex-direction:column}.footerControls{flex-wrap:wrap}.toast{right:12px;left:12px;top:76px}.dateFields{grid-template-columns:1fr}.mobileCards .cardTop{grid-template-columns:1fr}.mobileCards .cardTop .memberCell{grid-column:auto}}
 
+/* added for the register-new-member action */
+.registerNewButton {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    min-height: 42px;
+    padding: 10px 18px;
+    border-color: var(--primary-color);
+    background: var(--primary-color);
+    color: #051424;
+    box-shadow: 0 6px 16px rgba(56, 189, 248, .16);
+    transition: filter .2s, box-shadow .2s;
+}
+
+.registerNewButton:hover {
+    border-color: var(--primary-color);
+    color: #051424;
+    filter: brightness(1.06);
+    box-shadow: 0 8px 20px rgba(56, 189, 248, .22);
+}
+
 /* added for member information field spacing */
 .planCoachCell {
     display: flex;

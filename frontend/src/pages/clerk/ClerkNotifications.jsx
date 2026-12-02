@@ -4,7 +4,7 @@ import { api } from "../../lib/api";
 import { Skeleton, SkeletonRegion } from "../../components/ui/Skeleton";
 import styles from "./ClerkNotifications.module.css";
 import InlineError from "../../components/ui/InlineError";
-import { useNavigate } from "react-router-dom";
+import ClerkModal from "../../components/clerk/ClerkModal";
 import { toastError, useToast } from "../../components/ui/toast/useToast";
 
 const tabs = [
@@ -34,8 +34,8 @@ export default function ClerkNotifications() {
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(true);
     const [loadingMore, setLoadingMore] = useState(false);
+    const [selectedNotification, setSelectedNotification] = useState(null);
     const abortRef = useRef(null);
-    const navigate = useNavigate();
     const toast = useToast();
     const load = useCallback(async (nextPage = 1, append = false) => {
         abortRef.current?.abort();
@@ -62,7 +62,9 @@ export default function ClerkNotifications() {
     const markRead = async (id) => {
         try {
             await api(`/clerk/notifications/${id}`, { method: "PATCH" });
-            setState((current) => ({ ...current, rows: current.rows.map((row) => row.id === id ? { ...row, read_at: new Date().toISOString() } : row) }));
+            const readAt = new Date().toISOString();
+            setState((current) => ({ ...current, rows: current.rows.map((row) => row.id === id ? { ...row, read_at: readAt } : row) }));
+            setSelectedNotification((current) => current?.id === id ? { ...current, read_at: readAt } : current);
             window.dispatchEvent(new Event("fitmetrics:notifications-changed"));
             return true;
         } catch (err) {
@@ -81,8 +83,8 @@ export default function ClerkNotifications() {
         }
     };
     const openNotification = async (item) => {
-        if (!item.read_at && !await markRead(item.id)) return;
-        navigate(item.link || "/clerk/notification");
+        setSelectedNotification(item);
+        if (!item.read_at) await markRead(item.id);
     };
     const viewAllNotifications = () => {
         setPage(1);
@@ -113,5 +115,26 @@ export default function ClerkNotifications() {
                 <button type="button" disabled={page >= notificationPageCount || loadingMore} onClick={() => { const next = page + 1; setPage(next); load(next, false); }}>Next</button>
             </div>
         </div>}
+        {selectedNotification && <ClerkModal
+            title="Notification details"
+            icon={iconFor(selectedNotification.type)}
+            labelledBy="clerk-notification-detail-title"
+            onClose={() => setSelectedNotification(null)}
+            footer={<div className="d-flex justify-content-end gap-2">
+                {!selectedNotification.read_at && <button type="button" className={styles.notificationModalButtonPrimary} onClick={() => markRead(selectedNotification.id)}>Mark as read</button>}
+                <button type="button" className={styles.notificationModalButton} onClick={() => setSelectedNotification(null)}>Close</button>
+            </div>}
+        >
+            <h3 className={styles.notificationDetailTitle}>{selectedNotification.title}</h3>
+            <p className={styles.notificationDetailMessage}>{selectedNotification.message}</p>
+            <dl className={styles.notificationMetadata}>
+                <div><dt>Received</dt><dd>{new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", dateStyle: "medium", timeStyle: "short" }).format(new Date(selectedNotification.created_at))}</dd></div>
+                <div><dt>Category</dt><dd>{selectedNotification.type.replaceAll("_", " ")}</dd></div>
+                <div><dt>Status</dt><dd>{selectedNotification.read_at ? "Read" : "Unread"}</dd></div>
+                {selectedNotification.read_at && <div><dt>Read at</dt><dd>{new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", dateStyle: "medium", timeStyle: "short" }).format(new Date(selectedNotification.read_at))}</dd></div>}
+                {selectedNotification.related_member_id && <div><dt>Related member</dt><dd>{selectedNotification.related_member_id}</dd></div>}
+                {selectedNotification.announcement_id && <div><dt>Announcement</dt><dd>{selectedNotification.announcement_id}</dd></div>}
+            </dl>
+        </ClerkModal>}
     </>
 }

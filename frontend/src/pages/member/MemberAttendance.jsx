@@ -7,16 +7,19 @@ import {
     formatManilaDate,
 } from "../../lib/formatters";
 import { useToast } from "../../components/ui/toast/useToast";
+import { useConfirm } from "../../components/ui/toast/useConfirm";
 import styles from "./MemberAttendance.module.css";
 import { SkeletonMemberAttendance } from "../../components/ui/Skeleton";
 import InlineError from "../../components/ui/InlineError";
-import { subscribeAttendanceChanged } from "../../lib/attendanceEvents";
+import { notifyAttendanceChanged, subscribeAttendanceChanged } from "../../lib/attendanceEvents";
 
 export default function MemberAttendance() {
     const toast = useToast();
+    const confirm = useConfirm();
     const [attendance, setAttendance] = useState([]);
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(true);
+    const [timingOutId, setTimingOutId] = useState("");
     
     // Default to the current actual month and year
     const [currentDate, setCurrentDate] = useState(new Date());
@@ -74,7 +77,22 @@ export default function MemberAttendance() {
     ).size;
 
     const formatTime = (value) =>
-        value ? new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—";
+        value ? new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" }).format(new Date(value)) : "—";
+    const activeAttendanceId = attendance.find((item) => item.status === "open" && !item.check_out_at)?.id;
+    const timeOut = async (row) => {
+        if (!await confirm({ title: "Time out now?", message: "This will close your active attendance record." })) return;
+        setTimingOutId(row.id);
+        try {
+            const result = await api("/attendance/me/timeout", { method: "POST" });
+            setAttendance((current) => current.map((item) => item.id === result.id ? { ...item, ...result } : item));
+            notifyAttendanceChanged();
+            toast.success(`Timed out at ${formatTime(result.check_out_at)}.`);
+        } catch (err) {
+            toast.error(getFriendlyError(err));
+        } finally {
+            setTimingOutId("");
+        }
+    };
 
     const duration = (row) =>
         row.check_out_at
@@ -454,6 +472,7 @@ export default function MemberAttendance() {
                                             <span className={styles.dotCompleted}></span>
                                             {row.check_out_at ? "Completed" : "Active"}
                                         </span>
+                                        {row.id === activeAttendanceId && <button type="button" className={`${styles.btnOutline} py-1 px-2 ms-2`} disabled={timingOutId === row.id} onClick={() => timeOut(row)}>{timingOutId === row.id ? "Timing out..." : "Time out"}</button>}
                                     </td>
                                 </tr>
                             ))}

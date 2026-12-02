@@ -429,7 +429,7 @@ export default function ClerkMemberRegistration() {
                                         placeholder="Enter promo code (optional)"
                                         autoComplete="off"
                                     />
-                                    <button type="button" className="btn btn-outline-primary" onClick={validatePromo} disabled={promoLoading || !promoCode.trim() || !selectedPlan}>
+                                    <button type="button" className={styles.applyPromoButton} onClick={validatePromo} disabled={promoLoading || !promoCode.trim() || !selectedPlan}>
                                         {promoLoading ? "Checking..." : "Apply"}
                                     </button>
                                 </div>

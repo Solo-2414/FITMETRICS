@@ -171,10 +171,74 @@ const auditCoachChange = async (actorId, action, coach, details) => {
   });
   if (error) throw error;
 };
+const PROMO_FIELDS = ['code', 'name', 'discount_type', 'discount_value', 'valid_from', 'valid_until', 'usage_limit', 'active', 'applies_to_plan_id'];
+const parsePromoUpdates = (body, current = {}, { partial = false } = {}) => {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new SettingsValidationError('Enter valid promo details.');
+  if (Object.keys(body).some((key) => !PROMO_FIELDS.includes(key))) throw new SettingsValidationError('Promo contains unsupported fields.');
+  const updates = Object.fromEntries(PROMO_FIELDS.filter((key) => Object.hasOwn(body, key)).map((key) => [key, body[key]]));
+  if (!partial && ['code', 'name', 'discount_type', 'discount_value'].some((key) => !Object.hasOwn(updates, key))) {
+    throw new SettingsValidationError('Promo code, name, discount type, and discount value are required.');
+  }
+  if (!Object.keys(updates).length) throw new SettingsValidationError('Choose at least one promo field to update.');
+  if (Object.hasOwn(updates, 'code')) {
+    if (typeof updates.code !== 'string' || !/^[A-Z0-9_-]{2,40}$/i.test(updates.code.trim())) throw new SettingsValidationError('Promo codes must use 2-40 letters, numbers, dashes, or underscores.');
+    updates.code = updates.code.trim().toUpperCase();
+  }
+  if (Object.hasOwn(updates, 'name')) {
+    if (typeof updates.name !== 'string' || !updates.name.trim() || updates.name.trim().length > 120) throw new SettingsValidationError('Promo name must be 1-120 characters.');
+    updates.name = updates.name.trim();
+  }
+  if (Object.hasOwn(updates, 'discount_type') && !['percent', 'fixed'].includes(updates.discount_type)) {
+    throw new SettingsValidationError('Promo discount type must be percent or fixed.');
+  }
+  if (Object.hasOwn(updates, 'discount_value')) {
+    const raw = updates.discount_value;
+    if (!['string', 'number'].includes(typeof raw) || !/^\d{1,10}(?:\.\d{1,2})?$/.test(String(raw).trim())) {
+      throw new SettingsValidationError('Promo discount must be a non-negative amount with at most two decimal places.');
+    }
+    updates.discount_value = Number(raw);
+  }
+  const discountType = updates.discount_type ?? current.discount_type;
+  const discountValue = updates.discount_value ?? current.discount_value;
+  if (discountType === 'percent' && Number(discountValue) > 100) throw new SettingsValidationError('Percentage discounts cannot exceed 100%.');
+  for (const key of ['valid_from', 'valid_until']) {
+    if (!Object.hasOwn(updates, key)) continue;
+    if (updates[key] === '' || updates[key] === null) updates[key] = null;
+    else if (typeof updates[key] !== 'string' || Number.isNaN(Date.parse(updates[key]))) throw new SettingsValidationError('Promo validity dates must be valid timestamps.');
+  }
+  const validFrom = Object.hasOwn(updates, 'valid_from') ? updates.valid_from : current.valid_from;
+  const validUntil = Object.hasOwn(updates, 'valid_until') ? updates.valid_until : current.valid_until;
+  if (validFrom && validUntil && Date.parse(validUntil) <= Date.parse(validFrom)) {
+    throw new SettingsValidationError('Promo end time must be later than its start time.');
+  }
+  if (Object.hasOwn(updates, 'usage_limit')) {
+    const value = updates.usage_limit;
+    if (value === '' || value === null) updates.usage_limit = null;
+    else if (!Number.isInteger(Number(value)) || Number(value) < 1) throw new SettingsValidationError('Promo usage limit must be a positive whole number or empty.');
+    else updates.usage_limit = Number(value);
+  }
+  if (Object.hasOwn(updates, 'active') && typeof updates.active !== 'boolean') throw new SettingsValidationError('Promo active status must be true or false.');
+  if (Object.hasOwn(updates, 'applies_to_plan_id')
+    && updates.applies_to_plan_id !== null
+    && (typeof updates.applies_to_plan_id !== 'string' || !UUID_PATTERN.test(updates.applies_to_plan_id))) {
+    throw new SettingsValidationError('Select a valid membership plan for this promo.');
+  }
+  return updates;
+};
+const auditPromoChange = async (actorId, action, promoId, details) => {
+  const { error } = await supabaseAdmin.from('audit_log').insert({
+    actor_id: actorId,
+    action,
+    entity_type: 'promo',
+    entity_id: promoId,
+    details,
+  });
+  if (error) throw error;
+};
 const reportShifts = new Set(['all', 'morning', 'evening']);
 const reportTypeNames = {
   sales: 'Monthly Sales Summary',
-  collections: 'Daily Cash & GCash Collection Log',
+  collections: 'Daily Cash & QRPh Collection Log',
   attendance: 'Member Attendance Summary',
   members: 'Expired & Inactive Members List',
 };
@@ -277,7 +341,7 @@ const reportRows = async ({ type, start, end, plan, shift }) => {
   }).filter((row) => (plan === 'all' || (plan !== 'walk-ins' && row.plan_id === plan) || (plan === 'walk-ins' && !row.plan_id))
     && (row.expiry_date && new Date(`${row.expiry_date}T00:00:00+08:00`) < todayDate || row.days_inactive === '' || Number(row.days_inactive) >= 30));
 };
-const methodNames = { cash: 'Cash', gcash: 'GCash', maya: 'Maya', bank_transfer: 'Bank transfer', other: 'Other' };
+const methodNames = { cash: 'Cash', gcash: 'QRPh', maya: 'QRPh', qrph: 'QRPh', bank_transfer: 'Bank transfer', other: 'Other' };
 const attendanceMethodNames = { manual: 'Front desk', qr: 'QR', self: 'Member self' };
 const buildReportSpec = ({ type, rows, start, end, gymName, generatedBy }) => {
   const base = { gymName, title: reportTypeNames[type], period: formatPeriod(start, end), generatedBy, generatedAt: new Date() };
@@ -716,32 +780,39 @@ router.post('/admin/churn/:memberId/reminder', async (req, res, next) => {
 
     router.post('/admin/promos', async (req, res, next) => {
       try {
-        const { code, name, discount_type, discount_value, valid_from, valid_until, usage_limit, active = true } = req.body || {};
-        if (!/^[A-Z0-9_-]{2,40}$/i.test(String(code || '')) || !String(name || '').trim()) return res.status(400).json({ error: 'Promo code and name are required.' });
-        if (!['percent', 'fixed'].includes(discount_type) || !Number.isFinite(Number(discount_value)) || Number(discount_value) < 0 || (discount_type === 'percent' && Number(discount_value) > 100)) return res.status(400).json({ error: 'Promo discount is invalid.' });
-        const { data, error } = await supabaseAdmin.from('promos').insert({ code: String(code).trim().toUpperCase(), name: String(name).trim(), discount_type, discount_value: Number(discount_value), valid_from: valid_from || null, valid_until: valid_until || null, usage_limit: usage_limit ? Number(usage_limit) : null, active: Boolean(active), created_by: req.user.id }).select().single();
-        if (error) return res.status(400).json({ error: error.message });
+        const updates = parsePromoUpdates(req.body);
+        const { data, error } = await supabaseAdmin.from('promos').insert({ ...updates, created_by: req.user.id }).select().single();
+        if (error) return next(error);
+        await auditPromoChange(req.user.id, 'promo_created', data.id, { code: data.code, discount_type: data.discount_type, discount_value: data.discount_value });
         res.status(201).json(data);
-      } catch (error) { next(error); }
+      } catch (error) {
+        if (error instanceof SettingsValidationError) return res.status(400).json({ error: error.message });
+        next(error);
+      }
     });
 
     router.patch('/admin/promos/:id', async (req, res, next) => {
       try {
-        const allowed = ['code', 'name', 'discount_type', 'discount_value', 'valid_from', 'valid_until', 'usage_limit', 'active'];
-        const updates = Object.fromEntries(allowed.filter((key) => Object.hasOwn(req.body || {}, key)).map((key) => [key, req.body[key]]));
-        if (updates.code) updates.code = String(updates.code).trim().toUpperCase();
-        if (updates.discount_value !== undefined) updates.discount_value = Number(updates.discount_value);
-        if (updates.usage_limit !== undefined && updates.usage_limit !== null && updates.usage_limit !== '') updates.usage_limit = Number(updates.usage_limit);
+        const current = await supabaseAdmin.from('promos').select('*').eq('id', req.params.id).maybeSingle();
+        if (current.error) return next(current.error);
+        if (!current.data) return res.status(404).json({ error: 'Promo not found.' });
+        const updates = parsePromoUpdates(req.body, current.data, { partial: true });
         const { data, error } = await supabaseAdmin.from('promos').update(updates).eq('id', req.params.id).select().single();
-        if (error) return res.status(400).json({ error: error.message });
+        if (error) return next(error);
+        await auditPromoChange(req.user.id, 'promo_updated', data.id, { code: data.code, changes: updates });
         res.json(data);
-      } catch (error) { next(error); }
+      } catch (error) {
+        if (error instanceof SettingsValidationError) return res.status(400).json({ error: error.message });
+        next(error);
+      }
     });
 
     router.delete('/admin/promos/:id', async (req, res, next) => {
       try {
-        const { error } = await supabaseAdmin.from('promos').delete().eq('id', req.params.id);
+        const { data, error } = await supabaseAdmin.from('promos').delete().eq('id', req.params.id).select('id, code').maybeSingle();
         if (error) return next(error);
+        if (!data) return res.status(404).json({ error: 'Promo not found.' });
+        await auditPromoChange(req.user.id, 'promo_deleted', data.id, { code: data.code });
         res.status(204).end();
       } catch (error) { next(error); }
     });
@@ -963,7 +1034,7 @@ router.get('/admin/reports/export', async (req, res, next) => {
       rows,
       start: filters.start,
       end: filters.end,
-      gymName: settings.data?.gym_name || "Analyn's Fitness Gym",
+      gymName: settings.data?.gym_name || 'FITMETRICS',
       generatedBy,
     });
     const content = format === 'pdf'
@@ -1033,7 +1104,7 @@ router.get('/admin/reports/selective-export', async (req, res, next) => {
       sections,
       start: filters.start,
       end: filters.end,
-      gymName: settings.data?.gym_name || "Analyn's Fitness Gym",
+      gymName: settings.data?.gym_name || 'FITMETRICS',
       generatedBy: profile.data?.full_name || 'FITMETRICS',
     });
     const content = format === 'pdf' ? await buildReportPdf(spec) : buildReportCsv(spec);

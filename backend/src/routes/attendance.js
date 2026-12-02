@@ -65,6 +65,35 @@ router.get('/attendance/me', requireAuth, requireRole('member'), async (req, res
   }
 });
 
+router.post('/attendance/me/timeout', requireAuth, requireRole('member'), async (req, res, next) => {
+  try {
+    const { data: active, error: findError } = await supabaseAdmin.from('attendance')
+      .select('id')
+      .eq('member_id', req.user.id)
+      .eq('status', 'open')
+      .is('check_out_at', null)
+      .order('check_in_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (findError) return next(findError);
+    if (!active) return res.status(409).json({ error: 'There is no active check-in to time out.' });
+
+    const { data, error } = await supabaseAdmin.from('attendance')
+      .update({ check_out_at: new Date().toISOString(), status: 'completed', checked_out_via: 'member' })
+      .eq('id', active.id)
+      .eq('member_id', req.user.id)
+      .eq('status', 'open')
+      .is('check_out_at', null)
+      .select()
+      .maybeSingle();
+    if (error) return next(error);
+    if (!data) return res.status(409).json({ error: 'This check-in has already been closed.' });
+    res.json(data);
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.post('/attendance/qr-checkin', requireAuth, requireRole('member'), async (req, res, next) => {
   try {
     const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';

@@ -26,7 +26,7 @@ const PAD = 8, ROW_H = 22, HEAD_H = 26, FONT = 8.5;
 export function buildReportPdf(spec) {
   return new Promise((resolve, reject) => {
     const {
-      gymName = "Analyn's Fitness Gym", title, period = '', generatedBy = 'FITMETRICS',
+      gymName = 'FITMETRICS', title, period = '', generatedBy = 'FITMETRICS',
       generatedAt = new Date(), summary = [], columns, rows = [], totals = null,
     } = spec;
 

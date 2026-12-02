@@ -11,11 +11,15 @@ export default function AdminSettings() {
     const confirm = useConfirm();
     const formRef = useRef(null);
     const [settings, setSettings] = useState(null);
+    const [settingsLoading, setSettingsLoading] = useState(true);
     const [error, setError] = useState("");
     const [saving, setSaving] = useState(false);
     const [exporting, setExporting] = useState(false);
     const [systemInfo, setSystemInfo] = useState(null);
+    const [systemInfoError, setSystemInfoError] = useState("");
     const [backups, setBackups] = useState([]);
+    const [backupsError, setBackupsError] = useState("");
+    const [backupsLoading, setBackupsLoading] = useState(true);
     const [dirty, setDirty] = useState(false);
     const toManilaInput = (value) => value ? new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Manila", dateStyle: "short", timeStyle: "short" }).format(new Date(value)).replace(" ", "T") : "";
     const focusTimeField = (message) => {
@@ -29,12 +33,16 @@ export default function AdminSettings() {
     useEffect(() => {
         api("/admin/settings")
             .then(setSettings)
-            .catch((err) => setError(err.message));
+            .catch((err) => setError(err.message))
+            .finally(() => setSettingsLoading(false));
         Promise.allSettled([api("/admin/system-info"), api("/admin/maintenance/backups")])
             .then(([infoResult, historyResult]) => {
                 if (infoResult.status === "fulfilled") setSystemInfo(infoResult.value);
+                else setSystemInfoError(infoResult.reason.message);
                 if (historyResult.status === "fulfilled") setBackups(historyResult.value);
-            });
+                else setBackupsError(historyResult.reason.message);
+            })
+            .finally(() => setBackupsLoading(false));
     }, []);
     useEffect(() => {
         const warn = (event) => { if (dirty) { event.preventDefault(); event.returnValue = ""; } };
@@ -66,6 +74,19 @@ export default function AdminSettings() {
             focusTimeField(err.message);
         } finally { setSaving(false); }
     };
+    const refreshBackupStatus = async () => {
+        setBackupsLoading(true);
+        const [infoResult, historyResult] = await Promise.allSettled([api("/admin/system-info"), api("/admin/maintenance/backups")]);
+        if (infoResult.status === "fulfilled") {
+            setSystemInfo(infoResult.value);
+            setSystemInfoError("");
+        } else setSystemInfoError(infoResult.reason.message);
+        if (historyResult.status === "fulfilled") {
+            setBackups(historyResult.value);
+            setBackupsError("");
+        } else setBackupsError(historyResult.reason.message);
+        setBackupsLoading(false);
+    };
     const downloadExport = async () => {
         setExporting(true);
         setError("");
@@ -77,9 +98,7 @@ export default function AdminSettings() {
             link.download = filename || `fitmetrics-data-export-${new Date().toISOString().slice(0, 10)}.zip`;
             link.click();
             window.setTimeout(() => URL.revokeObjectURL(url), 0);
-            const [info, history] = await Promise.all([api("/admin/system-info"), api("/admin/maintenance/backups")]);
-            setSystemInfo(info);
-            setBackups(history);
+            await refreshBackupStatus();
             toast.success("Data export downloaded.");
         } catch (err) {
             toast.error(err.message);
@@ -113,7 +132,7 @@ export default function AdminSettings() {
                 </div>
             </div>
 
-            {!settings ? <SkeletonAdminSettings styles={styles} /> : <form id="settings-form" ref={formRef} onChange={() => setDirty(true)} onSubmit={save} key={settings.updated_at || "settings-loaded"}>
+            {!settings && settingsLoading ? <SkeletonAdminSettings styles={styles} /> : settings ? <form id="settings-form" ref={formRef} onChange={() => setDirty(true)} onSubmit={save} key={settings.updated_at || "settings-loaded"}>
                 <div
                     className="row g-4 mb-5"
                     data-aos="fade-up"
@@ -334,40 +353,8 @@ export default function AdminSettings() {
                                         </label>
                                         <label className={styles.checkboxLabel}>
                                             <div className="d-flex align-items-center gap-2">
-                                                <i className="fa-solid fa-mobile-screen text-primary"></i>{" "}
-                                                GCash (Direct QR Scan)
-                                            </div>
-                                            <input
-                                                type="checkbox"
-                                                name="payment_modes"
-                                                value="gcash"
-                                                disabled
-                                                title="GCash is no longer supported. Use QR Ph instead."
-                                                className={
-                                                    styles.customCheckbox
-                                                }
-                                            />
-                                        </label>
-                                        <label className={styles.checkboxLabel}>
-                                            <div className="d-flex align-items-center gap-2">
-                                                <i className="fa-solid fa-mobile-button text-warning"></i>{" "}
-                                                Maya (Direct QR Scan)
-                                            </div>
-                                            <input
-                                                type="checkbox"
-                                                name="payment_modes"
-                                                value="maya"
-                                                disabled
-                                                title="Maya is no longer supported. Use QR Ph instead."
-                                                className={
-                                                    styles.customCheckbox
-                                                }
-                                            />
-                                        </label>
-                                        <label className={styles.checkboxLabel}>
-                                            <div className="d-flex align-items-center gap-2">
                                                 <i className="fa-solid fa-qrcode text-info"></i>{" "}
-                                                QR Ph (GCash, Maya, bank apps)
+                                                QRPh (supported e-wallet and bank apps)
                                             </div>
                                             <input
                                                 type="checkbox"
@@ -513,11 +500,11 @@ export default function AdminSettings() {
                                             </p>
                                         </div>
                                     </div>
-                                    <span className={styles.statusHealthy}>
+                                    <span className={systemInfo ? styles.statusHealthy : ""}>
                                         <span
-                                            className={styles.dotGreen}
+                                            className={systemInfo ? styles.dotGreen : ""}
                                         ></span>{" "}
-                                        Healthy
+                                        {systemInfo ? "Connected" : systemInfoError ? "Unavailable" : "Loading"}
                                     </span>
                                 </div>
                             </div>
@@ -544,7 +531,7 @@ export default function AdminSettings() {
                                             fontWeight: "700",
                                         }}
                                     >
-                                        {systemInfo?.lastBackup?.completed_at ? new Date(systemInfo.lastBackup.completed_at).toLocaleString() : "No export completed yet"}
+                                        {systemInfo?.lastBackup?.completed_at ? new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", dateStyle: "medium", timeStyle: "short" }).format(new Date(systemInfo.lastBackup.completed_at)) : "No export completed yet"}
                                     </h4>
                                     <p
                                         className="text-secondary m-0"
@@ -554,6 +541,8 @@ export default function AdminSettings() {
                                     </p>
                                 </div>
 
+                                {systemInfoError && <InlineError error={systemInfoError} onRetry={refreshBackupStatus} />}
+                                {backupsError && <InlineError error={backupsError} onRetry={refreshBackupStatus} />}
                                 <div className={styles.storageBox}>
                                     <div className="d-flex justify-content-between mb-2">
                                         <span
@@ -603,7 +592,7 @@ export default function AdminSettings() {
                                         style={{ fontSize: "0.7rem" }}
                                     >
                                         <span>{systemInfo ? `${(systemInfo.databaseSizeBytes / 1024 / 1024).toFixed(1)} MB of ${(systemInfo.databaseLimitBytes / 1024 / 1024).toFixed(0)} MB` : "Loading database size..."}</span>
-                                        <span>{backups.length} recent exports</span>
+                                        <span>{backupsLoading ? "Loading exports..." : `${backups.length} recent exports`}</span>
                                     </div>
                                 </div>
 
@@ -638,7 +627,7 @@ export default function AdminSettings() {
                         <div className="col-12 col-md-6"><label className={styles.formLabel}>VAT status</label><select className={styles.formSelect} name="vat_status" defaultValue={settings?.vat_status || "unregistered"}><option value="unregistered">Unregistered</option><option value="non_vat">Non-VAT</option><option value="vat">VAT</option></select></div>
                     </div>
                 </section>
-            </form>}
+            </form> : null}
 
         </>
     );

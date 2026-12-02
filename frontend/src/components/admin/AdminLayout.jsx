@@ -315,7 +315,7 @@ export default function AdminLayout({ children }) {
                                 Floor: {liveError ? "Unavailable" : `${liveCount?.active ?? "..."} Gym Members`}
                             </div>
                             <span className={styles.branchInfo}>
-                                {settings?.gym_name || (settingsError ? "Gym settings unavailable" : "Analyn's Fitness Gym")} · {manilaDate}, {manilaTime}
+                                {settings?.gym_name || (settingsError ? "Gym settings unavailable" : "Loading gym settings...")} · {manilaDate}, {manilaTime}
                             </span>
                         </div>
                     </div>

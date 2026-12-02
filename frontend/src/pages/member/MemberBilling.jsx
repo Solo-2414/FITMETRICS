@@ -7,103 +7,6 @@ import { SkeletonMemberBilling } from "../../components/ui/Skeleton";
 import InlineError from "../../components/ui/InlineError";
 import { useToast } from "../../components/ui/toast/useToast";
 
-const DEFAULT_RECEIPTS = [
-    {
-        id: "REC-2026-1949",
-        receipt_number: "REC-2026-1949",
-        date: "Oct 29, 2026",
-        time: "04:15 PM",
-        title: "Monthly Regular + Coach Mark",
-        subtitle: "Member renewal cycle #10",
-        payment_method: "GCash",
-        reference_number: "902812",
-        handled_by: "Staff",
-        shift: "Counter Shift",
-        amount: 1490.0,
-        status: "Paid",
-        //added items placeholder values
-        items: [
-            {
-                name: "Monthly Regular Pass",
-                description: "Unlimited floor access (30 days)",
-                price: 990.0,
-            },
-            {
-                name: "Personal Coach Mark",
-                description: "Custom program & gym check-ins",
-                price: 500.0,
-            },
-        ],
-    },
-    {
-        id: "REC-2026-1912",
-        receipt_number: "REC-2026-1912",
-        date: "Oct 15, 2026",
-        time: "02:30 PM",
-        title: "Water Cup Refill (₱10)",
-        subtitle: "Counter mineral dispenser",
-        payment_method: "Cash",
-        handled_by: "Staff",
-        shift: "Counter Shift",
-        amount: 10.0,
-        status: "Paid",
-        items: [
-            {
-                name: "Water Cup Refill (₱10)",
-                description: "Counter mineral dispenser",
-                price: 10.0,
-            },
-        ],
-    },
-    {
-        id: "REC-2026-8965",
-        receipt_number: "REC-2026-8965",
-        date: "Sep 29, 2026",
-        time: "05:10 PM",
-        title: "Monthly Regular Pass",
-        subtitle: "Gym floor access pass",
-        payment_method: "Maya",
-        reference_number: "441920",
-        handled_by: "Staff",
-        shift: "Counter Shift",
-        amount: 990.0,
-        status: "Paid",
-        items: [
-            {
-                name: "Monthly Regular Pass",
-                description: "Gym floor access pass",
-                price: 990.0,
-            },
-        ],
-    },
-    {
-        id: "REC-2026-8891",
-        receipt_number: "REC-2026-8891",
-        date: "Aug 29, 2026",
-        time: "03:45 PM",
-        title: "Monthly Regular + Coach Mark",
-        subtitle: "Member renewal cycle #8",
-        payment_method: "GCash",
-        reference_number: "881204",
-        handled_by: "Staff",
-        shift: "Counter Shift",
-        amount: 1490.0,
-        status: "Paid",
-        items: [
-            {
-                name: "Monthly Regular Pass",
-                description: "Unlimited floor access (30 days)",
-                price: 990.0,
-            },
-            {
-                name: "Personal Coach Mark",
-                description: "Custom program & gym check-ins",
-                price: 500.0,
-            },
-        ],
-    },
-];
-
 // Capitalizes "paid" -> "Paid", "pending" -> "Pending"
 const formatStatus = (status) => {
     if (!status) return "Paid";
@@ -113,7 +16,8 @@ const formatStatus = (status) => {
 const formatPaymentMethod = (method) => {
     if (!method) return "Counter Payment";
     const lower = method.toLowerCase().trim();
-    if (lower === "gcash") return "GCash";
+    if (["gcash", "maya", "qrph"].includes(lower)) return "QRPh";
+    if (lower === "cash") return "Cash";
     return lower.charAt(0).toUpperCase() + lower.slice(1);
 };
 
@@ -209,9 +113,7 @@ export default function MemberBilling() {
     const [dashboard, setDashboard] = useState(null);
     const [billing, setBilling] = useState([]);
     const [membership, setMembership] = useState(null);
-    const [selectedReceipt, setSelectedReceipt] = useState(
-        normalizeReceipt(DEFAULT_RECEIPTS[0]),
-    );
+    const [selectedReceipt, setSelectedReceipt] = useState(null);
     const [searchQuery, setSearchQuery] = useState("");
     const [dateFilter, setDateFilter] = useState("all"); // "all" | "last_week" | "last_month"
     const [isFilterOpen, setIsFilterOpen] = useState(false);
@@ -533,10 +435,7 @@ export default function MemberBilling() {
             .catch((err) => setError(err.message));
     }, []);
 
-    const receiptsList =
-        Array.isArray(billing) && billing.length > 0
-            ? billing
-            : DEFAULT_RECEIPTS.map(normalizeReceipt);
+    const receiptsList = Array.isArray(billing) ? billing : [];
 
     // Filter by Search Query AND Date Range ("All Payments", "Last Week", "Last Month")
     const filteredReceipts = receiptsList.filter((item) => {
@@ -1053,7 +952,7 @@ export default function MemberBilling() {
                                                                             "Cash"
                                                                                 ? styles.dotGreen
                                                                                 : item.payment_method ===
-                                                                                    "Maya"
+                                                                                            "QRPh"
                                                                                   ? styles.dotOrange
                                                                                   : styles.dotBlue
                                                                         }
@@ -1158,8 +1057,8 @@ export default function MemberBilling() {
                                             >
                                                 You can pay or top up anytime
                                                 right at the gym counter using
-                                                Cash, or GCash / Maya instant
-                                                mobile transfer.
+                                                Cash or QRPh through a supported
+                                                e-wallet or banking app.
                                             </p>
                                         </div>
                                     </div>
@@ -1172,17 +1071,10 @@ export default function MemberBilling() {
                                             </div>
                                         </div>
                                         <div className={styles.methodCard}>
-                                            <i className="fa-solid fa-mobile-screen text-primary"></i>
+                                            <i className="fa-solid fa-qrcode text-primary"></i>
                                             <div>
-                                                <h6>GCash</h6>
-                                                <p>Instant mobile transfer</p>
-                                            </div>
-                                        </div>
-                                        <div className={styles.methodCard}>
-                                            <i className="fa-solid fa-mobile-button text-warning"></i>
-                                            <div>
-                                                <h6>Maya</h6>
-                                                <p>Instant zero-fee transfer</p>
+                                                <h6>QRPh</h6>
+                                                <p>Scan with a supported e-wallet or banking app</p>
                                             </div>
                                         </div>
                                     </div>
