@@ -258,7 +258,9 @@ export const renderEmail = (emailType, payload = {}) => {
     };
   }
   return {
-    subject: `FITMETRICS membership expires on ${escapeHtml(payload.expiryDate)}`,
+    subject: payload.reminderKind === 'churn'
+      ? 'A reminder from FITMETRICS'
+      : `FITMETRICS membership expires on ${escapeHtml(payload.expiryDate)}`,
     text:
       payload.customMessage ||
       `Hello ${payload.memberName || 'Member'}, your ${payload.planName || 'membership'} expires on ${payload.expiryDate}. Please visit the front desk to renew.`,
